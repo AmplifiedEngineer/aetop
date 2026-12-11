@@ -25,6 +25,10 @@ impl TomlDoc {
 }
 
 impl Document for TomlDoc {
+    fn is_blank(&self) -> bool {
+        self.doc.to_string().trim().is_empty()
+    }
+
     fn get(&self, path: &[String]) -> Result<Option<Json>, String> {
         let item = path.iter().try_fold(self.doc.as_item(), |node, key| {
             node.as_table_like().and_then(|table| table.get(key))

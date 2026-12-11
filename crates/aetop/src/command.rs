@@ -122,7 +122,8 @@ pub enum UsageCommand {
     /// Record a coding session event (run by the harness hooks)
     ///
     /// Starts the collector when none runs, tells it the harness is in use and
-    /// records the session's state. Reads the harness's hook JSON on stdin.
+    /// records the session's state. Reads the harness's hook JSON on stdin, or
+    /// Codex's notify JSON from the last argument.
     /// Always exits 0 and prints nothing. `event` is one of start, stop,
     /// waiting or turn.
     ///
@@ -130,7 +131,39 @@ pub enum UsageCommand {
     Hook {
         /// start, stop, waiting or turn
         event: String,
+        /// Codex passes its notify JSON here, as the last argument
+        #[arg(num_args = 0.., allow_hyphen_values = true)]
+        args: Vec<String>,
     },
+    /// Point Claude Code and Codex at aetop
+    ///
+    /// Writes the telemetry settings and the session hooks into Claude Code's
+    /// `~/.claude/settings.json`, and the `notify` program into Codex's
+    /// `~/.codex/config.toml`. Every change is recorded so `aetop uninstall`
+    /// can put it back. Without `--harness` it asks which harness to set up.
+    /// It also asks before it replaces a telemetry endpoint you set, before it
+    /// replaces another program Codex runs at the end of a turn, and whether
+    /// limits may be fetched with your login token. `--yes` answers with the
+    /// default and never replaces an endpoint or a program.
+    ///
+    /// Example: `aetop setup --harness claude`
+    Setup {
+        /// Set up one harness (claude, codex or all). Without it, asks
+        #[arg(long, value_enum)]
+        harness: Option<crate::setup::cmd::HarnessChoice>,
+        /// Do not ask; take the default answer to every question
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Undo what `aetop setup` changed
+    ///
+    /// Puts back every setting setup changed, in Claude Code's and Codex's
+    /// files, removes the files setup created, prints each change it cannot
+    /// undo and deletes the manifest. With no manifest it prints one line and
+    /// changes nothing. Backups of the edited files stay in aetop's folder.
+    ///
+    /// Example: `aetop uninstall`
+    Uninstall,
     /// Show this machine's id and name, or rename it
     ///
     /// The id is a random UUID made once and kept in the data folder, so it

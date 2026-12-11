@@ -47,6 +47,7 @@ kind.
 | `written` | What setup put there, as a JSON value. |
 | `command` | The exact command string an `array_element` runs. |
 | `description` | The one line an `unrestorable` entry prints on uninstall. |
+| `created_file` | `true` on the first entry of a file that did not exist before setup. Absent otherwise. Uninstall deletes such a file once nothing else is left in it. |
 | `owner` | `aetop`, the program that made the change. |
 | `state` | `pending` or `applied`. |
 
@@ -97,8 +98,10 @@ running that `command` exists, so a re-run adds nothing.
 - `unrestorable`: print `description`, change nothing.
 
 A table or array that restore leaves empty is removed too, so an undone change
-leaves no stub behind. A file that setup created stays, with no content of
-setup's left in it.
+leaves no stub behind. After the entries are restored, a file whose first entry
+has `created_file` is deleted when nothing is left in it, and so is its folder
+when that is empty. A file the user has added to since stays, and one line says
+so. A file that existed before setup is never deleted.
 
 ## File formats
 

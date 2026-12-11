@@ -123,9 +123,19 @@ pub fn run(
     if let Some(UsageCommand::Config { command }) = &sub {
         return super::config_cmd::run(&crate::util::paths::home_dir(), command);
     }
+    // Setup edits the harnesses' files and needs no data file.
+    match &sub {
+        Some(UsageCommand::Setup { harness, yes }) => {
+            return super::setup::cmd::setup_from_command_line(&paths.home, *harness, *yes);
+        }
+        Some(UsageCommand::Uninstall) => {
+            return super::setup::cmd::uninstall_from_command_line(&paths.home);
+        }
+        _ => {}
+    }
     // A hook never prints and never fails, so it runs before anything that could.
-    if let Some(UsageCommand::Hook { event }) = &sub {
-        super::hook::run_from_command_line(paths, event);
+    if let Some(UsageCommand::Hook { event, args }) = &sub {
+        super::hook::run_from_command_line(paths, event, args);
         return Ok(String::new());
     }
     // The doctor only reads files, so it runs before the data file is created.
@@ -158,7 +168,9 @@ pub fn run(
             UsageCommand::Doctor { .. }
             | UsageCommand::Stop
             | UsageCommand::Config { .. }
-            | UsageCommand::Hook { .. },
+            | UsageCommand::Hook { .. }
+            | UsageCommand::Setup { .. }
+            | UsageCommand::Uninstall,
         ) => Ok(String::new()),
         Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {

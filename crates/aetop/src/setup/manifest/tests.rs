@@ -562,3 +562,35 @@ fn a_setup_on_the_fixture_home_writes_the_shared_manifest_fixture() {
     // Assert
     assert_eq!(manifest_on_disk(&home), fixture);
 }
+
+#[test]
+fn only_the_first_entry_of_a_file_setup_created_is_marked_and_a_rerun_keeps_the_mark() {
+    // Arrange
+    let home = scratch_home("manifest-created-file");
+    put(&home, ".codex/config.toml", CODEX);
+    let mut setup = open(&home);
+    let codex = Target::new("~/.codex/config.toml", Format::Toml, &["notify"]);
+    setup
+        .apply_value(&env_key("A"), &json!("1"), Owner::Aetop)
+        .expect("create the settings file");
+    setup
+        .apply_value(&env_key("B"), &json!("2"), Owner::Aetop)
+        .expect("add a second key");
+    setup
+        .apply_value(&codex, &json!(["aetop"]), Owner::Aetop)
+        .expect("edit a file that existed");
+
+    // Act
+    setup
+        .apply_value(&env_key("A"), &json!("3"), Owner::Aetop)
+        .expect("run again with a new value");
+
+    // Assert
+    let marks: Vec<bool> = open(&home)
+        .manifest()
+        .entries
+        .iter()
+        .map(|e| e.created_file)
+        .collect();
+    assert_eq!(marks, [true, false, false]);
+}
