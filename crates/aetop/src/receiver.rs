@@ -1823,4 +1823,116 @@ mod tests {
         assert_eq!(server.ended_within(PROMPT), Some("stopped"));
         assert_eq!(count_requests(&reader).unwrap(), 1);
     }
+
+    const CODEX_FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/codex-otlp/default"
+    );
+    const HARNESS_NOTE: &str = include_str!("../../../docs/harness-contract.md");
+    const SSE_EVENT: &str = "codex.sse_event";
+    const RESPONSE_COMPLETED: &str = "response.completed";
+
+    /// The value in backticks after `label` on the note's list line.
+    fn noted(label: &str) -> String {
+        HARNESS_NOTE
+            .lines()
+            .find_map(|line| line.strip_prefix(label))
+            .and_then(|rest| rest.trim().strip_prefix('`')?.strip_suffix('`'))
+            .unwrap_or_else(|| panic!("the note has no `{label}` line"))
+            .to_string()
+    }
+
+    /// The note's fixture table as (file, `response.completed` events).
+    fn noted_fixtures() -> Vec<(String, usize)> {
+        HARNESS_NOTE
+            .lines()
+            .filter(|line| line.starts_with("| `0"))
+            .map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                (
+                    cells[1].trim_matches('`').to_string(),
+                    cells[3].parse().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    fn post_typed(port: u16, path: &str, content_type: &str, body: &[u8]) -> u16 {
+        let mut s = connect(port);
+        let headers = [
+            format!("Content-Type: {content_type}"),
+            format!("Content-Length: {}", body.len()),
+            AUTH.to_string(),
+        ];
+        let headers: Vec<&str> = headers.iter().map(String::as_str).collect();
+        s.write_all(&raw(&format!("POST {path}"), &headers, body))
+            .unwrap();
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap()
+    }
+
+    /// The `conversation.id` of each `response.completed` event in an OTLP body.
+    fn completed_sessions(body: &[u8]) -> Vec<String> {
+        let doc: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let text = |attrs: &[serde_json::Value], key: &str| {
+            attrs
+                .iter()
+                .find(|a| a["key"] == key)
+                .and_then(|a| a["value"]["stringValue"].as_str())
+                .map(str::to_string)
+        };
+        doc["resourceLogs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r["scopeLogs"].as_array().into_iter().flatten())
+            .flat_map(|s| s["logRecords"].as_array().into_iter().flatten())
+            .filter_map(|record| {
+                let attrs = record["attributes"].as_array()?;
+                let is_completed = text(attrs, "event.name").as_deref() == Some(SSE_EVENT)
+                    && text(attrs, "event.kind").as_deref() == Some(RESPONSE_COMPLETED);
+                is_completed.then(|| text(attrs, "conversation.id").unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn codex_fixtures_decode() {
+        // Arrange
+        let (conn, _reader) = db("receiver-codex-fixtures");
+        let server = Server::serve(conn, token_cfg(None));
+        let content_type = noted("- Content type:");
+        let session = noted("- Session id in the fixtures, scrubbed:");
+        let fixtures = noted_fixtures();
+        let mut on_disk: Vec<String> = std::fs::read_dir(CODEX_FIXTURES)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".body"))
+            .collect();
+        on_disk.sort();
+        assert_eq!(
+            on_disk,
+            fixtures.iter().map(|f| f.0.clone()).collect::<Vec<_>>(),
+            "the note lists every fixture"
+        );
+
+        for (file, events) in &fixtures {
+            let body = std::fs::read(format!("{CODEX_FIXTURES}/{file}")).unwrap();
+            let path = if file.contains("-v1-metrics") {
+                "/v1/metrics"
+            } else {
+                "/v1/logs"
+            };
+
+            // Act
+            let status = post_typed(server.port, path, &content_type, &body);
+            let sessions = completed_sessions(&body);
+
+            // Assert
+            assert_eq!(status, 200, "{file}");
+            assert_eq!(sessions.len(), *events, "{file}");
+            assert!(sessions.iter().all(|s| *s == session), "{file}");
+        }
+    }
 }
