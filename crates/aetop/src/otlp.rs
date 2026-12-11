@@ -60,11 +60,11 @@ const METRIC_KEYS: &[&str] = &["session.id", "type"];
 /// The most log records read from one body; the rest are dropped.
 pub const MAX_RECORDS: usize = 2000;
 
-const MAX_NAME_LEN: usize = 64;
+pub(crate) const MAX_NAME_LEN: usize = 64;
 /// A stored name has at most this many `/` separated parts, so a file path
 /// never passes as a skill, tool or agent name.
 const MAX_NAME_SEGMENTS: usize = 2;
-const MAX_ID_LEN: usize = 128;
+pub(crate) const MAX_ID_LEN: usize = 128;
 const EVENT_PREFIX: &str = "claude_code.";
 
 #[derive(Default)]
@@ -118,14 +118,14 @@ pub(crate) fn safe_name(value: &str, max: usize) -> Option<String> {
     ok.then_some(text)
 }
 
-fn any_value(v: &Value) -> Option<&Value> {
+pub(crate) fn any_value(v: &Value) -> Option<&Value> {
     let map = v.as_object()?;
     ["stringValue", "intValue", "doubleValue", "boolValue"]
         .iter()
         .find_map(|k| map.get(*k))
 }
 
-fn as_u64(v: &Value) -> Option<u64> {
+pub(crate) fn as_u64(v: &Value) -> Option<u64> {
     match v {
         Value::Number(n) => n.as_u64().or_else(|| {
             n.as_f64()
@@ -230,37 +230,33 @@ pub struct Parsed {
 /// another event) are skipped. `now` stamps a record that has no usable time.
 pub fn parse_events(body: &[u8], now: i64) -> Result<Parsed, String> {
     let doc: Value = serde_json::from_slice(body).map_err(|e| format!("invalid JSON: {e}"))?;
+    let mut out = Parsed::default();
+    for record in log_records(&doc)? {
+        let f = read_attributes(record.get("attributes").unwrap_or(&Value::Null));
+        let timestamp = nanos_to_secs(record).unwrap_or(now);
+        match event_name(record, &f).as_deref() {
+            Some("api_request") => out.requests.extend(request(f, timestamp)),
+            Some("tool_result") => out.tools.extend(tool(f, timestamp)),
+            Some("api_error") => out.errors.extend(error(f, timestamp)),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The log records of an OTLP JSON logs body, at most `MAX_RECORDS`.
+pub(crate) fn log_records(doc: &Value) -> Result<impl Iterator<Item = &Value>, String> {
     let resources = doc
         .get("resourceLogs")
         .and_then(Value::as_array)
         .ok_or("missing resourceLogs")?;
-    let mut out = Parsed::default();
-    let mut seen = 0usize;
-    for scopes in resources
+    Ok(resources
         .iter()
         .filter_map(|r| r.get("scopeLogs")?.as_array())
-    {
-        for records in scopes
-            .iter()
-            .filter_map(|s| s.get("logRecords")?.as_array())
-        {
-            for record in records {
-                seen += 1;
-                if seen > MAX_RECORDS {
-                    return Ok(out);
-                }
-                let f = read_attributes(record.get("attributes").unwrap_or(&Value::Null));
-                let timestamp = nanos_to_secs(record).unwrap_or(now);
-                match event_name(record, &f).as_deref() {
-                    Some("api_request") => out.requests.extend(request(f, timestamp)),
-                    Some("tool_result") => out.tools.extend(tool(f, timestamp)),
-                    Some("api_error") => out.errors.extend(error(f, timestamp)),
-                    _ => {}
-                }
-            }
-        }
-    }
-    Ok(out)
+        .flatten()
+        .filter_map(|s| s.get("logRecords")?.as_array())
+        .flatten()
+        .take(MAX_RECORDS))
 }
 
 /// Parses an OTLP JSON metrics body into counter points. Only delta sums of
@@ -358,6 +354,7 @@ fn metric_point(point: &Value, metric: &str, now: i64) -> Option<TelemetryMetric
 
 fn request(f: Fields, timestamp: i64) -> Option<TelemetryRequest> {
     Some(TelemetryRequest {
+        agent: String::new(),
         session_id: f.session?,
         request_id: f.request?,
         timestamp,

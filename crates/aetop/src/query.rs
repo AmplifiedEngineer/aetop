@@ -1146,6 +1146,7 @@ mod tests {
     fn telemetry_rows_win_over_the_transcript_fallback() {
         let (conn, dir) = transcript_db("wins");
         let r = crate::telemetry_db::TelemetryRequest {
+            agent: String::new(),
             session_id: "s".into(),
             request_id: "r".into(),
             timestamp: NOW,

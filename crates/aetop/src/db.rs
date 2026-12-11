@@ -18,9 +18,10 @@ use std::time::Duration;
 /// The usage database layout this build writes (2 added the `machine` column,
 /// 3 the one-row `machine` table, 4 the `session_account_spans` table, 5 the
 /// sync tables and the `usage_events_all` view, 6 the `request_id` column, 7 the
-/// `session_state` table, 8 the `limits` table). A database without the row
-/// counts as version 0 and is stamped on open.
-pub const SCHEMA_VERSION: i64 = 8;
+/// `session_state` table, 8 the `limits` table, 9 the `agent` column of
+/// `telemetry_requests`). A database without the row counts as version 0 and
+/// is stamped on open.
+pub const SCHEMA_VERSION: i64 = 9;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS usage_events (
@@ -817,7 +818,7 @@ mod tests {
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
-        assert_eq!(SCHEMA_VERSION, 8);
+        assert_eq!(SCHEMA_VERSION, 9);
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE name LIKE 'sync_%' OR name IN ('usage_events_remote', 'account_aliases', 'usage_events_all') ORDER BY name")
             .unwrap()
@@ -868,7 +869,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_7_database_gains_the_limits_table_and_is_stamped_8() {
+    fn a_version_7_database_gains_the_limits_table_and_is_stamped_current() {
         // Arrange: a database as version 7 left it, without the table.
         let path = scratch_dir("usage-schema-v7").join("usage.db");
         let conn = open_db(&path).unwrap();
@@ -889,7 +890,40 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(stored_schema_version(&path), Some("8".to_string()));
+        assert_eq!(
+            stored_schema_version(&path),
+            Some(SCHEMA_VERSION.to_string())
+        );
+    }
+
+    #[test]
+    fn a_version_8_database_gains_the_telemetry_agent_and_is_stamped_current() {
+        // Arrange: a database as version 8 left it, with a telemetry row and no agent column.
+        let path = scratch_dir("usage-schema-v8").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO telemetry_requests (session_id, request_id, timestamp, model,
+                input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, cost_usd)
+             VALUES ('s', 'old', 1, 'm', 1, 1, 0, 0, 0.5);
+             ALTER TABLE telemetry_requests DROP COLUMN agent;
+             UPDATE meta SET value = '8' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let conn = open_db(&path).unwrap();
+
+        // Assert
+        let agent: String = conn
+            .query_row("SELECT agent FROM telemetry_requests", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(agent, "claude-code");
+        assert_eq!(
+            stored_schema_version(&path),
+            Some(SCHEMA_VERSION.to_string())
+        );
+        assert_eq!(SCHEMA_VERSION, 9);
     }
 
     #[test]

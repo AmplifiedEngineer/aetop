@@ -67,6 +67,7 @@ pub(super) const UP_SQL: &str = "
 CREATE TABLE IF NOT EXISTS telemetry_requests (
     session_id TEXT NOT NULL,
     request_id TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT 'claude-code',
     timestamp INTEGER NOT NULL,
     model TEXT NOT NULL,
     effort TEXT NOT NULL DEFAULT '',
@@ -170,6 +171,9 @@ impl Source {
 /// One API request as reported by telemetry.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TelemetryRequest {
+    /// The harness that sent the request. Empty means Claude Code, as it did
+    /// before telemetry named its harness.
+    pub agent: String,
     pub session_id: String,
     pub request_id: String,
     pub timestamp: i64,
@@ -238,7 +242,8 @@ pub fn migrate_up(conn: &Connection) -> Result<(), String> {
 /// Tables made before a column existed lack it.
 pub(super) fn ensure_columns(conn: &Connection) -> Result<(), String> {
     ensure_column(conn, "skill_name", "TEXT NOT NULL DEFAULT ''")?;
-    ensure_column(conn, "duration_ms", "INTEGER NOT NULL DEFAULT 0")
+    ensure_column(conn, "duration_ms", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(conn, "agent", "TEXT NOT NULL DEFAULT 'claude-code'")
 }
 
 fn ensure_column(conn: &Connection, column: &str, ddl: &str) -> Result<(), String> {
@@ -276,12 +281,17 @@ pub fn insert_request(conn: &Connection, r: &TelemetryRequest) -> Result<usize, 
     } else {
         0.0
     };
+    let agent = if r.agent.is_empty() {
+        crate::harness::claude_code::ID
+    } else {
+        &r.agent
+    };
     conn.execute(
         &format!(
             "INSERT OR IGNORE INTO telemetry_requests (session_id, request_id, timestamp, model,
             effort, agent_name, skill_name, input_tokens, output_tokens,
-            cache_creation_tokens, cache_read_tokens, cost_usd, duration_ms, machine)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, {LOCAL_MACHINE_SQL})"
+            cache_creation_tokens, cache_read_tokens, cost_usd, duration_ms, agent, machine)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, {LOCAL_MACHINE_SQL})"
         ),
         params![
             r.session_id,
@@ -296,7 +306,8 @@ pub fn insert_request(conn: &Connection, r: &TelemetryRequest) -> Result<usize, 
             to_i64(r.cache_creation_tokens),
             to_i64(r.cache_read_tokens),
             cost,
-            to_i64(r.duration_ms)
+            to_i64(r.duration_ms),
+            agent
         ],
     )
     .map_err(|e| format!("failed to insert telemetry request {}: {e}", r.request_id))
@@ -1074,6 +1085,72 @@ mod tests {
         assert_eq!(names, ["plan", "review"]);
         assert!((groups[1].cost_usd - 0.75).abs() < 1e-9);
         assert_eq!(groups[1].messages, 2);
+    }
+
+    fn stored_agents(conn: &Connection) -> Vec<(String, String)> {
+        conn.prepare("SELECT request_id, agent FROM telemetry_requests ORDER BY request_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_request_keeps_its_agent_and_one_without_an_agent_is_claude_code() {
+        // Arrange
+        let conn = mem();
+        let named = TelemetryRequest {
+            agent: "codex".into(),
+            ..request("r1")
+        };
+        let unnamed = TelemetryRequest {
+            agent: String::new(),
+            ..request("r2")
+        };
+
+        // Act
+        insert_request(&conn, &named).unwrap();
+        insert_request(&conn, &unnamed).unwrap();
+
+        // Assert
+        assert_eq!(
+            stored_agents(&conn),
+            [
+                ("r1".to_string(), "codex".to_string()),
+                ("r2".to_string(), "claude-code".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_made_before_agents_gains_the_column_and_its_rows_are_claude_code() {
+        // Arrange
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE telemetry_requests (
+                session_id TEXT NOT NULL, request_id TEXT NOT NULL, timestamp INTEGER NOT NULL,
+                model TEXT NOT NULL, effort TEXT NOT NULL DEFAULT '',
+                agent_name TEXT NOT NULL DEFAULT '', skill_name TEXT NOT NULL DEFAULT '',
+                duration_ms INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL,
+                output_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,
+                cache_read_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL,
+                PRIMARY KEY (session_id, request_id));
+             INSERT INTO telemetry_requests (session_id, request_id, timestamp, model,
+                input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, cost_usd)
+             VALUES ('s', 'old', 1, 'm', 1, 1, 0, 0, 0.5);",
+        )
+        .unwrap();
+
+        // Act
+        migrate_up(&conn).unwrap();
+        migrate_up(&conn).unwrap();
+
+        // Assert
+        assert_eq!(
+            stored_agents(&conn),
+            [("old".to_string(), "claude-code".to_string())]
+        );
     }
 
     #[test]
