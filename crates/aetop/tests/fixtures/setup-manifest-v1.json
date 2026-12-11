@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "CLAUDE_CODE_ENABLE_TELEMETRY"
+      ],
+      "prior": "1",
+      "written": "1",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_LOGS_EXPORTER"
+      ],
+      "prior": "otlp",
+      "written": "otlp",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_METRICS_EXPORTER"
+      ],
+      "prior": "otlp",
+      "written": "otlp",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_TRACES_EXPORTER"
+      ],
+      "prior": "none",
+      "written": "none",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_EXPORTER_OTLP_PROTOCOL"
+      ],
+      "prior": "http/json",
+      "written": "http/json",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_EXPORTER_OTLP_ENDPOINT"
+      ],
+      "prior": "http://127.0.0.1:47318",
+      "written": "http://127.0.0.1:47328",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_EXPORTER_OTLP_HEADERS"
+      ],
+      "prior": "Authorization=Bearer fixture-earlier-token",
+      "written": "authorization=Bearer fixture-aetop-token",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_METRICS_INCLUDE_ACCOUNT_UUID"
+      ],
+      "prior": "false",
+      "written": "false",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "value",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "env",
+        "OTEL_LOG_TOOL_DETAILS"
+      ],
+      "prior": {
+        "absent": true
+      },
+      "written": "1",
+      "owner": "aetop",
+      "state": "applied"
+    },
+    {
+      "kind": "array_element",
+      "file": "~/.claude/settings.json",
+      "format": "json",
+      "key_path": [
+        "hooks",
+        "SessionStart"
+      ],
+      "command": "aetop hook start",
+      "written": {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aetop hook start"
+          }
+        ]
+      },
+      "owner": "aetop",
+      "state": "applied"
+    }
+  ]
+}
