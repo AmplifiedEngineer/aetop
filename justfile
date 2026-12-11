@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+
+# Lists the recipes.
+default:
+    @just --list
+
+# Same checks as the ci workflow, minus the tests.
+lint: fmt clippy clippy-no-panic
+
+fmt:
+    cargo fmt --all --check
+
+clippy:
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+
+# unwrap and expect are errors outside tests, so this covers only the library and the binary.
+clippy-no-panic:
+    cargo clippy --locked --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
+
+test:
+    cargo test --locked --workspace
+
+# Everything the ci workflow runs.
+check: lint test
