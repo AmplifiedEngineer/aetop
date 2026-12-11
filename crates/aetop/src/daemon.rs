@@ -561,7 +561,8 @@ mod unix {
         Some(name)
     }
 
-    /// Spawns `exe usage collect --idle-seconds 0` in its own process group.
+    /// Spawns `exe collect` in its own process group. It stops by itself after
+    /// the `collector.idleMinutes` setting, so a hook never leaves one behind.
     pub struct RealSpawner;
 
     impl Spawner for RealSpawner {
@@ -589,7 +590,7 @@ mod unix {
             options.open(dir.join(LOG_FILE))?
         };
         let mut cmd = std::process::Command::new(exe);
-        cmd.args(["usage", "collect", "--idle-seconds", "0"])
+        cmd.arg("collect")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(log)
@@ -1691,13 +1692,13 @@ mod tests {
             let log = dir.join("collector.log");
             let text = std::fs::read_to_string(&log).unwrap();
             let words: Vec<&str> = text.split_whitespace().collect();
-            assert_eq!(&words[..4], ["usage", "collect", "--idle-seconds", "0"]);
+            assert_eq!(words[0], "collect", "{text}");
             assert_eq!(
-                std::fs::canonicalize(words[4]).unwrap(),
+                std::fs::canonicalize(words[1]).unwrap(),
                 std::fs::canonicalize(&dir).unwrap()
             );
             // process_group(0) makes the child the leader of its own group.
-            assert_eq!(words[5], words[6], "{text}");
+            assert_eq!(words[2], words[3], "{text}");
             let mode = std::fs::metadata(&log).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
