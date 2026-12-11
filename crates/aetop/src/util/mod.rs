@@ -28,6 +28,7 @@ pub(crate) fn within(bound: Duration, mut done: impl FnMut() -> bool) -> bool {
 }
 
 pub mod atomic;
+pub mod command;
 pub mod paths;
 pub mod store;
 pub mod time;

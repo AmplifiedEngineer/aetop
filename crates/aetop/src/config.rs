@@ -22,12 +22,16 @@ pub const KEYS: &[&str] = &[
     "usage.ui.layout",
     "usage.ui.state",
     IDLE_MINUTES_KEY,
+    CLAUDE_COMMAND_KEY,
 ];
 
 /// Minutes of silence after which the collector stops. 0 means never.
 const IDLE_MINUTES_KEY: &str = "collector.idleMinutes";
 const DEFAULT_IDLE_MINUTES: u64 = 30;
 const SECS_PER_MINUTE: u64 = 60;
+/// The `claude` program the `/usage` probe runs; empty means look it up on the
+/// search path.
+const CLAUDE_COMMAND_KEY: &str = "limits.claude.command";
 
 /// The built-in default of `key`, `None` for a key that is not a usage key.
 pub fn default_value(key: &str) -> Option<Value> {
@@ -40,6 +44,7 @@ pub fn default_value(key: &str) -> Option<Value> {
         "usage.budget.monthlyUsd" | "usage.budget.weeklyUsd" => Value::from(0),
         "usage.ui.layout" | "usage.ui.state" => Value::from(""),
         IDLE_MINUTES_KEY => Value::from(DEFAULT_IDLE_MINUTES),
+        CLAUDE_COMMAND_KEY => Value::from(""),
         _ => return None,
     })
 }
@@ -78,6 +83,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
         },
         "usage.maskAccount" if !value.is_boolean() => Err("expected true or false".into()),
         "usage.maskAccount" => Ok(()),
+        CLAUDE_COMMAND_KEY if value.is_string() => Ok(()),
+        CLAUDE_COMMAND_KEY => Err("expected the path of the claude program, or empty".into()),
         IDLE_MINUTES_KEY if value.as_u64().is_some() => Ok(()),
         IDLE_MINUTES_KEY => Err("expected a whole number of minutes, 0 or more".into()),
         _ => match value.as_f64() {
@@ -94,6 +101,13 @@ pub fn collector_idle_seconds(home: &Path) -> u64 {
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_IDLE_MINUTES);
     minutes.saturating_mul(SECS_PER_MINUTE)
+}
+
+/// The `claude` program from `limits.claude.command`, `None` when it is unset.
+pub fn claude_command(home: &Path) -> Option<PathBuf> {
+    resolve(home, CLAUDE_COMMAND_KEY)
+        .and_then(|v| v.as_str().map(PathBuf::from))
+        .filter(|path| !path.as_os_str().is_empty())
 }
 
 /// The file holding every setting, as one nested JSON object.

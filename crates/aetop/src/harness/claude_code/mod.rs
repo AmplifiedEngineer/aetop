@@ -3,6 +3,7 @@
 
 //! The Claude Code harness.
 
+pub mod limits;
 pub mod setup;
 pub mod source;
 pub mod telemetry_env;
@@ -11,7 +12,9 @@ use super::{Harness, JoinKey};
 use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
+use crate::util::command::ProcessRunner;
 use crate::UsageSource;
+use std::sync::Arc;
 
 pub const ID: &str = "claude-code";
 
@@ -34,7 +37,7 @@ impl Harness for ClaudeCode {
         Box::new(setup::ClaudeCodeSetup)
     }
 
-    fn limits(&self, _paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
-        Vec::new()
+    fn limits(&self, paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
+        limits::sources(paths, Arc::new(ProcessRunner))
     }
 }
