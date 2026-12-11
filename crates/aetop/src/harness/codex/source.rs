@@ -79,7 +79,7 @@ impl CodexSource {
     }
 }
 
-fn is_rollout(path: &std::path::Path) -> bool {
+pub(super) fn is_rollout(path: &std::path::Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.starts_with("rollout-"))
