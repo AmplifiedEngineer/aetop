@@ -20,7 +20,7 @@ use std::time::Duration;
 /// When set to `1`, a probe such as the `/usage` run is calling, and the hook
 /// must not count it as a session.
 pub const PROBE_VAR: &str = "AETOP_PROBE";
-const PROBE_ON: &str = "1";
+pub const PROBE_ON: &str = "1";
 /// The key that names the session in Claude Code's hook JSON, then in Codex's
 /// notify JSON.
 const SESSION_KEYS: [&str; 2] = ["session_id", "thread-id"];

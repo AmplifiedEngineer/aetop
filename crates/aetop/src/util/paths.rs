@@ -32,6 +32,12 @@ pub fn root_from(home: &Path) -> PathBuf {
     home.join(".config").join("ae").join("aetop")
 }
 
+/// `<home>/.config/ae/shared`, where tools of the same family leave files for
+/// each other.
+pub fn shared_dir(home: &Path) -> PathBuf {
+    home.join(".config").join("ae").join("shared")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
