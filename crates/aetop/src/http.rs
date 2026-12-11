@@ -85,6 +85,60 @@ impl ProxySetting {
     }
 }
 
+/// Whether an agent follows redirects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redirects {
+    /// ureq's default limit.
+    Follow,
+    /// A 3xx answer comes back as it is, with no second request.
+    Off,
+}
+
+/// Whether `policy` allows a request to `url`.
+pub fn scheme_allows(policy: SchemePolicy, url: &str) -> bool {
+    url.starts_with(HTTPS_PREFIX)
+        || (policy == SchemePolicy::LoopbackHttp
+            && url
+                .strip_prefix(LOOPBACK_HTTP_PREFIX)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])))
+}
+
+/// The one place an agent is built: named timeouts, the scheme policy, the
+/// proxy and the redirect rule are set here for every caller. Fails when a
+/// proxy is given but does not parse, so a request never goes around it.
+pub fn build_agent(
+    policy: SchemePolicy,
+    proxy: Option<ProxySetting>,
+    redirects: Redirects,
+    overall_timeout: Duration,
+) -> Result<Agent, String> {
+    // The platform verifier trusts what the system trusts, so a proxy
+    // that intercepts TLS with a company root works as it does for curl.
+    let tls = TlsConfig::builder()
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+    let proxy = proxy
+        .map(|setting| {
+            setting
+                .to_ureq()
+                .map_err(|e| format!("the proxy setting is not valid: {e}"))
+        })
+        .transpose()?;
+    let builder = Agent::config_builder()
+        .proxy(proxy)
+        .https_only(policy == SchemePolicy::HttpsOnly)
+        .tls_config(tls)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(READ_TIMEOUT))
+        .timeout_recv_body(Some(READ_TIMEOUT))
+        .timeout_global(Some(overall_timeout));
+    let builder = match redirects {
+        Redirects::Follow => builder,
+        Redirects::Off => builder.max_redirects(0),
+    };
+    Ok(Agent::new_with_config(builder.build()))
+}
+
 pub struct Client {
     agent: Agent,
     policy: SchemePolicy,
@@ -94,39 +148,14 @@ impl Client {
     /// Fails when a proxy is given but does not parse, so a bad setting never
     /// sends a request around the proxy the user asked for.
     pub fn new(policy: SchemePolicy, proxy: Option<ProxySetting>) -> Result<Client, String> {
-        // The platform verifier trusts what the system trusts, so a proxy
-        // that intercepts TLS with a company root works as it does for curl.
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
-        let proxy = proxy
-            .map(|setting| {
-                setting
-                    .to_ureq()
-                    .map_err(|e| format!("the proxy setting is not valid: {e}"))
-            })
-            .transpose()?;
-        let config = Agent::config_builder()
-            .proxy(proxy)
-            .https_only(policy == SchemePolicy::HttpsOnly)
-            .tls_config(tls)
-            .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_recv_response(Some(READ_TIMEOUT))
-            .timeout_recv_body(Some(READ_TIMEOUT))
-            .timeout_global(Some(OVERALL_TIMEOUT))
-            .build();
         Ok(Client {
-            agent: Agent::new_with_config(config),
+            agent: build_agent(policy, proxy, Redirects::Follow, OVERALL_TIMEOUT)?,
             policy,
         })
     }
 
     fn allows(&self, url: &str) -> bool {
-        url.starts_with(HTTPS_PREFIX)
-            || (self.policy == SchemePolicy::LoopbackHttp
-                && url
-                    .strip_prefix(LOOPBACK_HTTP_PREFIX)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])))
+        scheme_allows(self.policy, url)
     }
 
     /// Fetches `url` as text, refusing a body longer than `max_bytes`. A

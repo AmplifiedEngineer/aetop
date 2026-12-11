@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Keeps the decision "limits come from what Claude Code already reports, never
-//! from the login token" enforceable: no product source names the Anthropic API
-//! host, and the telemetry crate has no HTTP client.
+//! Keeps the login token contained: only the token source,
+//! `src/harness/claude_code/limits/token.rs`, may name the Anthropic API host,
+//! and the crate has one HTTP client.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,8 +46,10 @@ fn dependency_names(text: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn no_product_source_names_the_anthropic_api_host() {
+/// The one file that may name the Anthropic API host.
+const TOKEN_SOURCE: &str = "src/harness/claude_code/limits/token.rs";
+
+fn files_naming_the_host() -> Vec<PathBuf> {
     // Built in two parts so this file does not name the host itself.
     let host = ["api.", "anthropic", ".com"].concat();
     let mut files = Vec::new();
@@ -55,13 +57,33 @@ fn no_product_source_names_the_anthropic_api_host() {
         rust_files(&krate.path().join("src"), &mut files);
     }
     assert!(!files.is_empty());
-
-    let hits: Vec<_> = files
-        .iter()
+    files
+        .into_iter()
         .filter(|f| fs::read_to_string(f).is_ok_and(|text| text.contains(&host)))
-        .collect();
+        .collect()
+}
 
-    assert!(hits.is_empty(), "{hits:?}");
+#[test]
+fn only_the_token_source_names_the_anthropic_api_host() {
+    let hits = files_naming_the_host();
+
+    let allowed = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOKEN_SOURCE);
+    assert_eq!(hits, vec![allowed]);
+}
+
+/// The token source prints nothing, so the token cannot reach stdout or stderr.
+#[test]
+fn the_token_source_has_no_print_or_debug_macro_outside_its_tests() {
+    // Built in parts so this file does not hold the macro names itself.
+    let macros =
+        ["print", "println", "eprint", "eprintln", "dbg"].map(|name| format!("{name}{}", "!("));
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOKEN_SOURCE);
+    let text = fs::read_to_string(path).expect("the token source");
+    let production = text.split("#[cfg(test)]").next().expect("production code");
+
+    for name in &macros {
+        assert!(!production.contains(name.as_str()), "{name}");
+    }
 }
 
 /// The one HTTP client the crate may depend on.
