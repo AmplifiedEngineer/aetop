@@ -1,0 +1,619 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "os_version",
+            "value": {
+              "stringValue": "15.8.1"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "os",
+            "value": {
+              "stringValue": "Mac_OS"
+            }
+          },
+          {
+            "key": "env",
+            "value": {
+              "stringValue": "dev"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "codex_exec"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "0.31.0"
+            }
+          },
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "rust"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "0.173.0"
+            }
+          }
+        ],
+        "droppedAttributesCount": 0,
+        "entityRefs": []
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "codex",
+            "version": "",
+            "attributes": [],
+            "droppedAttributesCount": 0
+          },
+          "metrics": [
+            {
+              "name": "codex.turn.token_usage",
+              "description": "",
+              "unit": "",
+              "metadata": [],
+              "histogram": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "cache_write_input"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 0,
+                    "bucketCounts": [
+                      1,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 0,
+                    "max": 0
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "output"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 38,
+                    "bucketCounts": [
+                      0,
+                      0,
+                      0,
+                      0,
+                      1,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 38,
+                    "max": 38
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "total"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 40482,
+                    "bucketCounts": [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 40482,
+                    "max": 40482
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "input"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 40444,
+                    "bucketCounts": [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 40444,
+                    "max": 40444
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "cached_input"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 19968,
+                    "bucketCounts": [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 19968,
+                    "max": 19968
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "app.version",
+                        "value": {
+                          "stringValue": "0.173.0"
+                        }
+                      },
+                      {
+                        "key": "auth_mode",
+                        "value": {
+                          "stringValue": "Chatgpt"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "gpt-6-luna"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_exec"
+                        }
+                      },
+                      {
+                        "key": "session_source",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "reasoning_output"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1796974891951802000",
+                    "timeUnixNano": "1796974892594117000",
+                    "count": 1,
+                    "sum": 0,
+                    "bucketCounts": [
+                      1,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    "explicitBounds": [
+                      0,
+                      5,
+                      10,
+                      25,
+                      50,
+                      75,
+                      100,
+                      250,
+                      500,
+                      750,
+                      1000,
+                      2500,
+                      5000,
+                      7500,
+                      10000
+                    ],
+                    "exemplars": [],
+                    "flags": 0,
+                    "min": 0,
+                    "max": 0
+                  }
+                ],
+                "aggregationTemporality": 1
+              }
+            }
+          ],
+          "schemaUrl": ""
+        }
+      ],
+      "schemaUrl": ""
+    }
+  ]
+}
