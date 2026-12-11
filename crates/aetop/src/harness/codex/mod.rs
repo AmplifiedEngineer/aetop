@@ -3,6 +3,7 @@
 
 //! The Codex harness.
 
+pub mod limits;
 pub mod setup;
 pub mod source;
 
@@ -33,7 +34,9 @@ impl Harness for Codex {
         Box::new(setup::CodexSetup)
     }
 
-    fn limits(&self, _paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
-        Vec::new()
+    fn limits(&self, paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
+        vec![Box::new(limits::RolloutLimits::new(
+            paths.codex_sessions.clone(),
+        ))]
     }
 }
