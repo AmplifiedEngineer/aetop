@@ -10,14 +10,17 @@
 //! `Connection: close` to every request. Only the JSON protocol is supported.
 //! `/v1/logs` and `/v1/metrics` are parsed by `otlp` (the attribute allowlist)
 //! and stored by the writer thread; `/v1/traces` is accepted and dropped.
-//! `POST /v1/aetop/shutdown` with the token stops the collector.
+//! `POST /v1/aetop/shutdown` with the token stops the collector, and
+//! `POST /v1/heartbeat` with the token tells it a client is still using it.
 
+use super::heartbeat::Heartbeat;
 use super::otlp;
 use super::writer::{self, Job, Kind};
 use crate::util::store::Connection;
+use crate::util::time::SharedClock;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -38,9 +41,15 @@ pub const MAX_LIVE_CONNECTIONS: usize = 64;
 /// Stops the collector when posted with the bearer token. It needs no
 /// content type, only a body length (`Content-Length: 0` will do).
 pub const SHUTDOWN_PATH: &str = "/v1/aetop/shutdown";
+/// A client posts a [`Heartbeat`] here to keep the collector from idling out.
+pub const HEARTBEAT_PATH: &str = "/v1/heartbeat";
 
 /// How long the wake up connect may take; the listener is on this host.
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// How often the idle check reads the clock again, because a clock a test
+/// moves by hand cannot wake a sleeping thread.
+pub const IDLE_POLL: Duration = Duration::from_secs(5);
 
 /// How the receiver behaves.
 pub struct Config {
@@ -48,6 +57,8 @@ pub struct Config {
     pub token: Option<String>,
     /// Stop after this long with no request, or `None` to run until stopped.
     pub idle: Option<Duration>,
+    /// How often the idle check reads the clock again.
+    pub idle_poll: Duration,
     /// The writer prunes telemetry rows past these limits every few hours.
     pub prune: Option<super::telemetry_db::Retention>,
 }
@@ -225,7 +236,8 @@ fn precheck(
     };
     let path = path.split('?').next().unwrap_or("");
     let otlp = matches!(path, "/v1/logs" | "/v1/metrics" | "/v1/traces");
-    if !otlp && path != SHUTDOWN_PATH {
+    let heartbeat = path == HEARTBEAT_PATH;
+    if !otlp && !heartbeat && path != SHUTDOWN_PATH {
         return Err(HttpError(404, "not found"));
     }
     if method != "POST" {
@@ -239,7 +251,7 @@ fn precheck(
             return Err(HttpError(401, "unauthorized"));
         }
     }
-    if !otlp {
+    if !otlp && !heartbeat {
         return Ok(());
     }
     let json = get("content-type").is_some_and(|v| {
@@ -291,6 +303,14 @@ fn dispatch(jobs: &SyncSender<Job>, stop: &AtomicBool, req: &Request, now: i64) 
             stop.store(true, Ordering::SeqCst);
             unavailable()
         }
+    }
+}
+
+/// The answer to a heartbeat. The request already reset the idle clock.
+fn answer_heartbeat(body: &[u8]) -> (u16, String) {
+    match Heartbeat::parse(body) {
+        Some(_) => (200, "{}".to_string()),
+        None => (400, r#"{"error":"invalid heartbeat"}"#.to_string()),
     }
 }
 
@@ -354,11 +374,10 @@ struct Shared {
     idled: AtomicBool,
     limiter: Mutex<RateLimiter>,
     live: AtomicUsize,
-    /// Milliseconds from `started` to the last real request.
-    last_request: AtomicU64,
-    started: Instant,
+    /// The clock's seconds at the last real request.
+    last_activity: AtomicI64,
     addr: SocketAddr,
-    now: fn() -> i64,
+    now: SharedClock,
     /// Test-only (debug builds): read each request and never reply, to stage
     /// a hung collector.
     hang: bool,
@@ -370,21 +389,19 @@ impl Shared {
         jobs: SyncSender<Job>,
         token: Option<String>,
         stop: &Arc<AtomicBool>,
-        now: fn() -> i64,
+        now: SharedClock,
     ) -> Self {
-        let started = Instant::now();
         Self {
             jobs: Mutex::new(Some(jobs)),
             token,
             stop: Arc::clone(stop),
             idled: AtomicBool::new(false),
             limiter: Mutex::new(RateLimiter {
-                window: started,
+                window: Instant::now(),
                 count: 0,
             }),
             live: AtomicUsize::new(0),
-            last_request: AtomicU64::new(0),
-            started,
+            last_activity: AtomicI64::new(now.now_secs()),
             addr,
             now,
             hang: super::daemon::test_hang(),
@@ -405,17 +422,17 @@ impl Shared {
             .take();
     }
 
-    fn millis(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
-    }
-
     fn touch(&self) {
-        self.last_request.store(self.millis(), Ordering::SeqCst);
+        self.last_activity
+            .store(self.now.now_secs(), Ordering::SeqCst);
     }
 
     fn quiet_for(&self) -> Duration {
-        let last = self.last_request.load(Ordering::SeqCst);
-        Duration::from_millis(self.millis().saturating_sub(last))
+        let quiet = self
+            .now
+            .now_secs()
+            .saturating_sub(self.last_activity.load(Ordering::SeqCst));
+        Duration::from_secs(u64::try_from(quiet).unwrap_or(0))
     }
 
     /// Sets the stop flag and wakes the blocking `accept`.
@@ -448,12 +465,22 @@ pub fn serve(
     conn: Connection,
     cfg: &Config,
     stop: &Arc<AtomicBool>,
-    now: fn() -> i64,
+    now: SharedClock,
 ) -> std::io::Result<&'static str> {
     let addr = listener.local_addr()?;
-    let (jobs, writer) = writer::spawn(conn, cfg.prune, now, Arc::clone(stop));
+    let (jobs, writer) = writer::spawn(conn, cfg.prune, Arc::clone(&now), Arc::clone(stop));
     let shared = Arc::new(Shared::new(addr, jobs, cfg.token.clone(), stop, now));
-    serve_with_writer(listener, &shared, writer, cfg.idle)
+    let watch = cfg.idle.map(|limit| IdleWatch {
+        limit,
+        poll: cfg.idle_poll,
+    });
+    serve_with_writer(listener, &shared, writer, watch)
+}
+
+/// When the idle check ends the collector, and how often it looks.
+struct IdleWatch {
+    limit: Duration,
+    poll: Duration,
 }
 
 /// `run` while a thread waits on the writer: a writer that ends before
@@ -463,7 +490,7 @@ fn serve_with_writer(
     listener: &TcpListener,
     shared: &Arc<Shared>,
     writer: JoinHandle<()>,
-    idle: Option<Duration>,
+    idle: Option<IdleWatch>,
 ) -> std::io::Result<&'static str> {
     let returned = Arc::new(AtomicBool::new(false));
     let monitor = {
@@ -487,12 +514,12 @@ fn serve_with_writer(
 fn run(
     listener: &TcpListener,
     shared: &Arc<Shared>,
-    idle: Option<Duration>,
+    idle: Option<IdleWatch>,
 ) -> std::io::Result<&'static str> {
     let (done, finished) = std::sync::mpsc::channel::<()>();
     let watchdog = idle.map(|idle| {
         let shared = Arc::clone(shared);
-        std::thread::spawn(move || watch_idle(&shared, idle, &finished))
+        std::thread::spawn(move || watch_idle(&shared, &idle, &finished))
     });
     let result = accept_loop(listener, shared);
     // Dropping the sender ends the watchdog's wait at once.
@@ -508,18 +535,18 @@ fn run(
     })
 }
 
-fn watch_idle(shared: &Shared, idle: Duration, finished: &Receiver<()>) {
+fn watch_idle(shared: &Shared, idle: &IdleWatch, finished: &Receiver<()>) {
     loop {
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
         let quiet = shared.quiet_for();
-        if quiet >= idle {
+        if quiet >= idle.limit {
             shared.idled.store(true, Ordering::SeqCst);
             shared.halt();
             return;
         }
-        match finished.recv_timeout(idle - quiet) {
+        match finished.recv_timeout((idle.limit - quiet).min(idle.poll)) {
             Err(RecvTimeoutError::Timeout) => {}
             Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -607,8 +634,13 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
         shared.halt();
         return;
     }
+    if req.path == HEARTBEAT_PATH {
+        let (status, body) = answer_heartbeat(&req.body);
+        respond(&mut stream, status, &body);
+        return;
+    }
     let (status, body) = match shared.jobs() {
-        Some(jobs) => dispatch(&jobs, &shared.stop, &req, (shared.now)()),
+        Some(jobs) => dispatch(&jobs, &shared.stop, &req, shared.now.now_secs()),
         None => (503, r#"{"error":"shutting down"}"#.to_string()),
     };
     respond(&mut stream, status, &body);
@@ -622,6 +654,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
 mod tests {
     use super::*;
     use crate::telemetry_db::{count_requests, migrate_up};
+    use crate::util::time::{fixed, FakeClock, SystemClock};
     use crate::util::within;
     use std::io::Cursor;
 
@@ -648,6 +681,7 @@ mod tests {
         Config {
             token: token.map(str::to_string),
             idle: None,
+            idle_poll: IDLE_POLL,
             prune: None,
         }
     }
@@ -836,7 +870,8 @@ mod tests {
         assert!(listener.local_addr().unwrap().ip().is_loopback());
         let c = Config {
             token: Some("tok".into()),
-            idle: Some(Duration::from_millis(1500)),
+            idle: Some(Duration::from_secs(2)),
+            idle_poll: IDLE_POLL,
             prune: None,
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -857,7 +892,7 @@ mod tests {
             assert_eq!(e2.0, 200);
             [a.0, b.0, c.0, d.0, e.0]
         });
-        let why = serve(&listener, conn, &c, &stop, || 1).unwrap();
+        let why = serve(&listener, conn, &c, &stop, Arc::new(SystemClock)).unwrap();
         assert_eq!(client.join().unwrap(), [200, 200, 401, 400, 200]);
         assert_eq!(why, "idle");
         assert_eq!(count_requests(&reader).unwrap(), 1);
@@ -882,7 +917,7 @@ mod tests {
         let listener = bind(0).unwrap();
         let stop = Arc::new(AtomicBool::new(true));
         assert_eq!(
-            serve(&listener, conn, &cfg(None), &stop, || 1).unwrap(),
+            serve(&listener, conn, &cfg(None), &stop, fixed(1)).unwrap(),
             "stopped"
         );
     }
@@ -891,7 +926,7 @@ mod tests {
     fn tool_results_and_api_errors_are_stored_without_their_content() {
         let (conn, reader) = db("receiver-tools");
         let stop = Arc::new(AtomicBool::new(false));
-        let (jobs, writer) = writer::spawn(conn, None, || 5, Arc::clone(&stop));
+        let (jobs, writer) = writer::spawn(conn, None, fixed(5), Arc::clone(&stop));
         let body = serde_json::json!({"resourceLogs":[{"scopeLogs":[{"logRecords":[
             {"timeUnixNano":"1760000000000000000","attributes":[
                 {"key":"event.name","value":{"stringValue":"tool_result"}},
@@ -950,7 +985,8 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let c = Config {
             token: None,
-            idle: Some(Duration::from_millis(1200)),
+            idle: Some(Duration::from_secs(2)),
+            idle_poll: IDLE_POLL,
             prune: None,
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -963,7 +999,7 @@ mod tests {
             }
         });
         let started = Instant::now();
-        let why = serve(&listener, conn, &c, &stop, || 1).unwrap();
+        let why = serve(&listener, conn, &c, &stop, Arc::new(SystemClock)).unwrap();
         done.store(true, Ordering::SeqCst);
         prober.join().unwrap();
         assert_eq!(why, "idle");
@@ -1016,6 +1052,7 @@ mod tests {
         Config {
             token: Some("tok".into()),
             idle,
+            idle_poll: IDLE_POLL,
             prune: None,
         }
     }
@@ -1047,7 +1084,11 @@ mod tests {
         }
 
         fn serve(conn: Connection, c: Config) -> Self {
-            Self::spawn(move |listener, stop| serve(listener, conn, &c, stop, || 1))
+            Self::serve_on(conn, c, fixed(1))
+        }
+
+        fn serve_on(conn: Connection, c: Config, clock: SharedClock) -> Self {
+            Self::spawn(move |listener, stop| serve(listener, conn, &c, stop, clock))
         }
 
         /// Waits up to `bound` for serve to return on its own.
@@ -1185,9 +1226,148 @@ mod tests {
     fn with_no_traffic_serve_returns_idle() {
         const IDLE: Duration = Duration::from_secs(1);
         let (conn, _reader) = db("receiver-idle");
-        let mut server = Server::serve(conn, token_cfg(Some(IDLE)));
+        let mut server = Server::serve_on(conn, token_cfg(Some(IDLE)), Arc::new(SystemClock));
 
         assert_eq!(server.ended_within(IDLE + GRACE), Some("idle"));
+    }
+
+    /// The idle limit of the clock driven tests, in seconds.
+    const IDLE_LIMIT: i64 = 1800;
+    /// Where the fake clock starts.
+    const CLOCK_START: i64 = 1_000_000;
+    /// How often the idle check reads the fake clock in a test.
+    const TEST_POLL: Duration = Duration::from_millis(5);
+    /// Long enough for the idle check to read the clock many times.
+    const SETTLE: Duration = Duration::from_millis(250);
+
+    /// A collector that idles out after `IDLE_LIMIT` seconds of a clock the
+    /// test moves.
+    fn serve_clocked(name: &str) -> (Server, Arc<FakeClock>, Connection) {
+        let (conn, reader) = db(name);
+        let clock = FakeClock::at(CLOCK_START);
+        let cfg = Config {
+            token: Some("tok".into()),
+            idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
+            idle_poll: TEST_POLL,
+            prune: None,
+        };
+        let server = Server::serve_on(conn, cfg, clock.clone());
+        // Waits until the server has read the clock, so a test that moves it
+        // next cannot move it before the server's first reading.
+        assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
+        (server, clock, reader)
+    }
+
+    #[test]
+    fn the_collector_exits_when_the_clock_reaches_the_idle_limit() {
+        // Arrange
+        let (mut server, clock, _reader) = serve_clocked("receiver-idle-exit");
+
+        // Act
+        clock.advance(IDLE_LIMIT);
+
+        // Assert
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    #[test]
+    fn the_collector_is_alive_one_second_before_the_idle_limit() {
+        // Arrange
+        let (mut server, clock, _reader) = serve_clocked("receiver-idle-edge");
+
+        // Act
+        clock.advance(IDLE_LIMIT - 1);
+
+        // Assert
+        assert_eq!(server.ended_within(SETTLE), None);
+        clock.advance(1);
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    #[test]
+    fn an_otlp_batch_resets_the_idle_clock() {
+        // Arrange
+        let (mut server, clock, _reader) = serve_clocked("receiver-idle-otlp");
+        clock.advance(IDLE_LIMIT - 1);
+
+        // Act
+        let (status, _) = post(server.port, "/v1/logs", &[AUTH], &logs_body("r1"));
+        clock.advance(IDLE_LIMIT - 1);
+
+        // Assert
+        assert_eq!(status, 200);
+        assert_eq!(server.ended_within(SETTLE), None);
+        clock.advance(1);
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    /// The wire path, spelled out so a rename breaks a test.
+    const HEARTBEAT: &str = "/v1/heartbeat";
+    const BEAT: &[u8] = br#"{"harness":"claude-code","session_id":"s1","event":"turn"}"#;
+
+    #[test]
+    fn a_heartbeat_resets_the_idle_clock() {
+        // Arrange
+        let (mut server, clock, _reader) = serve_clocked("receiver-heartbeat-idle");
+        clock.advance(IDLE_LIMIT - 1);
+
+        // Act
+        let (status, _) = post(server.port, HEARTBEAT, &[AUTH], BEAT);
+        clock.advance(IDLE_LIMIT - 1);
+
+        // Assert
+        assert_eq!(status, 200);
+        assert_eq!(server.ended_within(SETTLE), None);
+        clock.advance(1);
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    #[test]
+    fn a_heartbeat_with_the_header_name_in_lowercase_is_accepted() {
+        // Arrange
+        let (conn, _reader) = db("receiver-heartbeat-lowercase");
+        let server = Server::serve(conn, token_cfg(None));
+
+        // Act
+        let (status, _) = post(server.port, HEARTBEAT, &["authorization: Bearer tok"], BEAT);
+
+        // Assert
+        assert_eq!(status, 200);
+    }
+
+    #[test]
+    fn a_heartbeat_without_the_exact_bearer_token_is_401_and_does_not_reset_idle() {
+        let cases: [(&str, &[&str]); 3] = [
+            ("wrong token", &["Authorization: Bearer nope"]),
+            ("no header", &[]),
+            ("lowercase scheme", &["authorization: bearer tok"]),
+        ];
+        for (name, headers) in cases {
+            // Arrange
+            let (mut server, clock, _reader) = serve_clocked("receiver-heartbeat-401");
+            clock.advance(IDLE_LIMIT - 1);
+
+            // Act
+            let (status, _) = post(server.port, HEARTBEAT, headers, BEAT);
+            clock.advance(1);
+
+            // Assert
+            assert_eq!(status, 401, "{name}");
+            assert_eq!(server.ended_within(PROMPT), Some("idle"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_heartbeat_that_names_no_harness_is_400() {
+        // Arrange
+        let (conn, _reader) = db("receiver-heartbeat-body");
+        let server = Server::serve(conn, token_cfg(None));
+
+        // Act
+        let (status, _) = post(server.port, HEARTBEAT, &[AUTH], br#"{"event":"turn"}"#);
+
+        // Assert
+        assert_eq!(status, 400);
     }
 
     #[test]
@@ -1216,7 +1396,13 @@ mod tests {
         let (jobs, gone) = std::sync::mpsc::sync_channel(1);
         drop(gone);
         let mut server = Server::spawn(move |listener, stop| {
-            let shared = Arc::new(Shared::new(listener.local_addr()?, jobs, None, stop, || 1));
+            let shared = Arc::new(Shared::new(
+                listener.local_addr()?,
+                jobs,
+                None,
+                stop,
+                fixed(1),
+            ));
             run(listener, &shared, None)
         });
 
@@ -1233,7 +1419,7 @@ mod tests {
         let server = Server::spawn(move |listener, stop| {
             let (jobs, _unread) = std::sync::mpsc::sync_channel(1);
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, token, stop, || 1));
+            let shared = Arc::new(Shared::new(addr, jobs, token, stop, fixed(1)));
             tx.send(Arc::clone(&shared)).unwrap();
             run(listener, &shared, None)
         });
@@ -1262,7 +1448,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let server = Server::spawn(move |listener, stop| {
             let (jobs, _unread) = std::sync::mpsc::sync_channel(1);
-            let mut shared = Shared::new(listener.local_addr()?, jobs, None, stop, || 1);
+            let mut shared = Shared::new(listener.local_addr()?, jobs, None, stop, fixed(1));
             shared.hang = true;
             let shared = Arc::new(shared);
             tx.send(Arc::clone(&shared)).unwrap();
@@ -1353,10 +1539,10 @@ mod tests {
         let (conn, _reader) = db("receiver-writer-panic");
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let mut server = Server::spawn(move |listener, stop| {
-            let (jobs, writer) = writer::spawn(conn, None, || 1, Arc::clone(stop));
+            let (jobs, writer) = writer::spawn(conn, None, fixed(1), Arc::clone(stop));
             tx.send(jobs.clone()).unwrap();
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, None, stop, || 1));
+            let shared = Arc::new(Shared::new(addr, jobs, None, stop, fixed(1)));
             serve_with_writer(listener, &shared, writer, None)
         });
         let jobs = rx.recv().unwrap();
@@ -1377,7 +1563,7 @@ mod tests {
         let (queued_tx, queued) = std::sync::mpsc::channel();
         let (release, released) = std::sync::mpsc::channel::<()>();
         let mut server = Server::spawn(move |listener, stop| {
-            let (real, writer) = writer::spawn(conn, None, || 1, Arc::clone(stop));
+            let (real, writer) = writer::spawn(conn, None, fixed(1), Arc::clone(stop));
             // A relay holds each job until the test releases it.
             let (jobs, held) = std::sync::mpsc::sync_channel::<Job>(1);
             let relay = std::thread::spawn(move || {
@@ -1390,7 +1576,7 @@ mod tests {
                 writer.join().unwrap();
             });
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, Some("tok".into()), stop, || 1));
+            let shared = Arc::new(Shared::new(addr, jobs, Some("tok".into()), stop, fixed(1)));
             serve_with_writer(listener, &shared, relay, None)
         });
         let port = server.port;

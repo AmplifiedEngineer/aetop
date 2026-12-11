@@ -15,17 +15,18 @@
 //! Claude Code's settings names it. A restart binds the same port again,
 //! retrying for up to a second while a killed predecessor lets go of it; when
 //! another program owns it the start fails with a message. It stops by
-//! itself after the idle time (default 10 minutes,
+//! itself after the idle time (`collector.idleMinutes`, default 30 minutes,
 //! 0 means never) and clears the pid on a clean exit.
 //!
 //! Claude Code may drop data that is sent while no receiver listens. That is
 //! by design: such sessions are read from transcripts.
 
 use super::daemon::{self, Lock};
-use super::receiver::{bind, serve, Config};
+use super::receiver::{bind, serve, Config, IDLE_POLL};
 use super::run::Paths;
 use super::telemetry_db::{migrate_up, prune, Pruned, Retention};
 use crate::util::atomic::write_atomic_private;
+use crate::util::time::{SharedClock, SystemClock};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -40,7 +41,6 @@ pub const DEFAULT_PORT: u16 = 47328;
 /// still releasing. It stays under the 1.5 second wait `cc` gives a new
 /// collector to come up.
 const BIND_RETRY: Duration = Duration::from_secs(1);
-pub const DEFAULT_IDLE_SECONDS: u64 = 600;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct State {
@@ -433,6 +433,12 @@ pub fn run_prune(paths: &Paths, dry_run: bool) -> Result<String, String> {
     ))
 }
 
+/// The idle limit in seconds: the command line's when given, else the
+/// `collector.idleMinutes` setting.
+pub fn idle_seconds(home: &Path, requested: Option<u64>) -> u64 {
+    requested.unwrap_or_else(|| crate::config::collector_idle_seconds(home))
+}
+
 /// Runs the collector in the foreground until idle or stopped. `port` is an
 /// explicit request (an error when busy; it also replaces the recorded port);
 /// `None` binds the recorded port (an error when another program owns it) or,
@@ -443,7 +449,24 @@ pub fn run_collect(
     idle_seconds: u64,
     stop: &Arc<AtomicBool>,
 ) -> Result<String, String> {
-    run_collect_with(paths, port, idle_seconds, stop, DEFAULT_PORT, BIND_RETRY)
+    run_collect_with(
+        paths,
+        port,
+        idle_seconds,
+        stop,
+        PortPlan {
+            first: DEFAULT_PORT,
+            retry: BIND_RETRY,
+        },
+        Arc::new(SystemClock),
+    )
+}
+
+/// Where a first run looks for a port and how long a start waits for a
+/// recorded one.
+struct PortPlan {
+    first: u16,
+    retry: Duration,
 }
 
 fn run_collect_with(
@@ -451,8 +474,8 @@ fn run_collect_with(
     port: Option<u16>,
     idle_seconds: u64,
     stop: &Arc<AtomicBool>,
-    default_port: u16,
-    retry: Duration,
+    ports: PortPlan,
+    clock: SharedClock,
 ) -> Result<String, String> {
     // First local, so it drops last: after the listener closes and after the
     // pid is cleared, which lets a successor bind the port at once.
@@ -496,7 +519,7 @@ fn run_collect_with(
             match recorded {
                 Some(p) => {
                     // A foreign owner answers now, so waiting would not help.
-                    let wait = if foreign { Duration::ZERO } else { retry };
+                    let wait = if foreign { Duration::ZERO } else { ports.retry };
                     // The token is kept: it is also in the settings that init
                     // wrote, and a new one would lock every session out.
                     // Every spawn would fail the same way, so starters hold
@@ -506,7 +529,7 @@ fn run_collect_with(
                         let _ = daemon::hold_off(paths, daemon::PORT_BUSY_WINDOW, &reason);
                     })?
                 }
-                None => first_listener_from(default_port)?,
+                None => first_listener_from(ports.first)?,
             }
         }
     };
@@ -521,23 +544,24 @@ fn run_collect_with(
         pid: std::process::id(),
         port: actual,
         token: token.clone(),
-        started_at: crate::util::time::now_secs(),
+        started_at: clock.now_secs(),
         idle_seconds,
         version: env!("CARGO_PKG_VERSION").to_string(),
     };
     write_state(&path, &state)?;
     let retention = Retention::default();
-    let _ = prune(&conn, crate::util::time::now_secs(), retention, false);
+    let _ = prune(&conn, clock.now_secs(), retention, false);
     let cfg = Config {
         token: Some(token),
         idle: (idle_seconds > 0).then(|| Duration::from_secs(idle_seconds)),
+        idle_poll: IDLE_POLL,
         prune: Some(retention),
     };
     crate::say::notice(&format!(
         "usage collect: listening on 127.0.0.1:{actual} (pid {})",
         state.pid
     ));
-    let result = serve(&listener, conn, &cfg, stop, crate::util::time::now_secs);
+    let result = serve(&listener, conn, &cfg, stop, clock);
     state.pid = 0;
     let _ = write_state(&path, &state);
     match result {
@@ -550,7 +574,23 @@ fn run_collect_with(
 pub(crate) mod tests {
     use super::*;
     use crate::util::scratch_paths as paths;
+    use crate::util::time::fixed;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn an_idle_limit_on_the_command_line_wins_over_the_setting() {
+        // Arrange
+        let h = crate::util::scratch_dir("collector-idle-flag");
+        crate::config::save_app(&h, "collector.idleMinutes", &serde_json::Value::from(5)).unwrap();
+
+        // Act
+        let flagged = idle_seconds(&h, Some(90));
+        let never = idle_seconds(&h, Some(0));
+        let from_setting = idle_seconds(&h, None);
+
+        // Assert
+        assert_eq!((flagged, never, from_setting), (90, 0, 300));
+    }
 
     #[test]
     fn a_collector_records_the_version_that_started_it() {
@@ -796,9 +836,10 @@ pub(crate) mod tests {
             let cfg = Config {
                 token: None,
                 idle: None,
+                idle_poll: IDLE_POLL,
                 prune: None,
             };
-            let _ = serve(&listener, db, &cfg, &server_stop, || 0);
+            let _ = serve(&listener, db, &cfg, &server_stop, fixed(0));
         });
         let _server = Serving {
             stop: serve_stop,
@@ -876,7 +917,17 @@ pub(crate) mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let started = std::time::Instant::now();
 
-        let result = run_collect_with(&p, None, 1, &stop, DEFAULT_PORT, Duration::from_secs(30));
+        let result = run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: DEFAULT_PORT,
+                retry: Duration::from_secs(30),
+            },
+            Arc::new(SystemClock),
+        );
 
         done.store(true, Ordering::SeqCst);
         let _ = server.join();
@@ -962,9 +1013,31 @@ pub(crate) mod tests {
         let wanted = free_port();
         let retry = Duration::from_millis(200);
 
-        run_collect_with(&p, None, 1, &stop, wanted, retry).unwrap();
+        run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: wanted,
+                retry,
+            },
+            Arc::new(SystemClock),
+        )
+        .unwrap();
         let first = read_state(&state_path(&p)).unwrap();
-        run_collect_with(&p, None, 1, &stop, free_port(), retry).unwrap();
+        run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: free_port(),
+                retry,
+            },
+            Arc::new(SystemClock),
+        )
+        .unwrap();
         let second = read_state(&state_path(&p)).unwrap();
 
         assert_eq!(first.port, wanted);
@@ -977,7 +1050,18 @@ pub(crate) mod tests {
         let stop = Arc::new(AtomicBool::new(false));
 
         let recorded = ensure_state(&p).unwrap().port;
-        run_collect_with(&p, None, 1, &stop, DEFAULT_PORT, Duration::from_millis(200)).unwrap();
+        run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: DEFAULT_PORT,
+                retry: Duration::from_millis(200),
+            },
+            Arc::new(SystemClock),
+        )
+        .unwrap();
 
         assert_eq!(read_state(&state_path(&p)).unwrap().port, recorded);
     }
@@ -1087,7 +1171,17 @@ pub(crate) mod tests {
         write_state(&state_path(&p), &state).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
 
-        let result = run_collect_with(&p, None, 1, &stop, DEFAULT_PORT, Duration::from_millis(200));
+        let result = run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: DEFAULT_PORT,
+                retry: Duration::from_millis(200),
+            },
+            Arc::new(SystemClock),
+        );
 
         let message = result.unwrap_err();
         assert!(message.contains("in use by another program"), "{message}");
@@ -1110,7 +1204,18 @@ pub(crate) mod tests {
         write_state(&state_path(&p), &state).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
 
-        run_collect_with(&p, None, 1, &stop, DEFAULT_PORT, Duration::from_millis(200)).unwrap();
+        run_collect_with(
+            &p,
+            None,
+            1,
+            &stop,
+            PortPlan {
+                first: DEFAULT_PORT,
+                retry: Duration::from_millis(200),
+            },
+            Arc::new(SystemClock),
+        )
+        .unwrap();
 
         assert_eq!(read_state(&state_path(&p)).unwrap().port, port);
     }

@@ -21,20 +21,20 @@ pub enum UsageCommand {
     /// Prompts, tool content, paths, emails and user ids are never stored. A
     /// second start reports the running collector (`aetop status`
     /// shows it too). It stops by itself after the idle time, counted from the
-    /// last real telemetry request, so a status check does not keep it alive.
+    /// last heartbeat or telemetry request, so a status check does not keep it alive.
     /// Use `--idle-seconds 0` to keep it running in a tmux window. Sessions that sent no
     /// telemetry are read from transcripts as before. When the settings that `setup` wrote point at it and
-    /// none runs, aetop commands and hooks start one with `--idle-seconds 0`
+    /// none runs, aetop commands and hooks start one that stops after the idle time
     /// (see `docs/internals/04-usage-dashboard.md`).
     ///
-    /// Example: `aetop collect --idle-seconds 1800`
+    /// Example: `aetop collect --idle-seconds 3600`
     Collect {
         /// Port to listen on. It is an error when the port is busy. Defaults to the recorded port, chosen once (47328, or the next free one when that is taken) and kept. A port given here also replaces the recorded one; run `aetop setup` afterwards.
         #[arg(long)]
         port: Option<u16>,
-        /// Stop after this many seconds with no request; 0 means never
-        #[arg(long, default_value_t = 600)]
-        idle_seconds: u64,
+        /// Stop after this many seconds with no request; 0 means never. Defaults to the `collector.idleMinutes` setting (30 minutes)
+        #[arg(long)]
+        idle_seconds: Option<u64>,
     },
     /// Show whether the telemetry receiver is running
     ///
