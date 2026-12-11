@@ -9,7 +9,7 @@ use super::aggregate::civil_from_days;
 use super::db;
 use super::telemetry_db::RowScope;
 use super::{ToolInvocationEvent, UsageEvent};
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use std::collections::BTreeMap;
 
 /// The day a calendar week starts on. Monday is the default.

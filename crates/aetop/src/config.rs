@@ -99,7 +99,7 @@ static WARNED_OLD_FILE: AtomicBool = AtomicBool::new(false);
 
 /// `~/.config/ae/playbook`, where playbook keeps its settings and this tool its data.
 pub fn root(home: &Path) -> PathBuf {
-    playbook_common::paths::playbook_root_from(home)
+    crate::util::paths::root_from(home)
 }
 
 /// The global-tier value of `key` from playbook's config store, or from the
@@ -165,7 +165,7 @@ fn stored(home: &Path, key: &str) -> Option<Value> {
 }
 
 fn read_store(db: &Path, key: &str) -> Result<Option<Value>, String> {
-    use playbook_store::{Connection, OpenFlags, OptionalExtension};
+    use crate::util::store::{Connection, OpenFlags, OptionalExtension};
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_millis(2000))
@@ -256,7 +256,7 @@ mod tests {
     }
 
     fn put_store(home: &Path, key: &str, json: &str) {
-        let conn = playbook_store::Connection::open(root(home).join("playbook.db")).unwrap();
+        let conn = crate::util::store::Connection::open(root(home).join("playbook.db")).unwrap();
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS config (tier TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (tier, scope, key)) WITHOUT ROWID;",
         )
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn the_playbook_store_is_read_and_unrelated_keys_are_ignored() {
+    fn the_shared_store_is_read_and_unrelated_keys_are_ignored() {
         let h = home("cfg-store");
         put_store(&h, "usage.theme", "\"dark\"");
         put_store(&h, "usage.budget.monthlyUsd", "200");
@@ -296,7 +296,8 @@ mod tests {
         put_store(&h, "usage.theme", "\"light\"");
         let data = root(&h).join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let conn = playbook_store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
+        let conn =
+            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
         conn.execute_batch(playbook_data::config::SCHEMA_SQL)
             .unwrap();
         conn.execute_batch(

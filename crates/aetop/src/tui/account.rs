@@ -7,8 +7,8 @@
 
 use crate::account::UNKNOWN_ACCOUNT;
 use crate::account_store::header_label;
+use crate::util::store::Connection;
 use crate::{ToolInvocationEvent, UsageEvent};
-use playbook_store::Connection;
 
 /// The header text when every account is shown.
 const ALL_ACCOUNTS: &str = "all accounts";

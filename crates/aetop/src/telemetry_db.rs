@@ -11,8 +11,8 @@
 //! never stored; the receiver strips them before a row reaches this module.
 
 use crate::machine_rows::LOCAL_MACHINE_SQL;
-use playbook_store::types::ToSql;
-use playbook_store::{params, params_from_iter, Connection, OptionalExtension};
+use crate::util::store::types::ToSql;
+use crate::util::store::{params, params_from_iter, Connection, OptionalExtension};
 
 /// The one account clause. Telemetry rows have no account of their own, so a
 /// row belongs to every account that has a usage event in its session.
@@ -489,7 +489,7 @@ pub fn tool_stats(
     args.extend(scope.arg());
     let rows = stmt
         .query_map(params_from_iter(args), |r| {
-            let n = |i: usize| -> playbook_store::Result<u64> {
+            let n = |i: usize| -> crate::util::store::Result<u64> {
                 Ok(u64::try_from(r.get::<_, i64>(i)?).unwrap_or(0))
             };
             Ok(ToolStat {
@@ -698,7 +698,7 @@ pub fn prune(
     let cutoff = (retention.days > 0).then(|| now - to_i64(retention.days).saturating_mul(86_400));
     let mut out = [0u64; 4];
     for (slot, table) in out.iter_mut().zip(PRUNED_TABLES) {
-        let fail = |e: playbook_store::Error| format!("failed to prune {table}: {e}");
+        let fail = |e: crate::util::store::Error| format!("failed to prune {table}: {e}");
         let total: i64 = conn
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
             .map_err(fail)?;
@@ -878,7 +878,7 @@ fn groups(
     args.extend(scope.arg());
     let rows = stmt
         .query_map(params_from_iter(args), |r| {
-            let n = |i: usize| -> playbook_store::Result<u64> {
+            let n = |i: usize| -> crate::util::store::Result<u64> {
                 Ok(u64::try_from(r.get::<_, i64>(i)?).unwrap_or(0))
             };
             Ok(super::aggregate::Group {

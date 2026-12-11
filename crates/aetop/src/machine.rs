@@ -7,7 +7,7 @@
 //! that file is read once to carry its id over and is never changed or deleted.
 
 use crate::run::Paths;
-use playbook_store::{params, Connection, OptionalExtension};
+use crate::util::store::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};

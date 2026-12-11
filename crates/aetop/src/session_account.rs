@@ -15,7 +15,7 @@
 //! the prefix `token:`. It cannot be turned back into the token.
 
 use crate::account_store::err;
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::Path;
@@ -117,7 +117,7 @@ pub fn import(conn: &Connection, dir: &Path) -> Result<usize, String> {
 }
 
 /// A line from before lines were timed: it replaces the whole-session span.
-fn save_legacy(conn: &Connection, session: &str, key: &str) -> playbook_store::Result<usize> {
+fn save_legacy(conn: &Connection, session: &str, key: &str) -> crate::util::store::Result<usize> {
     if key == SIGNED_IN {
         conn.execute(
             "DELETE FROM session_account_spans WHERE session_id = ?1 AND since = ?2",
@@ -135,7 +135,7 @@ fn save_span(
     session: &str,
     key: &str,
     since: i64,
-) -> playbook_store::Result<usize> {
+) -> crate::util::store::Result<usize> {
     if key == SIGNED_IN {
         return Ok(0);
     }

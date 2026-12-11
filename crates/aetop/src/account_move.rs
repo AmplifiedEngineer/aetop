@@ -10,11 +10,11 @@
 
 use crate::account_store::err;
 use crate::tz::Zone;
-use jiff::civil::{Date, DateTime, Time};
-use jiff::tz::Offset;
-use playbook_store::{
+use crate::util::store::{
     named_params, Connection, OptionalExtension, Transaction, TransactionBehavior,
 };
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::Offset;
 
 pub const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS account_assignments (
@@ -193,7 +193,7 @@ pub fn assign(
     }
     tx.execute(
         "INSERT INTO account_assignments (created_at, from_ts, to_ts, target) VALUES (?1, ?2, ?3, ?4)",
-        playbook_store::params![now, from, to, target],
+        crate::util::store::params![now, from, to, target],
     )
     .map_err(|e| err("record the move", e))?;
     let id = tx.last_insert_rowid();
@@ -434,7 +434,7 @@ mod tests {
                 "INSERT INTO usage_events (event_id, timestamp, session_id, account, model, effort,
                     repo, branch, input_tokens, output_tokens, cache_creation_tokens,
                     cache_read_tokens, cost_usd) VALUES (?1, ?2, ?3, 'work@x.com', 'm', '', 'r', 'b', 1, 1, 0, 0, 1.0)",
-                playbook_store::params![id, ts, session],
+                crate::util::store::params![id, ts, session],
             )
             .unwrap();
         }

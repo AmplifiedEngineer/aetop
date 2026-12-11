@@ -415,7 +415,8 @@ mod tests {
         let home = crate::util::scratch_dir(tag);
         let data = crate::config::root(&home).join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let conn = playbook_store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
+        let conn =
+            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
         conn.execute_batch(playbook_data::config::SCHEMA_SQL)
             .unwrap();
         home
@@ -432,7 +433,7 @@ mod tests {
     fn the_config_key_turns_the_mask_on() {
         let home = store("mask-config");
         let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        playbook_store::Connection::open(db)
+        crate::util::store::Connection::open(db)
             .unwrap()
             .execute(
                 "INSERT INTO config VALUES ('global','',?1,'true',1)",
@@ -447,7 +448,7 @@ mod tests {
     fn a_toggle_is_stored_and_wins_over_the_config_key_on_the_next_start() {
         let home = store("mask-toggle");
         let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        playbook_store::Connection::open(db)
+        crate::util::store::Connection::open(db)
             .unwrap()
             .execute(
                 "INSERT INTO config VALUES ('global','',?1,'true',1)",

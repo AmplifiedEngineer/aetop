@@ -10,7 +10,7 @@ use super::period::Period;
 use super::query::{self, Range, WeekStart};
 use super::run::{ingest_new, run_summary, Paths};
 use super::{api, db, tui};
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use std::path::Path;
 use std::time::Duration;
 
@@ -415,7 +415,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let p = paths("entry-account-live");
         let live = crate::db::open_db(&p.db).unwrap();
-        let seed = |conn: &playbook_store::Connection| {
+        let seed = |conn: &crate::util::store::Connection| {
             conn.execute(
                 "INSERT INTO usage_events (event_id, timestamp, session_id, account, model, effort,
                     repo, branch, input_tokens, output_tokens, cache_creation_tokens,
@@ -453,7 +453,7 @@ mod tests {
         .unwrap();
         assert!(out.contains("now belong to token:abcd1234"), "{out}");
         let account = |db: &Path| -> String {
-            playbook_store::Connection::open(db)
+            crate::util::store::Connection::open(db)
                 .unwrap()
                 .query_row("SELECT account FROM usage_events", [], |r| r.get(0))
                 .unwrap()
@@ -555,7 +555,8 @@ mod tests {
         let p = two_account_store("entry-account-mask");
         let data = crate::config::root(&crate::host::home_dir()).join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let conn = playbook_store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
+        let conn =
+            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
         conn.execute_batch(playbook_data::config::SCHEMA_SQL)
             .unwrap();
         conn.execute(

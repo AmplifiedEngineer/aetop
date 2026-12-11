@@ -87,8 +87,7 @@ fn each_reason_word_comes_out_of_the_binary_with_exit_zero() {
 fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
     let t = now();
     let home = home("429", Some(format!("{{{MAX_5X}}}")), None);
-    let conn = aetop::db::open_db(&aetop::data::usage_db(&home))
-        .expect("open the store");
+    let conn = aetop::db::open_db(&aetop::data::usage_db(&home)).expect("open the store");
     let err = aetop::telemetry_db::TelemetryError {
         session_id: "s1".into(),
         sequence: 1,

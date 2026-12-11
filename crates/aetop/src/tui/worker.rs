@@ -53,7 +53,7 @@ const PARTIAL_EVERY: Duration = Duration::from_secs(1);
 type Query = (Range, String, AccountSel, MachineSel);
 
 /// The name of this machine, `None` when its row cannot be read; the hostname when no name is set.
-fn this_machine_name(conn: &playbook_store::Connection) -> Option<String> {
+fn this_machine_name(conn: &crate::util::store::Connection) -> Option<String> {
     let machine = crate::machine::stored(conn).ok().flatten()?;
     Some(
         machine
@@ -63,7 +63,7 @@ fn this_machine_name(conn: &playbook_store::Connection) -> Option<String> {
 }
 
 /// Reads the store into a snapshot.
-fn snapshot(conn: &playbook_store::Connection, paths: &Paths, query: &Query) -> Update {
+fn snapshot(conn: &crate::util::store::Connection, paths: &Paths, query: &Query) -> Update {
     match data::load(conn, query.0, &query.1, &query.2, &query.3, now_secs()) {
         Ok(mut d) => {
             if let Some(name) = this_machine_name(conn) {
@@ -224,7 +224,7 @@ mod tests {
 
     const BOUND: Duration = Duration::from_secs(20);
 
-    fn count(conn: &playbook_store::Connection, sql: &str) -> i64 {
+    fn count(conn: &crate::util::store::Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
