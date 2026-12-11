@@ -1,21 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which `usage.db` layouts this aetop-sync can sync from. Checked before anything
+//! Which `usage.db` layouts this build can sync from. Checked before anything
 //! is written to the remote.
 
 use std::fmt;
 
-use aetop_store::schema::stored_version;
-use aetop_store::Connection;
+use crate::session::USAGE_DB_FILE;
+use crate::store::schema::stored_version;
+use crate::store::Connection;
 
-/// The newest `usage.db` layout this aetop-sync understands. A database stamped
-/// above it may have changed a table that sync reads or writes.
-pub const MAX_USAGE_DB_SCHEMA_VERSION: i64 = 5;
+/// The newest `usage.db` layout this aetop understands. A database stamped
+/// above it may have changed a table that sync reads or writes. An `aetop`
+/// test keeps it equal to the layout `aetop` writes.
+pub const MAX_USAGE_DB_SCHEMA_VERSION: i64 = 9;
 /// The first `usage.db` layout that has the sync tables.
 pub const MIN_USAGE_DB_SCHEMA_VERSION: i64 = 5;
-
-const USAGE_DB_NAME: &str = "usage.db";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LocalSchemaError {
@@ -37,7 +37,7 @@ impl fmt::Display for LocalSchemaError {
         match self {
             Self::Newer { found } => write!(
                 f,
-                "usage.db is on schema version {found} but this aetop-sync understands up to {MAX_USAGE_DB_SCHEMA_VERSION}: update aetop-sync; nothing was sent"
+                "usage.db is on schema version {found} but this aetop understands up to {MAX_USAGE_DB_SCHEMA_VERSION}: update aetop; nothing was sent"
             ),
             Self::NotReady { found } => write!(
                 f,
@@ -52,7 +52,7 @@ impl fmt::Display for LocalSchemaError {
 impl std::error::Error for LocalSchemaError {}
 
 pub fn check(conn: &Connection) -> Result<(), LocalSchemaError> {
-    let found = stored_version(conn, USAGE_DB_NAME).map_err(|e| LocalSchemaError::Unreadable {
+    let found = stored_version(conn, USAGE_DB_FILE).map_err(|e| LocalSchemaError::Unreadable {
         reason: e.to_string(),
     })?;
     match found {

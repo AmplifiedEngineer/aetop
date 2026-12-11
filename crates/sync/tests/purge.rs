@@ -10,11 +10,11 @@ mod sqlite_fake;
 #[allow(dead_code)]
 mod support;
 
-use harness::{Machine, Remote, NOW, SENTINEL};
-use local::ACCOUNT;
 use aetop_sync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use aetop_sync::privacy::{salted_hash, Domain};
 use aetop_sync::transport::Value;
+use harness::{Machine, Remote, NOW, SENTINEL};
+use local::ACCOUNT;
 
 const OTHER_ACCOUNT: &str = "other@example.com";
 const SHARED_ROWS: &str = "SELECT COUNT(*) FROM shared_usage_events";
@@ -49,7 +49,7 @@ fn two_synced_machines(test: &str) -> (Remote, Machine, Machine) {
         "machine-a",
     );
     for machine in [&a, &b, &a] {
-        assert_eq!(machine.pb(&["sync"]).code, EXIT_OK);
+        assert_eq!(machine.pb(&["run"]).code, EXIT_OK);
     }
     (remote, a, b)
 }
@@ -88,7 +88,7 @@ fn purge_removes_only_this_machines_rows_keeps_the_salt_and_clears_local_copies(
         );
     }
     assert_eq!(count(&a, "SELECT COUNT(*) FROM usage_events"), 3);
-    assert!(!a.settings().enabled);
+    assert!(a.settings().remote.is_none());
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_failing_remote_keeps_local_state_turns_sync_off_and_exits_non_zero() {
         1
     );
     assert_eq!(count(&a, "SELECT COUNT(*) FROM usage_events_remote"), 1);
-    assert!(!a.settings().enabled);
+    assert!(a.settings().remote.is_none());
     assert_eq!(rows_of(&remote, "machine-a"), 3);
 }
 

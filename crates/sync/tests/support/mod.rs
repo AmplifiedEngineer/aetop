@@ -3,10 +3,74 @@
 
 //! A scripted fake HTTP server on 127.0.0.1 that records what it receives.
 
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
+
+use aetop_sync::settings::{Settings, SettingsStore};
+
+/// An agent for the loopback fake server: no proxy, so a developer's proxy
+/// variables cannot send the test traffic elsewhere.
+pub(crate) fn loopback_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().proxy(None).build().into()
+}
+
+/// Settings kept in memory, counting saves. An unreadable one fails both ways,
+/// like a settings file that cannot be parsed.
+pub(crate) struct MemorySettings {
+    current: RefCell<Settings>,
+    saves: Cell<usize>,
+    unreadable: Option<String>,
+}
+
+impl MemorySettings {
+    pub(crate) fn new() -> Self {
+        Self {
+            current: RefCell::new(Settings::default()),
+            saves: Cell::new(0),
+            unreadable: None,
+        }
+    }
+
+    pub(crate) fn unreadable(reason: &str) -> Self {
+        Self {
+            unreadable: Some(reason.to_string()),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn set(&self, settings: Settings) {
+        *self.current.borrow_mut() = settings;
+    }
+
+    pub(crate) fn get(&self) -> Settings {
+        self.current.borrow().clone()
+    }
+
+    pub(crate) fn saves(&self) -> usize {
+        self.saves.get()
+    }
+}
+
+impl SettingsStore for MemorySettings {
+    fn load(&self) -> Result<Settings, String> {
+        match &self.unreadable {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(self.get()),
+        }
+    }
+
+    fn save(&self, settings: &Settings) -> Result<(), String> {
+        if let Some(reason) = &self.unreadable {
+            return Err(reason.clone());
+        }
+        self.saves.set(self.saves.get() + 1);
+        self.set(settings.clone());
+        Ok(())
+    }
+}
 
 /// Placeholder in a reply body, replaced by the received Authorization header.
 pub(crate) const ECHO_AUTH: &str = "{auth}";

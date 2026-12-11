@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
+#[allow(dead_code)]
 mod support;
 
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use aetop_sync::transport::{
     BACKOFF_CAP, MAX_ATTEMPTS,
 };
 use serde_json::{json, Value as Json};
-use support::{FakeServer, Reply, ECHO_AUTH};
+use support::{loopback_agent, FakeServer, Reply, ECHO_AUTH};
 
 const SECRET: &str = "s3cret-token-value";
 
@@ -42,7 +43,7 @@ fn reply(results: Vec<Json>) -> Reply {
 fn transport(server: &FakeServer) -> (HttpTransport, Arc<Mutex<Vec<Duration>>>) {
     let delays = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&delays);
-    let transport = HttpTransport::new(&server.url, token())
+    let transport = HttpTransport::new(loopback_agent(), &server.url, token())
         .unwrap()
         .with_sleeper(move |d| record.lock().unwrap().push(d));
     (transport, delays)
@@ -221,7 +222,9 @@ fn plain_http_to_a_remote_host_is_rejected() {
     ];
     for url in urls {
         // Act
-        let error = HttpTransport::new(url, token()).err().unwrap();
+        let error = HttpTransport::new(loopback_agent(), url, token())
+            .err()
+            .unwrap();
         // Assert
         assert!(matches!(error, TransportError::InsecureUrl { .. }), "{url}");
     }
@@ -234,9 +237,11 @@ fn libsql_and_https_urls_are_accepted_and_others_rejected() {
     // Act
     let results: Vec<bool> = accepted
         .iter()
-        .map(|url| HttpTransport::new(url, token()).is_ok())
+        .map(|url| HttpTransport::new(loopback_agent(), url, token()).is_ok())
         .collect();
-    let ftp = HttpTransport::new("ftp://x", token()).err().unwrap();
+    let ftp = HttpTransport::new(loopback_agent(), "ftp://x", token())
+        .err()
+        .unwrap();
     // Assert
     assert_eq!(results, vec![true, true]);
     assert_eq!(ftp, TransportError::InvalidUrl);
@@ -245,7 +250,7 @@ fn libsql_and_https_urls_are_accepted_and_others_rejected() {
 #[test]
 fn libsql_url_is_sent_as_https() {
     // Arrange
-    let transport = HttpTransport::new("libsql://127.0.0.1:1", token())
+    let transport = HttpTransport::new(loopback_agent(), "libsql://127.0.0.1:1", token())
         .unwrap()
         .with_sleeper(|_| {});
     // Act

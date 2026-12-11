@@ -10,14 +10,14 @@ mod sqlite_fake;
 #[allow(dead_code)]
 mod support;
 
+use aetop_sync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
+use aetop_sync::local_schema::{MAX_USAGE_DB_SCHEMA_VERSION, MIN_USAGE_DB_SCHEMA_VERSION};
+use aetop_sync::push::backoff_seconds;
 use harness::{Machine, Remote, NOW, SENTINEL};
 use local::ACCOUNT;
-use aetop_sync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use aetop_sync::push::backoff_seconds;
-use aetop_common::sync_commands::FORWARDED;
 
 const OTHER_ACCOUNT: &str = "other@example.com";
-const NETWORK_COMMANDS: [&str; 4] = ["push", "pull", "run", "sync"];
+const NETWORK_COMMANDS: [&str; 3] = ["push", "pull", "run"];
 const SHARED_ROWS: &str = "SELECT COUNT(*) FROM shared_usage_events";
 
 fn machine_with_rows(test: &str, id: &str, rows: usize) -> Machine {
@@ -42,7 +42,7 @@ fn count(machine: &Machine, sql: &str) -> i64 {
 }
 
 #[test]
-fn network_commands_make_no_request_while_off_or_never_enabled() {
+fn network_commands_with_no_remote_say_sync_is_off_and_build_no_transport() {
     for command in NETWORK_COMMANDS {
         // Arrange
         let remote = Remote::start();
@@ -54,9 +54,12 @@ fn network_commands_make_no_request_while_off_or_never_enabled() {
         let outcomes = [never.pb(&[command]), disabled.pb(&[command])];
         // Assert
         for outcome in outcomes {
-            assert_eq!(outcome.code, EXIT_FAILED, "{command}");
-            assert!(outcome.stderr.contains("sync is off"));
+            assert_eq!(outcome.code, EXIT_OK, "{command}: {}", outcome.stderr);
+            assert_eq!(outcome.stdout.lines().count(), 1, "{command}");
+            assert!(outcome.stdout.contains("sync is off"), "{command}");
+            assert_eq!(outcome.stderr, "", "{command}");
         }
+        assert_eq!(never.transports_built() + disabled.transports_built(), 0);
         assert_eq!(remote.requests(), 0);
     }
 }
@@ -71,7 +74,7 @@ fn an_unset_token_is_a_named_error_without_a_request() {
     let outcome = machine.pb_at(&["push"], NOW, "", None);
     // Assert
     assert_eq!(outcome.code, EXIT_FAILED);
-    assert!(outcome.stderr.contains("PBSYNC_TOKEN"));
+    assert!(outcome.stderr.contains("AETOP_SYNC_TOKEN"));
     assert_eq!(remote.requests(), 0);
 }
 
@@ -103,7 +106,7 @@ fn reset_watermark_re_sends_every_row_and_is_cleared_only_after_success() {
     assert_eq!(machine.pb(&["push"]).code, EXIT_OK);
     let mut settings = machine.settings();
     settings.reset_watermark = true;
-    settings.save(&machine.dir).unwrap();
+    machine.set_settings(settings);
     remote.refuse_requests_containing("INSERT INTO shared_usage_events");
     // Act
     let failed = machine.pb(&["push"]);
@@ -129,8 +132,8 @@ fn two_machines_converge_through_one_remote() {
     a.enable(&remote.url, &[ACCOUNT]);
     b.enable(&remote.url, &[ACCOUNT]);
     // Act
-    let a_first = a.pb(&["sync"]);
-    let b_sync = b.pb(&["sync"]);
+    let a_first = a.pb(&["run"]);
+    let b_sync = b.pb(&["run"]);
     let a_second = a.pb(&["pull"]);
     // Assert
     assert_eq!(a_first.stdout, "pushed 2 rows, pulled 0 rows, 0 overlaps\n");
@@ -158,7 +161,7 @@ fn a_salt_that_differs_from_the_remote_stops_with_the_purge_message() {
         .execute("INSERT INTO sync_state VALUES ('salt', 'an-old-salt')", [])
         .unwrap();
     // Act
-    let outcome = b.pb(&["sync"]);
+    let outcome = b.pb(&["run"]);
     // Assert
     assert_eq!(outcome.code, EXIT_FAILED);
     assert!(outcome.stderr.contains("aetop sync purge"));
@@ -195,7 +198,10 @@ fn failures_back_off_until_the_wait_passes_unless_forced() {
 #[test]
 fn a_usage_db_newer_or_older_than_sync_understands_makes_no_remote_request() {
     for command in NETWORK_COMMANDS {
-        for (version, expected) in [(6, "update aetop-sync"), (4, "run any aetop command")] {
+        for (version, expected) in [
+            (MAX_USAGE_DB_SCHEMA_VERSION + 1, "update aetop"),
+            (MIN_USAGE_DB_SCHEMA_VERSION - 1, "run any aetop command"),
+        ] {
             // Arrange
             let remote = Remote::start();
             let machine = machine_with_rows("version", "m1", 1);
@@ -247,79 +253,7 @@ fn every_command_has_help_and_rejects_unknown_flags() {
 }
 
 #[test]
-fn every_forwarded_name_is_accepted_with_help_and_says_aetop_sync() {
-    // Arrange
-    assert!(!FORWARDED.is_empty(), "the forwarded list is empty");
-    let machine = Machine::new("forwarded-help", "m1");
-    for name in FORWARDED {
-        let mut args: Vec<&str> = name.split(' ').collect();
-        args.push("--help");
-
-        // Act
-        let help = machine.pb(&args);
-
-        // Assert
-        assert_eq!(help.code, EXIT_OK, "{name}: {}", help.stderr);
-        assert!(
-            help.stdout
-                .contains(&format!("usage: aetop sync {name}")),
-            "{name}: {}",
-            help.stdout
-        );
-    }
-}
-
-#[test]
-fn the_top_usage_lists_the_forwarded_verbs_and_leaves_sync_out() {
-    // Arrange
-    let machine = Machine::new("top-usage", "m1");
-    let verbs: std::collections::BTreeSet<&str> = FORWARDED
-        .iter()
-        .filter_map(|name| name.split(' ').next())
-        .collect();
-
-    // Act
-    let outcome = machine.pb(&[]);
-
-    // Assert
-    assert_eq!(outcome.code, EXIT_USAGE);
-    let line = outcome
-        .stderr
-        .lines()
-        .find(|l| l.contains("usage:"))
-        .expect("a usage line");
-    let listed = line
-        .split_once('<')
-        .and_then(|(_, rest)| rest.split_once('>'))
-        .map(|(list, _)| list.split(" | ").collect::<std::collections::BTreeSet<_>>())
-        .expect("a verb list");
-    assert_eq!(listed, verbs, "{line}");
-    assert!(line.contains("aetop sync"), "{line}");
-}
-
-#[test]
-fn the_old_sync_verb_still_runs_and_names_its_new_spelling_on_a_terminal_only() {
-    for (is_terminal, notice) in [(true, true), (false, false)] {
-        // Arrange
-        let machine = machine_with_rows("sync-notice", "m1", 1);
-
-        // Act
-        let outcome = machine.pb_terminal(&["sync"], is_terminal);
-
-        // Assert
-        assert_eq!(outcome.code, EXIT_FAILED, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("sync is off"));
-        assert_eq!(
-            outcome.stderr.contains("aetop sync run"),
-            notice,
-            "terminal {is_terminal}: {}",
-            outcome.stderr
-        );
-    }
-}
-
-#[test]
-fn run_pushes_then_pulls_like_the_old_sync_verb() {
+fn run_pushes_then_pulls() {
     // Arrange
     let remote = Remote::start();
     let machine = machine_with_rows("run-verb", "m1", 2);
@@ -331,5 +265,4 @@ fn run_pushes_then_pulls_like_the_old_sync_verb() {
     // Assert
     assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
     assert_eq!(remote.count(SHARED_ROWS), 2);
-    assert!(!outcome.stderr.contains("aetop sync run"));
 }

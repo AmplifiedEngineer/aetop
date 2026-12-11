@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "2"
-members = ["crates/aetop"]
+members = ["crates/aetop", "crates/sync"]
 
 [workspace.package]
 version = "0.1.0"

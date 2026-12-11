@@ -164,6 +164,24 @@ pub enum UsageCommand {
     ///
     /// Example: `aetop uninstall`
     Uninstall,
+    /// Sync usage between your machines through a remote database (off until you turn it on)
+    ///
+    /// Nothing is sent, and nothing talks to the network, until `enable` sets a
+    /// remote. Then `push` sends the new usage rows of the accounts you named,
+    /// `pull` copies the rows the other machines sent, and `run` does both.
+    /// Account and repo leave as salted hashes; session ids, branches, paths
+    /// and emails never leave. The database token comes from an environment
+    /// variable and is never stored. `disable` turns sync off again and keeps
+    /// the local data, and `purge` also removes this machine's rows from the
+    /// remote. Add `--help` after a command for its options.
+    ///
+    /// Example: `aetop sync enable --remote libsql://my-db.turso.io --account you@example.com`
+    #[command(disable_help_flag = true)]
+    Sync {
+        /// enable, disable, status, push, pull, run or purge, then its options
+        #[arg(num_args = 0.., allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Show this machine's id and name, or rename it
     ///
     /// The id is a random UUID made once and kept in the data folder, so it

@@ -100,7 +100,7 @@ fn a_newer_remote_is_refused_with_no_writes() {
     );
     assert!(error.to_string().contains("version 2"));
     assert!(error.to_string().contains("version 1"));
-    assert!(error.to_string().contains("install the latest aetop release"));
+    assert!(error.to_string().contains("update aetop"));
     assert!(
         !fake.log().iter().any(|sql| is_write(sql)),
         "{:?}",

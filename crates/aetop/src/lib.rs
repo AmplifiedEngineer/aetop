@@ -57,6 +57,7 @@ pub mod sessions;
 pub mod setup;
 pub mod spend;
 pub mod summary;
+pub mod sync_cmd;
 pub mod sync_tables;
 pub mod telemetry_db;
 pub mod telemetry_detect;

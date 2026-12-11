@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Turso SQL-over-HTTP transport. Error text and logs never carry the
-//! token or the Authorization header, nor any part of a response body that
-//! is not a decoded statement error.
+//! The Turso SQL-over-HTTP transport, on an agent the caller builds, so the
+//! timeouts, proxy and scheme policy are the caller's. Error text and logs
+//! never carry the token or the Authorization header, nor any part of a
+//! response body that is not a decoded statement error.
 
 use std::fmt;
 use std::time::Duration;
@@ -12,8 +13,6 @@ use serde_json::{json, Value as Json};
 
 use crate::token::Token;
 
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_ATTEMPTS: u32 = 4;
 pub const BACKOFF_BASE: Duration = Duration::from_millis(200);
 pub const BACKOFF_CAP: Duration = Duration::from_secs(2);
@@ -25,6 +24,8 @@ const SCHEME_HTTP: &str = "http://";
 const LOCAL_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
 const STATUS_UNAUTHORIZED: u16 = 401;
 const STATUS_FORBIDDEN: u16 = 403;
+const STATUS_SERVER_ERRORS: std::ops::RangeInclusive<u16> = 500..=599;
+const STATUS_SUCCESS: std::ops::RangeInclusive<u16> = 200..=299;
 const AUTH_HINT: &str =
     "create a fresh token with `turso db tokens create <database>` and set it again";
 
@@ -111,19 +112,19 @@ enum Attempt {
 
 /// Talks to Turso over `POST <base>/v2/pipeline` with bearer auth.
 pub struct HttpTransport {
+    agent: ureq::Agent,
     endpoint: String,
-    local: bool,
     token: Token,
     sleeper: Sleeper,
 }
 
 impl HttpTransport {
     /// Accepts `libsql://` and `https://` URLs, and `http://` only for a local host.
-    pub fn new(base_url: &str, token: Token) -> Result<Self, TransportError> {
-        let (base, local) = normalize_base(base_url)?;
+    pub fn new(agent: ureq::Agent, base_url: &str, token: Token) -> Result<Self, TransportError> {
+        let base = normalize_base(base_url)?;
         Ok(Self {
+            agent,
             endpoint: format!("{base}{PIPELINE_PATH}"),
-            local,
             token,
             sleeper: Box::new(std::thread::sleep),
         })
@@ -157,15 +158,8 @@ impl HttpTransport {
     }
 
     fn post_once(&self, body: &str) -> Attempt {
-        let mut config = ureq::Agent::config_builder()
-            .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_global(Some(TOTAL_TIMEOUT))
-            .http_status_as_error(false);
-        if self.local {
-            config = config.proxy(None);
-        }
-        let agent: ureq::Agent = config.build().into();
-        let sent = agent
+        let sent = self
+            .agent
             .post(&self.endpoint)
             .header("Authorization", format!("Bearer {}", self.token.expose()))
             .content_type("application/json")
@@ -173,18 +167,17 @@ impl HttpTransport {
         match sent {
             Ok(mut response) => {
                 let status = response.status().as_u16();
-                match status {
-                    STATUS_UNAUTHORIZED | STATUS_FORBIDDEN => {
-                        Attempt::Fatal(TransportError::Auth { status })
-                    }
-                    500..=599 => Attempt::Transient(format!("HTTP {status}")),
-                    200..=299 => match response.body_mut().read_to_string() {
-                        Ok(text) => Attempt::Done(text),
-                        Err(error) => Attempt::Transient(error.to_string()),
-                    },
-                    _ => Attempt::Fatal(TransportError::Http { status }),
+                if !STATUS_SUCCESS.contains(&status) {
+                    return classify_status(status);
+                }
+                match response.body_mut().read_to_string() {
+                    Ok(text) => Attempt::Done(text),
+                    Err(error) => Attempt::Transient(error.to_string()),
                 }
             }
+            // An agent that turns an HTTP error status into an error gets the same
+            // treatment as one that hands the status back.
+            Err(ureq::Error::StatusCode(status)) => classify_status(status),
             Err(
                 error @ (ureq::Error::Io(_)
                 | ureq::Error::Timeout(_)
@@ -194,6 +187,18 @@ impl HttpTransport {
                 reason: error.to_string(),
             }),
         }
+    }
+}
+
+/// What a status outside 2xx means: a rejected token or another client error
+/// stops the call, a server error is worth another attempt.
+fn classify_status(status: u16) -> Attempt {
+    match status {
+        STATUS_UNAUTHORIZED | STATUS_FORBIDDEN => Attempt::Fatal(TransportError::Auth { status }),
+        status if STATUS_SERVER_ERRORS.contains(&status) => {
+            Attempt::Transient(format!("HTTP {status}"))
+        }
+        _ => Attempt::Fatal(TransportError::Http { status }),
     }
 }
 
@@ -211,19 +216,20 @@ fn backoff(attempt: u32) -> Duration {
         .min(BACKOFF_CAP)
 }
 
-/// Returns the https base without a trailing slash, and whether it is a local http base.
 /// Checks a sync URL against the transport rules without building a transport.
 pub fn validate_url(url: &str) -> Result<(), TransportError> {
     normalize_base(url).map(|_| ())
 }
 
-fn normalize_base(url: &str) -> Result<(String, bool), TransportError> {
+/// The base URL as https, without a trailing slash. Plain http passes only for
+/// a local host.
+fn normalize_base(url: &str) -> Result<String, TransportError> {
     let trimmed = url.trim_end_matches('/');
     if let Some(rest) = trimmed.strip_prefix(SCHEME_LIBSQL) {
-        return Ok((format!("{SCHEME_HTTPS}{rest}"), false));
+        return Ok(format!("{SCHEME_HTTPS}{rest}"));
     }
     if trimmed.starts_with(SCHEME_HTTPS) {
-        return Ok((trimmed.to_string(), false));
+        return Ok(trimmed.to_string());
     }
     let Some(rest) = trimmed.strip_prefix(SCHEME_HTTP) else {
         return Err(TransportError::InvalidUrl);
@@ -235,7 +241,7 @@ fn normalize_base(url: &str) -> Result<(String, bool), TransportError> {
             host: host.to_string(),
         });
     }
-    Ok((trimmed.to_string(), true))
+    Ok(trimmed.to_string())
 }
 
 fn encode_value(value: &Value) -> Json {

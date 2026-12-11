@@ -7,8 +7,8 @@
 
 use std::fmt;
 
-use aetop_store::types::{Value as Sql, ValueRef};
-use aetop_store::{params, params_from_iter, Connection, OptionalExtension, Row};
+use crate::store::types::{Value as Sql, ValueRef};
+use crate::store::{params, params_from_iter, Connection, OptionalExtension, Row};
 
 use crate::local_schema::{self, LocalSchemaError};
 use crate::privacy::{salted_hash, Domain};
@@ -57,7 +57,7 @@ pub struct PushStats {
 pub enum PushError {
     Transport(TransportError),
     Remote(RemoteError),
-    Local(aetop_store::Error),
+    Local(crate::store::Error),
     LocalSchema(LocalSchemaError),
     /// A hashed column held something other than text.
     UnexpectedValue {
@@ -99,8 +99,8 @@ impl From<LocalSchemaError> for PushError {
     }
 }
 
-impl From<aetop_store::Error> for PushError {
-    fn from(error: aetop_store::Error) -> Self {
+impl From<crate::store::Error> for PushError {
+    fn from(error: crate::store::Error) -> Self {
         Self::Local(error)
     }
 }
@@ -325,7 +325,7 @@ pub(crate) fn write_state(
     local: &Connection,
     key: &str,
     value: &str,
-) -> Result<(), aetop_store::Error> {
+) -> Result<(), crate::store::Error> {
     local.execute(WRITE_STATE_SQL, params![key, value])?;
     Ok(())
 }
@@ -333,7 +333,7 @@ pub(crate) fn write_state(
 pub(crate) fn read_state(
     local: &Connection,
     key: &str,
-) -> Result<Option<String>, aetop_store::Error> {
+) -> Result<Option<String>, crate::store::Error> {
     local
         .query_row(READ_STATE_SQL, [key], |r| r.get(0))
         .optional()
@@ -343,7 +343,7 @@ pub(crate) fn read_state(
 pub(crate) fn record_failure(
     local: &Connection,
     error: &dyn fmt::Display,
-) -> Result<(), aetop_store::Error> {
+) -> Result<(), crate::store::Error> {
     let previous = read_state(local, KEY_FAILURES)?;
     let failures = previous.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     write_state(local, KEY_LAST_ERROR, &error.to_string())?;

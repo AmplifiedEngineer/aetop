@@ -1,18 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `aetop-sync purge`: removes this machine's rows from the remote, then the
+//! `aetop sync purge`: removes this machine's rows from the remote, then the
 //! local copies of what sync wrote.
 
-use aetop_store::Connection;
+use crate::store::Connection;
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use crate::local_schema;
 use crate::privacy::{random_salt, salted_hash, Domain};
 use crate::push::read_state;
 use crate::remote::{ensure_salt, ensure_schema, KEY_SALT};
-use crate::session::{connect, machine_id, open_local};
-use crate::settings::Settings;
+use crate::session::{connect, machine_id, open_local, NO_REMOTE};
 use crate::tables::{TableDef, Transform, SHARED_TABLES};
 use crate::transport::{Statement, Transport, Value};
 
@@ -97,7 +96,7 @@ pub fn run(args: &[String], ctx: &mut Context) -> u8 {
 /// The steps, in order: ask (for `--all`), turn sync off, delete remotely,
 /// then clear locally. A remote failure leaves the local state as it was.
 fn execute(args: &Args, ctx: &mut Context) -> Result<&'static str, String> {
-    let mut settings = Settings::load(&ctx.data_dir).map_err(|e| e.to_string())?;
+    let mut settings = ctx.settings.load()?;
     let local = open_local(&ctx.data_dir)?;
     if let Some(local) = &local {
         local_schema::check(local).map_err(|e| e.to_string())?;
@@ -109,15 +108,15 @@ fn execute(args: &Args, ctx: &mut Context) -> Result<&'static str, String> {
             .is_some(),
         None => false,
     };
-    if !settings.enabled && !synced && !partial {
+    if settings.remote.is_none() && !synced && !partial {
         return Ok(NOTHING);
     }
     if args.all && !args.yes && !confirmed(ctx) {
         return Err(CANCELLED.to_string());
     }
-    if settings.enabled {
-        settings.enabled = false;
-        settings.save(&ctx.data_dir).map_err(|e| e.to_string())?;
+    let remote = settings.remote.take();
+    if remote.is_some() {
+        ctx.settings.save(&settings)?;
     }
     let machine = match &local {
         Some(local) => machine_id(local)?,
@@ -129,8 +128,9 @@ fn execute(args: &Args, ctx: &mut Context) -> Result<&'static str, String> {
         (false, None, Some(machine)) => Scope::ThisMachine(machine),
         (false, Some(key), Some(machine)) => Scope::ThisMachineAccount(machine, key.clone()),
     };
-    let transport = connect(&settings, ctx.env)?;
-    delete_remote(&transport, &scope, (ctx.now)())
+    let remote = remote.ok_or(NO_REMOTE)?;
+    let transport = connect(&remote, &settings.token_env, ctx.env, ctx.transports)?;
+    delete_remote(&*transport, &scope, (ctx.now)())
         .map_err(|error| format!("{REMOTE_FAILED}: {error}; {KEPT}"))?;
     if let Some(local) = &local {
         clear_local(local)?;

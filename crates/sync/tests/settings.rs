@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-// The fake server is shared; this file only needs its request count.
+// The fake server is shared; this file only needs the settings store.
 #[allow(dead_code)]
 mod support;
 
@@ -10,12 +10,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use aetop_sync::cli::{run, Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use aetop_sync::settings::{
-    require_enabled, settings_path, Settings, SettingsError, DEFAULT_INTERVAL_SECONDS,
-};
-use aetop_sync::transport::{HttpTransport, Statement, Transport};
-use aetop_store::Connection;
-use support::{FakeServer, Reply};
+use aetop_sync::settings::Settings;
+use aetop_sync::store::Connection;
+use support::MemorySettings;
 
 const NOW: i64 = 1_800_000_000;
 const SENTINEL: &str = "sentinel-token-9f3a";
@@ -30,7 +27,7 @@ struct Outcome {
 
 /// A data folder owned by one test. It is emptied before use, so a folder a
 /// cached `target/tmp` kept from an earlier process with the same pid never
-/// leaks its `sync.json` in, and it is removed when the test ends.
+/// leaks its `usage.db` in, and it is removed when the test ends.
 struct TestDir(PathBuf);
 
 impl std::ops::Deref for TestDir {
@@ -53,29 +50,33 @@ fn temp_dir() -> TestDir {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    fresh_dir(dir)
-}
-
-fn fresh_dir(dir: PathBuf) -> TestDir {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     TestDir(dir)
 }
 
-fn pb(dir: &std::path::Path, args: &[&str], stdin: &str, token: Option<&str>) -> Outcome {
+fn pb(
+    dir: &std::path::Path,
+    store: &MemorySettings,
+    args: &[&str],
+    stdin: &str,
+    token: Option<&str>,
+) -> Outcome {
     let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
     let env = |name: &str| {
-        (name == "PBSYNC_TOKEN")
+        (name == "AETOP_SYNC_TOKEN")
             .then(|| token.map(str::to_string))
             .flatten()
     };
+    let no_transport = |_: &str, _| Err("settings commands build no transport".to_string());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut input = Cursor::new(stdin.as_bytes().to_vec());
     let mut ctx = Context {
         data_dir: dir.to_path_buf(),
+        settings: store,
+        transports: &no_transport,
         env: &env,
         now: &|| NOW,
-        is_terminal: &|| false,
         input: &mut input,
         out: &mut out,
         err: &mut err,
@@ -88,59 +89,39 @@ fn pb(dir: &std::path::Path, args: &[&str], stdin: &str, token: Option<&str>) ->
     }
 }
 
-fn enable_yes(dir: &std::path::Path, accounts: &[&str]) -> Outcome {
-    let mut args = vec!["enable", "--url", URL, "--yes"];
+fn enable_yes(dir: &std::path::Path, store: &MemorySettings, accounts: &[&str]) -> Outcome {
+    let mut args = vec!["enable", "--remote", URL, "--yes"];
     for account in accounts {
         args.extend(["--account", account]);
     }
-    pb(dir, &args, "", None)
+    pb(dir, store, &args, "", None)
 }
 
 #[test]
-fn a_folder_left_by_an_earlier_process_is_emptied_and_removed_after_use() {
-    // Arrange: a cached target/tmp kept an enabled folder under this name.
-    let stale = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("settings-stale-cache");
-    std::fs::create_dir_all(&stale).unwrap();
-    std::fs::write(settings_path(&stale), "{\"version\":1,\"enabled\":true}").unwrap();
-    let kept = stale.clone();
+fn a_fresh_store_has_everything_off() {
+    // Arrange
+    let store = MemorySettings::new();
 
     // Act
-    let dir = fresh_dir(stale);
-    let settings = Settings::load(&dir).unwrap();
-    drop(dir);
+    let settings = store.get();
 
     // Assert
     assert_eq!(settings, Settings::default());
-    assert!(!kept.exists());
+    assert_eq!(settings.remote, None);
 }
 
 #[test]
-fn a_fresh_folder_has_everything_off() {
+fn enable_without_a_remote_fails_with_the_fix() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
-    let settings = Settings::load(&dir).unwrap();
-
-    // Assert
-    assert_eq!(settings, Settings::default());
-    assert!(!settings.enabled);
-    assert_eq!(settings.interval_seconds, DEFAULT_INTERVAL_SECONDS);
-    assert!(!settings_path(&dir).exists());
-}
-
-#[test]
-fn enable_without_url_fails_with_the_fix() {
-    // Arrange
-    let dir = temp_dir();
-
-    // Act
-    let outcome = pb(&dir, &["enable", "--yes"], "", None);
+    let outcome = pb(&dir, &store, &["enable", "--yes"], "", None);
 
     // Assert
     assert_eq!(outcome.code, EXIT_USAGE);
     assert!(
-        outcome.stderr.contains("aetop sync enable --url"),
+        outcome.stderr.contains("aetop sync enable --remote"),
         "{}",
         outcome.stderr
     );
@@ -149,13 +130,13 @@ fn enable_without_url_fails_with_the_fix() {
 #[test]
 fn unknown_flags_are_errors_and_help_works() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
-    let unknown = pb(&dir, &["status", "--bogus"], "", None);
+    let unknown = pb(&dir, &store, &["status", "--bogus"], "", None);
     let helps: Vec<Outcome> = ["enable", "disable", "status"]
         .iter()
-        .map(|c| pb(&dir, &[c, "--help"], "", None))
+        .map(|c| pb(&dir, &store, &[c, "--help"], "", None))
         .collect();
 
     // Assert
@@ -166,14 +147,15 @@ fn unknown_flags_are_errors_and_help_works() {
 }
 
 #[test]
-fn answering_no_leaves_sync_off_and_writes_nothing() {
+fn answering_no_leaves_sync_off_and_saves_nothing() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
     let outcome = pb(
         &dir,
-        &["enable", "--url", URL, "--account", "a"],
+        &store,
+        &["enable", "--remote", URL, "--account", "a"],
         "no\n",
         None,
     );
@@ -183,18 +165,19 @@ fn answering_no_leaves_sync_off_and_writes_nothing() {
     assert!(outcome
         .stdout
         .contains("Nothing leaves this machine until you answer yes"));
-    assert!(!settings_path(&dir).exists());
+    assert_eq!(store.saves(), 0);
 }
 
 #[test]
 fn the_consent_text_lists_what_leaves_and_what_does_not() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
     let outcome = pb(
         &dir,
-        &["enable", "--url", URL, "--account", "a@x.io"],
+        &store,
+        &["enable", "--remote", URL, "--account", "a@x.io"],
         "no\n",
         None,
     );
@@ -217,77 +200,74 @@ fn the_consent_text_lists_what_leaves_and_what_does_not() {
 }
 
 #[test]
-fn yes_enables_with_consent_and_a_private_file_without_the_token() {
+fn yes_sets_the_remote_and_the_accounts_and_never_shows_the_token() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
     let outcome = pb(
         &dir,
-        &["enable", "--url", URL, "--account", "a"],
+        &store,
+        &["enable", "--remote", URL, "--account", "a"],
         "yes\n",
         Some(SENTINEL),
     );
 
     // Assert
     assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
-    let settings = Settings::load(&dir).unwrap();
-    assert!(settings.enabled && settings.consented);
-    assert_eq!(settings.enabled_at, Some(NOW));
+    let settings = store.get();
+    assert_eq!(settings.remote.as_deref(), Some(URL));
     assert_eq!(settings.accounts, ["a"]);
-    let text = std::fs::read_to_string(settings_path(&dir)).unwrap();
-    for seen in [&text, &outcome.stdout, &outcome.stderr] {
+    for seen in [&outcome.stdout, &outcome.stderr, &format!("{settings:?}")] {
         assert!(!seen.contains(SENTINEL));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(settings_path(&dir))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
     }
 }
 
 #[test]
 fn enabling_with_no_account_syncs_nothing_and_says_so() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
-    let outcome = enable_yes(&dir, &[]);
+    let outcome = enable_yes(&dir, &store, &[]);
 
     // Assert
     assert_eq!(outcome.code, EXIT_OK);
     assert!(outcome.stdout.contains("Nothing will sync until"));
-    assert!(Settings::load(&dir).unwrap().enabled);
+    assert!(store.get().remote.is_some());
 }
 
 #[test]
-fn bad_urls_are_rejected_before_anything_is_asked_or_written() {
+fn bad_urls_are_rejected_before_anything_is_asked_or_saved() {
     for url in ["ftp://db.example.com", "http://db.example.com", "no-scheme"] {
         // Arrange
-        let dir = temp_dir();
+        let (dir, store) = (temp_dir(), MemorySettings::new());
 
         // Act
-        let outcome = pb(&dir, &["enable", "--url", url, "--yes"], "", None);
+        let outcome = pb(
+            &dir,
+            &store,
+            &["enable", "--remote", url, "--yes"],
+            "",
+            None,
+        );
 
         // Assert
         assert_eq!(outcome.code, EXIT_USAGE, "{url}");
-        assert!(!settings_path(&dir).exists(), "{url}");
+        assert_eq!(store.saves(), 0, "{url}");
     }
 }
 
 #[test]
 fn plain_http_to_localhost_is_accepted() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
     let outcome = pb(
         &dir,
-        &["enable", "--url", "http://127.0.0.1:8080", "--yes"],
+        &store,
+        &["enable", "--remote", "http://127.0.0.1:8080", "--yes"],
         "",
         None,
     );
@@ -297,96 +277,78 @@ fn plain_http_to_localhost_is_accepted() {
 }
 
 #[test]
-fn a_corrupt_file_is_a_named_error_and_stays_unchanged() {
+fn settings_that_cannot_be_read_are_a_named_error_and_nothing_is_saved() {
     // Arrange
     let dir = temp_dir();
-    let bytes = b"{ not json";
-    std::fs::write(settings_path(&dir), bytes).unwrap();
+    let store = MemorySettings::unreadable("config.json is not valid");
 
     // Act
     let outcomes: Vec<Outcome> = [
         vec!["status"],
         vec!["disable"],
-        vec!["enable", "--url", URL, "--yes"],
+        vec!["enable", "--remote", URL, "--yes"],
     ]
     .iter()
-    .map(|args| pb(&dir, args, "", None))
+    .map(|args| pb(&dir, &store, args, "", None))
     .collect();
 
     // Assert
     for outcome in &outcomes {
         assert_eq!(outcome.code, EXIT_FAILED);
         assert!(
-            outcome.stderr.contains("not valid sync settings"),
+            outcome.stderr.contains("config.json is not valid"),
             "{}",
             outcome.stderr
         );
     }
-    assert_eq!(std::fs::read(settings_path(&dir)).unwrap(), bytes);
-}
-
-#[test]
-fn an_unknown_version_is_a_named_error_with_the_version() {
-    // Arrange
-    let dir = temp_dir();
-    std::fs::write(settings_path(&dir), r#"{"version": 99}"#).unwrap();
-
-    // Act
-    let error = Settings::load(&dir).unwrap_err();
-
-    // Assert
-    assert!(matches!(
-        error,
-        SettingsError::UnsupportedVersion { version: 99, .. }
-    ));
-    assert!(error.to_string().contains("version 99"));
+    assert_eq!(store.saves(), 0);
 }
 
 #[test]
 fn disable_keeps_the_allowlist_and_is_idempotent() {
     // Arrange
-    let dir = temp_dir();
-    enable_yes(&dir, &["a", "b"]);
+    let (dir, store) = (temp_dir(), MemorySettings::new());
+    enable_yes(&dir, &store, &["a", "b"]);
 
     // Act
-    let first = pb(&dir, &["disable"], "", None);
-    let second = pb(&dir, &["disable"], "", None);
+    let first = pb(&dir, &store, &["disable"], "", None);
+    let second = pb(&dir, &store, &["disable"], "", None);
 
     // Assert
     assert_eq!((first.code, second.code), (EXIT_OK, EXIT_OK));
-    let settings = Settings::load(&dir).unwrap();
-    assert!(!settings.enabled);
+    let settings = store.get();
+    assert_eq!(settings.remote, None);
     assert_eq!(settings.accounts, ["a", "b"]);
 }
 
 #[test]
-fn disable_on_a_fresh_folder_writes_nothing() {
+fn disable_on_a_fresh_store_saves_nothing() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
-    let outcome = pb(&dir, &["disable"], "", None);
+    let outcome = pb(&dir, &store, &["disable"], "", None);
 
     // Assert
     assert_eq!(outcome.code, EXIT_OK);
-    assert!(!settings_path(&dir).exists());
+    assert_eq!(store.saves(), 0);
 }
 
 #[test]
 fn changing_the_allowlist_sets_reset_watermark_and_the_same_list_does_not() {
     // Arrange
-    let dir = temp_dir();
+    let (dir, store) = (temp_dir(), MemorySettings::new());
 
     // Act
-    enable_yes(&dir, &[]);
-    let empty = Settings::load(&dir).unwrap().reset_watermark;
-    enable_yes(&dir, &["a"]);
-    let added = Settings::load(&dir).unwrap().reset_watermark;
-    let mut settings = Settings::load(&dir).unwrap();
+    enable_yes(&dir, &store, &[]);
+    let empty = store.get().reset_watermark;
+    enable_yes(&dir, &store, &["a"]);
+    let added = store.get().reset_watermark;
+    let mut settings = store.get();
     settings.reset_watermark = false;
-    settings.save(&dir).unwrap();
-    enable_yes(&dir, &["a"]);
-    let same = Settings::load(&dir).unwrap().reset_watermark;
+    store.set(settings);
+    enable_yes(&dir, &store, &["a"]);
+    let same = store.get().reset_watermark;
 
     // Assert
     assert!(!empty);
@@ -397,21 +359,22 @@ fn changing_the_allowlist_sets_reset_watermark_and_the_same_list_does_not() {
 #[test]
 fn status_prints_each_state_without_the_token() {
     // Arrange
-    let off = temp_dir();
-    let unset = temp_dir();
-    enable_yes(&unset, &["a", "b"]);
+    let (off, off_store) = (temp_dir(), MemorySettings::new());
+    let (unset, unset_store) = (temp_dir(), MemorySettings::new());
+    enable_yes(&unset, &unset_store, &["a", "b"]);
 
     // Act
-    let off_out = pb(&off, &["status"], "", Some(SENTINEL));
-    let unset_out = pb(&unset, &["status"], "", None);
-    let set_out = pb(&unset, &["status"], "", Some(SENTINEL));
+    let off_out = pb(&off, &off_store, &["status"], "", Some(SENTINEL));
+    let unset_out = pb(&unset, &unset_store, &["status"], "", None);
+    let set_out = pb(&unset, &unset_store, &["status"], "", Some(SENTINEL));
 
     // Assert
     assert!(off_out.stdout.contains("sync: off"));
-    assert!(unset_out.stdout.contains("sync: enabled"));
+    assert!(off_out.stdout.contains("remote host: none"));
+    assert!(unset_out.stdout.contains("sync: on"));
     assert!(unset_out
         .stdout
-        .contains("url host: secret-db-name.turso.io\n"));
+        .contains("remote host: secret-db-name.turso.io\n"));
     assert!(unset_out.stdout.contains("accounts (2): a, b"));
     assert!(unset_out.stdout.contains("token: unset"));
     assert!(set_out.stdout.contains("token: set"));
@@ -426,8 +389,8 @@ fn status_prints_each_state_without_the_token() {
 #[test]
 fn status_reads_the_local_sync_state_and_counts_pending_rows() {
     // Arrange
-    let dir = temp_dir();
-    enable_yes(&dir, &["dev@example.com"]);
+    let (dir, store) = (temp_dir(), MemorySettings::new());
+    enable_yes(&dir, &store, &["dev@example.com"]);
     let db = Connection::open(dir.join("usage.db")).unwrap();
     db.execute_batch(
         "CREATE TABLE usage_events (event_id TEXT PRIMARY KEY, account TEXT NOT NULL);
@@ -440,14 +403,14 @@ fn status_reads_the_local_sync_state_and_counts_pending_rows() {
     )
     .unwrap();
     drop(db);
-    let mut settings = Settings::load(&dir).unwrap();
+    let mut settings = store.get();
     assert!(settings.reset_watermark);
-    let before_reset_consumed = pb(&dir, &["status"], "", None);
+    let before_reset_consumed = pb(&dir, &store, &["status"], "", None);
     settings.reset_watermark = false;
-    settings.save(&dir).unwrap();
+    store.set(settings);
 
     // Act
-    let outcome = pb(&dir, &["status"], "", None);
+    let outcome = pb(&dir, &store, &["status"], "", None);
 
     // Assert
     assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
@@ -461,41 +424,4 @@ fn status_reads_the_local_sync_state_and_counts_pending_rows() {
     );
     assert!(outcome.stdout.contains("schema: not started"));
     assert!(before_reset_consumed.stdout.contains("rows pending: 3"));
-}
-
-#[test]
-fn the_gate_refuses_when_off_and_makes_zero_requests() {
-    // Arrange
-    let server = FakeServer::start(vec![Reply::new(200, "{}")]);
-    let dir = temp_dir();
-    let settings = Settings::load(&dir).unwrap();
-
-    // Act
-    let gate = require_enabled(&settings);
-    if gate.is_ok() {
-        let token = aetop-sync::token::resolve_token(Some(SENTINEL), "X", &|_| None).unwrap();
-        let _ = HttpTransport::new(&server.url, token)
-            .unwrap()
-            .execute(&[Statement {
-                sql: "SELECT 1".into(),
-                args: vec![],
-            }]);
-    }
-
-    // Assert
-    assert_eq!(gate, Err(SettingsError::Disabled));
-    assert_eq!(server.requests().len(), 0);
-}
-
-#[test]
-fn the_gate_passes_once_enabled() {
-    // Arrange
-    let dir = temp_dir();
-    enable_yes(&dir, &[]);
-
-    // Act
-    let gate = require_enabled(&Settings::load(&dir).unwrap());
-
-    // Assert
-    assert_eq!(gate, Ok(()));
 }

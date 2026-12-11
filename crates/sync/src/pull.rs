@@ -7,8 +7,8 @@
 
 use std::fmt;
 
-use aetop_store::types::Value as Sql;
-use aetop_store::{params, params_from_iter, Connection, OptionalExtension};
+use crate::store::types::Value as Sql;
+use crate::store::{params, params_from_iter, Connection, OptionalExtension};
 
 use crate::local_schema::{self, LocalSchemaError};
 use crate::privacy::{salted_hash, Domain};
@@ -63,7 +63,7 @@ pub struct PullStats {
 pub enum PullError {
     Transport(TransportError),
     Remote(RemoteError),
-    Local(aetop_store::Error),
+    Local(crate::store::Error),
     LocalSchema(LocalSchemaError),
     /// A table aetop creates is missing from the local database.
     LocalNotReady {
@@ -118,8 +118,8 @@ impl From<LocalSchemaError> for PullError {
     }
 }
 
-impl From<aetop_store::Error> for PullError {
-    fn from(error: aetop_store::Error) -> Self {
+impl From<crate::store::Error> for PullError {
+    fn from(error: crate::store::Error) -> Self {
         Self::Local(error)
     }
 }

@@ -7,7 +7,7 @@
 use std::fmt;
 
 /// The environment variable read when the config has no token.
-pub const DEFAULT_TOKEN_ENV: &str = "PBSYNC_TOKEN";
+pub const DEFAULT_TOKEN_ENV: &str = "AETOP_SYNC_TOKEN";
 const REDACTED: &str = "[redacted]";
 
 /// A bearer token. Debug and Display print `[redacted]`.
@@ -45,7 +45,7 @@ impl fmt::Display for TokenError {
         match self {
             Self::Missing { env_name } => write!(
                 f,
-                "no sync token found: set the token config key or the {env_name} environment variable"
+                "no sync token found: set the {env_name} environment variable"
             ),
             Self::Empty => f.write_str("the sync token is empty: set a non-empty token"),
         }
