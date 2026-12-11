@@ -119,6 +119,18 @@ pub enum UsageCommand {
         #[command(subcommand)]
         command: super::config_cmd::ConfigCommand,
     },
+    /// Record a coding session event (run by the harness hooks)
+    ///
+    /// Starts the collector when none runs, tells it the harness is in use and
+    /// records the session's state. Reads the harness's hook JSON on stdin.
+    /// Always exits 0 and prints nothing. `event` is one of start, stop,
+    /// waiting or turn.
+    ///
+    /// Example: `aetop hook stop`
+    Hook {
+        /// start, stop, waiting or turn
+        event: String,
+    },
     /// Show this machine's id and name, or rename it
     ///
     /// The id is a random UUID made once and kept in the data folder, so it
