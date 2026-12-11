@@ -1,0 +1,553 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! The setup manifest: what `aetop setup` changed in a harness's files, so
+//! `aetop uninstall` can put each change back. The encoding is pinned by
+//! `docs/setup-manifest-v1.md`, so other programs can read it.
+//!
+//! Every edit follows the same steps, each logged by its entry's `state`:
+//! back the file up (first edit of that file only), write the entry as
+//! `pending`, edit the file atomically, mark the entry `applied`. A crash at
+//! any step leaves a manifest that restore can still read.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::json_edit::JsonDoc;
+use super::toml_edit::TomlDoc;
+use super::Document;
+use crate::util::atomic::{ensure_private_dir, write_atomic_private};
+use crate::util::paths::root_from;
+use crate::util::time::SharedClock;
+
+/// The only manifest layout this build reads and writes.
+pub const VERSION: u32 = 1;
+
+/// How a manifest names a file below the home folder.
+const HOME_PREFIX: &str = "~/";
+const MANIFEST_FILE: &str = "setup.json";
+const BACKUPS_DIR: &str = "backups";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub version: u32,
+    pub entries: Vec<Entry>,
+}
+
+impl Default for Manifest {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            entries: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    #[serde(flatten)]
+    pub change: Change,
+    pub owner: Owner,
+    pub state: State,
+}
+
+/// What one entry changed. `file` is the path below the home folder, written
+/// with a leading `~/`; `key_path` is the chain of keys from the top of the
+/// file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Change {
+    /// One key's whole value.
+    Value {
+        file: String,
+        format: Format,
+        key_path: Vec<String>,
+        prior: Prior,
+        written: Value,
+    },
+    /// One element of the array at `key_path`, found again by the exact
+    /// `command` it runs. Its `written` is the element itself.
+    ArrayElement {
+        file: String,
+        format: Format,
+        key_path: Vec<String>,
+        command: String,
+        written: Value,
+    },
+    /// A change uninstall cannot undo; `description` is the line it prints.
+    Unrestorable { description: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Json,
+    Toml,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Owner {
+    #[serde(rename = "aetop")]
+    Aetop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Pending,
+    Applied,
+}
+
+/// What a key held before setup. On disk a missing key is the object
+/// `{"absent": true}`, which a real value never is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Value", into = "Value")]
+pub enum Prior {
+    Absent,
+    Value(Value),
+}
+
+impl From<Prior> for Value {
+    fn from(prior: Prior) -> Self {
+        match prior {
+            Prior::Absent => json!({ "absent": true }),
+            Prior::Value(value) => value,
+        }
+    }
+}
+
+impl From<Value> for Prior {
+    fn from(value: Value) -> Self {
+        if value == json!({ "absent": true }) {
+            Prior::Absent
+        } else {
+            Prior::Value(value)
+        }
+    }
+}
+
+impl Prior {
+    fn from_current(current: Option<Value>) -> Self {
+        current.map_or(Prior::Absent, Prior::Value)
+    }
+
+    fn as_current(&self) -> Option<&Value> {
+        match self {
+            Prior::Absent => None,
+            Prior::Value(value) => Some(value),
+        }
+    }
+}
+
+/// Where in a file an entry's key sits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    pub file: String,
+    pub format: Format,
+    pub key_path: Vec<String>,
+}
+
+impl Target {
+    pub fn new(file: &str, format: Format, key_path: &[&str]) -> Self {
+        Self {
+            file: file.to_string(),
+            format,
+            key_path: key_path.iter().map(|k| (*k).to_string()).collect(),
+        }
+    }
+}
+
+/// An entry written as `pending` and the file text that still has to go to disk.
+struct Pending {
+    entry: usize,
+    file: String,
+    path: PathBuf,
+    new_text: Option<String>,
+}
+
+/// The manifest and the home folder it edits. Every path is resolved below
+/// `home`, so a test points it at a scratch folder and never reaches a real
+/// harness file.
+pub struct Setup {
+    home: PathBuf,
+    manifest: Manifest,
+    clock: SharedClock,
+}
+
+impl Setup {
+    /// Reads the manifest below `home`, or starts an empty one. A manifest
+    /// that does not parse, or has another version, is an error: setup must
+    /// not overwrite what it cannot read.
+    pub fn open(home: &Path, clock: SharedClock) -> Result<Self, String> {
+        let manifest = match fs::read_to_string(Self::manifest_path(home)) {
+            Ok(text) => parse_manifest(&text)?,
+            Err(e) if e.kind() == ErrorKind::NotFound => Manifest::default(),
+            Err(e) => return Err(format!("failed to read {MANIFEST_FILE}: {e}")),
+        };
+        Ok(Self {
+            home: home.to_path_buf(),
+            manifest,
+            clock,
+        })
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    /// Where the manifest lives below `home`.
+    pub fn manifest_path(home: &Path) -> PathBuf {
+        root_from(home).join(MANIFEST_FILE)
+    }
+
+    /// Sets the key at `target` to `written`, recording what it held. A
+    /// second call for the same key keeps the first call's `prior`.
+    pub fn apply_value(
+        &mut self,
+        target: &Target,
+        written: &Value,
+        owner: Owner,
+    ) -> Result<(), String> {
+        match self.begin_value(target, written, owner)? {
+            Some(pending) => self.commit(pending),
+            None => Ok(()),
+        }
+    }
+
+    /// Adds `element` to the array at `target`, unless an element running
+    /// `command` is already there.
+    pub fn apply_array_element(
+        &mut self,
+        target: &Target,
+        command: &str,
+        element: &Value,
+        owner: Owner,
+    ) -> Result<(), String> {
+        match self.begin_element(target, command, element, owner)? {
+            Some(pending) => self.commit(pending),
+            None => Ok(()),
+        }
+    }
+
+    /// Records a change uninstall cannot undo.
+    pub fn record_unrestorable(&mut self, description: &str) -> Result<(), String> {
+        let known = self.manifest.entries.iter().any(
+            |e| matches!(&e.change, Change::Unrestorable { description: d } if d == description),
+        );
+        if known {
+            return Ok(());
+        }
+        self.manifest.entries.push(Entry {
+            change: Change::Unrestorable {
+                description: description.to_string(),
+            },
+            owner: Owner::Aetop,
+            state: State::Applied,
+        });
+        self.save()
+    }
+
+    /// Puts back every entry, latest first. Returns the lines to show the
+    /// user: a key left alone, an entry that could not be restored, and each
+    /// unrestorable change.
+    pub fn restore_all(&self) -> Vec<String> {
+        self.manifest
+            .entries
+            .iter()
+            .rev()
+            .filter_map(|entry| match restore_entry(&self.home, entry) {
+                Ok(line) => line,
+                Err(message) => Some(message),
+            })
+            .collect()
+    }
+
+    /// The first half of an edit: backs the file up when it is the first
+    /// entry for it, and writes the entry as `pending`. `None` when the file
+    /// already holds what `written` says and its entry is applied.
+    fn begin_value(
+        &mut self,
+        target: &Target,
+        written: &Value,
+        owner: Owner,
+    ) -> Result<Option<Pending>, String> {
+        let path = resolve(&self.home, &target.file)?;
+        let text = read_text(&path, &target.file)?;
+        let mut doc = open_document(target.format, &text, &target.file)?;
+        let current = doc.get(&target.key_path)?;
+        let known = self.position(|change| {
+            matches!(change, Change::Value { file, key_path, .. }
+                if *file == target.file && *key_path == target.key_path)
+        });
+        let kept = known.map(|i| &self.manifest.entries[i]);
+        let prior = match kept.map(|e| &e.change) {
+            Some(Change::Value { prior, .. }) => prior.clone(),
+            _ => Prior::from_current(current.clone()),
+        };
+        if kept.is_some_and(|e| e.state == State::Applied) && current.as_ref() == Some(written) {
+            return Ok(None);
+        }
+        doc.set(&target.key_path, written)?;
+        let entry = Entry {
+            change: Change::Value {
+                file: target.file.clone(),
+                format: target.format,
+                key_path: target.key_path.clone(),
+                prior,
+                written: written.clone(),
+            },
+            owner: kept.map_or(owner, |e| e.owner),
+            state: State::Pending,
+        };
+        let new_text = Some(doc.render()).filter(|rendered| *rendered != text);
+        self.stage(known, entry, (&target.file, &path), new_text)
+            .map(Some)
+    }
+
+    /// [`Self::begin_value`] for one element of an array.
+    fn begin_element(
+        &mut self,
+        target: &Target,
+        command: &str,
+        element: &Value,
+        owner: Owner,
+    ) -> Result<Option<Pending>, String> {
+        if target.format != Format::Json {
+            return Err(format!(
+                "{} cannot take an array element: only JSON files can",
+                target.file
+            ));
+        }
+        let path = resolve(&self.home, &target.file)?;
+        let text = read_text(&path, &target.file)?;
+        let mut doc = JsonDoc::parse(&text).map_err(|e| untouched(&target.file, &e))?;
+        let known = self.position(|change| {
+            matches!(change, Change::ArrayElement { file, key_path, command: c, .. }
+                if *file == target.file && *key_path == target.key_path && c == command)
+        });
+        let present = doc.has_command(&target.key_path, command);
+        let kept = known.map(|i| &self.manifest.entries[i]);
+        if present && kept.is_some_and(|e| e.state == State::Applied) {
+            return Ok(None);
+        }
+        if !present {
+            doc.append_element(&target.key_path, element)?;
+        }
+        let entry = Entry {
+            change: Change::ArrayElement {
+                file: target.file.clone(),
+                format: target.format,
+                key_path: target.key_path.clone(),
+                command: command.to_string(),
+                written: element.clone(),
+            },
+            owner: kept.map_or(owner, |e| e.owner),
+            state: State::Pending,
+        };
+        let new_text = (!present).then(|| doc.render());
+        self.stage(known, entry, (&target.file, &path), new_text)
+            .map(Some)
+    }
+
+    /// The second half: writes the file, then marks the entry `applied`.
+    fn commit(&mut self, pending: Pending) -> Result<(), String> {
+        if let Some(text) = &pending.new_text {
+            write_target(&pending.path, &pending.file, text)?;
+        }
+        self.manifest.entries[pending.entry].state = State::Applied;
+        self.save()
+    }
+
+    fn position(&self, is: impl Fn(&Change) -> bool) -> Option<usize> {
+        self.manifest.entries.iter().position(|e| is(&e.change))
+    }
+
+    /// Backs the file up when no entry covers it yet, then saves `entry` as
+    /// `pending` in place of the entry at `known`, or at the end.
+    fn stage(
+        &mut self,
+        known: Option<usize>,
+        entry: Entry,
+        (file, path): (&str, &Path),
+        new_text: Option<String>,
+    ) -> Result<Pending, String> {
+        let first_edit = self
+            .manifest
+            .entries
+            .iter()
+            .all(|e| e.change.file() != Some(file));
+        if first_edit {
+            self.back_up(path, file)?;
+        }
+        let index = match known {
+            Some(i) => {
+                self.manifest.entries[i] = entry;
+                i
+            }
+            None => {
+                self.manifest.entries.push(entry);
+                self.manifest.entries.len() - 1
+            }
+        };
+        self.save()?;
+        Ok(Pending {
+            entry: index,
+            file: file.to_string(),
+            path: path.to_path_buf(),
+            new_text,
+        })
+    }
+
+    /// Copies the file to `backups/<name>.<epoch>`. The copy is owner-only
+    /// because a settings `env` block can hold secrets.
+    fn back_up(&self, path: &Path, file: &str) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("failed to back up {file}: {e}");
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(failed(e)),
+        };
+        let dir = root_from(&self.home).join(BACKUPS_DIR);
+        ensure_private_dir(&dir).map_err(failed)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let backup = dir.join(format!("{name}.{}", self.clock.now_secs()));
+        write_atomic_private(&backup, bytes).map_err(failed)
+    }
+
+    /// The manifest holds `prior` and `written` values that can be collector
+    /// tokens, so it is written owner-only.
+    fn save(&self) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("failed to write {MANIFEST_FILE}: {e}");
+        ensure_private_dir(&root_from(&self.home)).map_err(failed)?;
+        let mut text = serde_json::to_string_pretty(&self.manifest)
+            .map_err(|e| format!("failed to write {MANIFEST_FILE}: {e}"))?;
+        text.push('\n');
+        write_atomic_private(&Self::manifest_path(&self.home), text).map_err(failed)
+    }
+}
+
+impl Change {
+    fn file(&self) -> Option<&str> {
+        match self {
+            Change::Value { file, .. } | Change::ArrayElement { file, .. } => Some(file),
+            Change::Unrestorable { .. } => None,
+        }
+    }
+}
+
+fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    let invalid = |e: serde_json::Error| format!("{MANIFEST_FILE} is not a valid manifest: {e}");
+    let raw: Value = serde_json::from_str(text).map_err(invalid)?;
+    let version = raw.get("version").and_then(Value::as_u64);
+    if version != Some(u64::from(VERSION)) {
+        let found = version.map_or_else(|| "none".to_string(), |v| v.to_string());
+        return Err(format!(
+            "{MANIFEST_FILE} has version {found}, and this aetop reads version {VERSION}"
+        ));
+    }
+    serde_json::from_value(raw).map_err(invalid)
+}
+
+/// The path of a `~/`-prefixed manifest file below `home`.
+fn resolve(home: &Path, file: &str) -> Result<PathBuf, String> {
+    let relative = file
+        .strip_prefix(HOME_PREFIX)
+        .map(Path::new)
+        .filter(|p| {
+            p.components().next().is_some()
+                && p.components().all(|c| matches!(c, Component::Normal(_)))
+        })
+        .ok_or_else(|| format!("{file} is not a path below the home folder"))?;
+    Ok(home.join(relative))
+}
+
+/// The file's text, empty when it does not exist yet.
+fn read_text(path: &Path, file: &str) -> Result<String, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("failed to read {file}: {e}")),
+    }
+}
+
+fn open_document(format: Format, text: &str, file: &str) -> Result<Box<dyn Document>, String> {
+    let opened: Result<Box<dyn Document>, String> = match format {
+        Format::Json => JsonDoc::parse(text).map(|d| Box::new(d) as Box<dyn Document>),
+        Format::Toml => TomlDoc::parse(text).map(|d| Box::new(d) as Box<dyn Document>),
+    };
+    opened.map_err(|e| untouched(file, &e))
+}
+
+fn untouched(file: &str, reason: &str) -> String {
+    format!("{file} is {reason}; aetop left it untouched")
+}
+
+/// Writes through a temp file and a rename. The rename would replace a
+/// read-only file whole, so one the user locked is refused first.
+fn write_target(path: &Path, file: &str, text: &str) -> Result<(), String> {
+    if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(format!("{file} is read-only; aetop did not change it"));
+    }
+    let failed = |e: std::io::Error| format!("failed to write {file}: {e}");
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(failed)?;
+    }
+    write_atomic_private(path, text).map_err(failed)
+}
+
+/// Puts one entry back. A key goes back to `prior` only while it still holds
+/// `written`, so a value the user set since is never overwritten. Returns a
+/// line to show when something stays as it is.
+fn restore_entry(home: &Path, entry: &Entry) -> Result<Option<String>, String> {
+    match &entry.change {
+        Change::Unrestorable { description } => Ok(Some(description.clone())),
+        Change::Value {
+            file,
+            format,
+            key_path,
+            prior,
+            written,
+        } => {
+            let path = resolve(home, file)?;
+            let text = read_text(&path, file)?;
+            let mut doc = open_document(*format, &text, file)?;
+            let current = doc.get(key_path)?;
+            let want = prior.as_current();
+            if current.as_ref() == want {
+                return Ok(None);
+            }
+            if current.as_ref() != Some(written) {
+                return Ok(Some(format!(
+                    "left {} in {file} as it is: it changed after setup",
+                    key_path.join(".")
+                )));
+            }
+            match want {
+                Some(value) => doc.set(key_path, value)?,
+                None => doc.remove(key_path),
+            }
+            write_target(&path, file, &doc.render()).map(|()| None)
+        }
+        Change::ArrayElement {
+            file,
+            key_path,
+            command,
+            ..
+        } => {
+            let path = resolve(home, file)?;
+            let text = read_text(&path, file)?;
+            let mut doc = JsonDoc::parse(&text).map_err(|e| untouched(file, &e))?;
+            if !doc.remove_command(key_path, command) {
+                return Ok(None);
+            }
+            write_target(&path, file, &doc.render()).map(|()| None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
