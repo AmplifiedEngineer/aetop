@@ -65,6 +65,8 @@ pub enum Source {
     File,
     /// The `rate_limits` of a Codex rollout.
     Rollout,
+    /// Anthropic's usage endpoint, called with the Claude Code login token.
+    Token,
 }
 
 impl Source {
@@ -73,11 +75,12 @@ impl Source {
             Source::Probe => "probe",
             Source::File => "file",
             Source::Rollout => "rollout",
+            Source::Token => "token",
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        [Source::Probe, Source::File, Source::Rollout]
+        [Source::Probe, Source::File, Source::Rollout, Source::Token]
             .into_iter()
             .find(|s| s.as_str() == text)
     }
@@ -88,6 +91,7 @@ impl Source {
             Source::Probe => "usage probe",
             Source::File => "rate limits file",
             Source::Rollout => "Codex rollout",
+            Source::Token => "login token",
         }
     }
 }

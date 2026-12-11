@@ -126,6 +126,15 @@ pub fn claude_limits_interval_seconds(home: &Path) -> i64 {
     i64::try_from(minutes.saturating_mul(SECS_PER_MINUTE)).unwrap_or(i64::MAX)
 }
 
+/// Whether the login token may be read to fetch Claude Code's limits. Setup
+/// stores the answer, so a key that was never answered means no.
+pub(crate) const TOKEN_FETCH_KEY: &str = "limits.claude.tokenFetch";
+
+/// Whether `limits.claude.tokenFetch` is `true`.
+pub fn token_fetch_enabled(home: &Path) -> bool {
+    stored_raw(home, TOKEN_FETCH_KEY).and_then(|v| v.as_bool()) == Some(true)
+}
+
 /// The `claude` program from `limits.claude.command`, `None` when it is unset.
 pub fn claude_command(home: &Path) -> Option<PathBuf> {
     resolve(home, CLAUDE_COMMAND_KEY)
