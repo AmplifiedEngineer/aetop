@@ -26,7 +26,9 @@
 //! The comparison is per session and needs no id join: the store keeps the
 //! transcript's message id, which telemetry does not carry.
 
+use super::cost_merge::{pair_turns, session_batches};
 use super::db::load_transcript_events_of_sessions;
+use super::harness::{self, JoinKey};
 use super::telemetry_db::{set_session_source, Source};
 use crate::util::store::{params, Connection};
 
@@ -88,6 +90,24 @@ pub fn compare(telemetry: Totals, transcript: Totals) -> (State, String) {
     (State::Complete, String::new())
 }
 
+/// The verdict for a session with no join key: telemetry stands in for the
+/// transcript only when every turn has a request of its own.
+fn full_session(conn: &Connection, session: &str) -> Result<(State, String), String> {
+    let turns = load_transcript_events_of_sessions(conn, &[session.to_string()])?;
+    let answered = pair_turns(&turns, &session_batches(conn, session)?)
+        .iter()
+        .flatten()
+        .count();
+    if answered == turns.len() {
+        return Ok((State::Complete, String::new()));
+    }
+    let note = format!(
+        "telemetry has {answered} of {} turns, using transcripts",
+        turns.len()
+    );
+    Ok((State::Partial, note))
+}
+
 /// A session's result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
@@ -97,17 +117,41 @@ pub struct Verdict {
     pub note: String,
 }
 
-fn telemetry_totals(conn: &Connection) -> Result<Vec<(String, Totals)>, String> {
+/// Telemetry has no agent column, so a session belongs to the harness whose
+/// transcripts hold it. A harness that joins on session and request also owns
+/// the sessions with no transcript yet, so its telemetry waits for them, and
+/// the sessions whose events carry no agent.
+fn claims_session(join_key: JoinKey) -> &'static str {
+    match join_key {
+        JoinKey::SessionRequest => {
+            "NOT EXISTS (SELECT 1 FROM usage_events u
+                         WHERE u.session_id = t.session_id AND u.agent NOT IN (?1, ''))"
+        }
+        JoinKey::None => {
+            "EXISTS (SELECT 1 FROM usage_events u
+                     WHERE u.session_id = t.session_id AND u.agent = ?1)"
+        }
+    }
+}
+
+fn telemetry_totals(
+    conn: &Connection,
+    agent: &str,
+    join_key: JoinKey,
+) -> Result<Vec<(String, Totals)>, String> {
     let mut stmt = conn
-        .prepare(
-            "SELECT session_id,
-                SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens),
-                SUM(cost_usd)
-             FROM telemetry_requests GROUP BY session_id ORDER BY session_id",
-        )
+        .prepare(&format!(
+            "SELECT t.session_id,
+                SUM(t.input_tokens + t.output_tokens + t.cache_creation_tokens
+                    + t.cache_read_tokens),
+                SUM(t.cost_usd)
+             FROM telemetry_requests t WHERE {}
+             GROUP BY t.session_id ORDER BY t.session_id",
+            claims_session(join_key)
+        ))
         .map_err(|e| format!("failed to prepare telemetry totals: {e}"))?;
     let rows = stmt
-        .query_map([], |r| {
+        .query_map([agent], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 Totals {
@@ -134,11 +178,31 @@ fn transcript_totals(conn: &Connection, session: &str) -> Result<Totals, String>
     })
 }
 
-/// Compares every session that has telemetry rows and records the verdicts.
-/// Safe to run any number of times; it never touches the transcript tables.
+/// Compares every session that has telemetry rows and records the verdicts,
+/// one harness at a time. Safe to run any number of times; it never touches
+/// the transcript tables.
 pub fn reconcile(conn: &Connection, now: i64) -> Result<Vec<Verdict>, String> {
     let mut out = Vec::new();
-    for (session_id, telemetry) in telemetry_totals(conn)? {
+    for harness in harness::registry() {
+        out.extend(reconcile_harness(
+            conn,
+            now,
+            harness.id(),
+            harness.join_key(),
+        )?);
+    }
+    Ok(out)
+}
+
+/// `reconcile` for the sessions of one agent.
+pub(crate) fn reconcile_harness(
+    conn: &Connection,
+    now: i64,
+    agent: &str,
+    join_key: JoinKey,
+) -> Result<Vec<Verdict>, String> {
+    let mut out = Vec::new();
+    for (session_id, telemetry) in telemetry_totals(conn, agent, join_key)? {
         let transcript = transcript_totals(conn, &session_id)?;
         if transcript.tokens == 0 {
             // Nothing to verify against yet; transcripts stay the source.
@@ -150,7 +214,10 @@ pub fn reconcile(conn: &Connection, now: i64) -> Result<Vec<Verdict>, String> {
             .map_err(|e| format!("failed to clear a verdict: {e}"))?;
             continue;
         }
-        let (state, note) = compare(telemetry, transcript);
+        let (state, note) = match join_key {
+            JoinKey::SessionRequest => compare(telemetry, transcript),
+            JoinKey::None => full_session(conn, &session_id)?,
+        };
         let source = if state == State::Complete {
             Source::Telemetry
         } else {
@@ -253,6 +320,85 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    fn codex_turn(conn: &Connection, id: &str, session: &str, ts: i64, input: u64, output: u64) {
+        let event = UsageEvent {
+            event_id: id.into(),
+            session_id: session.into(),
+            timestamp: ts,
+            model: "claude-opus-4-1".into(),
+            agent: crate::harness::codex::ID.into(),
+            input_tokens: input,
+            output_tokens: output,
+            ..UsageEvent::default()
+        };
+        upsert_usage_event(conn, &event).unwrap();
+    }
+
+    fn reconcile_codex(conn: &Connection) -> Vec<Verdict> {
+        reconcile_harness(conn, 1, crate::harness::codex::ID, JoinKey::None).unwrap()
+    }
+
+    #[test]
+    fn without_a_join_key_telemetry_of_a_session_with_no_transcript_is_ignored() {
+        // Arrange
+        let conn = conn();
+        telemetry(&conn, "b1", "gone", 10, (1000, 0), 9.5);
+
+        // Act
+        let verdicts = reconcile_codex(&conn);
+
+        // Assert
+        assert!(verdicts.is_empty());
+        let recorded: i64 = conn
+            .query_row("SELECT COUNT(*) FROM session_sources", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(recorded, 0);
+    }
+
+    #[test]
+    fn without_a_join_key_a_session_with_one_turn_missing_stays_on_transcripts() {
+        // Arrange
+        let conn = conn();
+        codex_turn(&conn, "t1", "s", 10, 1000, 0);
+        codex_turn(&conn, "t2", "s", 20, 0, 500);
+        telemetry(&conn, "b1", "s", 10, (1000, 0), 9.5);
+
+        // Act
+        let verdicts = reconcile_codex(&conn);
+
+        // Assert
+        assert_eq!(
+            (verdicts[0].state, verdicts[0].source),
+            (State::Partial, Source::Transcript)
+        );
+        assert!(
+            verdicts[0].note.contains("1 of 2 turns"),
+            "{}",
+            verdicts[0].note
+        );
+        assert_eq!(session_source(&conn, "s").unwrap(), Source::Transcript);
+    }
+
+    #[test]
+    fn without_a_join_key_a_session_where_every_turn_has_a_batch_uses_telemetry() {
+        // Arrange
+        let conn = conn();
+        codex_turn(&conn, "t1", "s", 10, 1000, 0);
+        codex_turn(&conn, "t2", "s", 20, 0, 500);
+        telemetry(&conn, "b1", "s", 10, (1000, 0), 9.5);
+        telemetry(&conn, "b2", "s", 20, (0, 500), 7.5);
+
+        // Act
+        let verdicts = reconcile_codex(&conn);
+
+        // Assert
+        assert_eq!(
+            (verdicts[0].state, verdicts[0].source),
+            (State::Complete, Source::Telemetry)
+        );
+        assert_eq!(session_source(&conn, "s").unwrap(), Source::Telemetry);
     }
 
     fn transcript_cost(conn: &Connection, session: &str) -> f64 {
