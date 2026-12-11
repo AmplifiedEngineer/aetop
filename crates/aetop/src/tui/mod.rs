@@ -208,7 +208,7 @@ fn event_loop(
         app.machine.clone(),
         app.refresh_every,
     );
-    let mut sessions = SessionsLoop::new();
+    let mut sessions = SessionsLoop::new(paths.clone());
     while !app.quit {
         app.area = terminal.size().map(Into::into)?;
         sessions.poll();
@@ -322,18 +322,26 @@ fn save_budget_with(
 
 type Loaded = Result<(Vec<crate::session_view::Record>, i64), String>;
 
-/// The Sessions management view and the thread that reads it. A read asks
-/// `gh` for each branch, so it runs off the draw loop and the screen never
-/// waits on it. At most one read is in flight.
+fn read_sessions(db: &std::path::Path) -> Loaded {
+    let conn = crate::db::open_db(db)?;
+    let records = crate::sessions::recent(&conn, crate::sessions::RECENT_LIMIT)?;
+    Ok((records, crate::util::time::now_secs()))
+}
+
+/// The Sessions view and the thread that reads it. A read opens the store, so
+/// it runs off the draw loop and the screen never waits on it. At most one
+/// read is in flight.
 struct SessionsLoop {
+    paths: crate::run::Paths,
     view: Option<SessionsView>,
     reply: Option<std::sync::mpsc::Receiver<Loaded>>,
     last_read: Option<std::time::Instant>,
 }
 
 impl SessionsLoop {
-    fn new() -> Self {
+    fn new(paths: crate::run::Paths) -> Self {
         SessionsLoop {
+            paths,
             view: None,
             reply: None,
             last_read: None,
@@ -350,8 +358,10 @@ impl SessionsLoop {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        // The list has no source until the Sessions panel returns, so it is empty.
-        let _ = tx.send(Ok((Vec::new(), crate::util::time::now_secs())));
+        let db = self.paths.db.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_sessions(&db));
+        });
         self.reply = Some(rx);
         self.last_read = Some(std::time::Instant::now());
     }
