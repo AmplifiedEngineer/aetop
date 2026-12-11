@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! Every test runs in a scratch home with scripted answers. None reads or
+//! writes a real `~/.codex`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::json;
+
+use super::*;
+use crate::setup::consent::Consent;
+use crate::setup::manifest::Setup;
+use crate::setup::testing::{put, scratch_home, Fixed, Script};
+
+const CODEX: &str = include_str!("../../../../tests/fixtures/setup/codex-config.toml");
+const CODEX_WITH_NOTIFY: &str =
+    include_str!("../../../../tests/fixtures/setup/codex-config-notify.toml");
+const CONFIG_REL: &str = ".codex/config.toml";
+const OUR_NOTIFY: &str = "notify = [\"aetop\", \"hook\", \"turn\"]";
+
+fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, String> {
+    let mut setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
+    let mut ctx = SetupContext {
+        setup: &mut setup,
+        consent,
+    };
+    CodexSetup.setup(&mut ctx)
+}
+
+fn uninstall(home: &Path) -> Vec<String> {
+    Setup::open(home, Arc::new(Fixed))
+        .expect("open the manifest")
+        .restore_all()
+}
+
+fn read_config(home: &Path) -> String {
+    fs::read_to_string(home.join(CONFIG_REL)).expect("read config.toml")
+}
+
+fn entry_count(home: &Path) -> usize {
+    let text = fs::read_to_string(Setup::manifest_path(home)).expect("read setup.json");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    manifest["entries"].as_array().expect("entries").len()
+}
+
+fn home_with(tag: &str, config: &str) -> PathBuf {
+    let home = scratch_home(tag);
+    put(&home, CONFIG_REL, config);
+    home
+}
+
+#[test]
+fn without_a_notify_setup_writes_one_and_uninstall_removes_it_keeping_every_comment() {
+    // Arrange
+    let home = home_with("codex-fresh", CODEX);
+
+    // Act
+    let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
+    let edited = read_config(&home);
+    let restored = uninstall(&home);
+
+    // Assert
+    assert!(lines.is_empty(), "{lines:?}");
+    assert!(edited.contains(OUR_NOTIFY), "{edited}");
+    assert!(edited.contains("# Codex config, edited by hand."));
+    assert!(edited.contains("model = \"gpt-5\"  # default model"));
+    assert!(edited.contains("# Show a desktop note when a turn ends."));
+    assert!(restored.is_empty(), "{restored:?}");
+    assert_eq!(read_config(&home), CODEX);
+}
+
+#[test]
+fn an_existing_notify_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
+    // Arrange
+    let home = home_with("codex-replace", CODEX_WITH_NOTIFY);
+    let mut script = Script::new(&["y"]);
+
+    // Act
+    let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("setup");
+    let edited = read_config(&home);
+    let restored = uninstall(&home);
+
+    // Assert
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
+    assert!(edited.contains(OUR_NOTIFY), "{edited}");
+    assert!(!edited.contains("notify-send"), "{edited}");
+    assert!(
+        edited.contains("# another program's desktop note"),
+        "{edited}"
+    );
+    assert!(restored.is_empty(), "{restored:?}");
+    assert_eq!(read_config(&home), CODEX_WITH_NOTIFY);
+}
+
+#[test]
+fn an_existing_notify_is_skipped_on_a_no_or_an_empty_answer() {
+    for typed in ["n", ""] {
+        // Arrange
+        let home = home_with("codex-skip", CODEX_WITH_NOTIFY);
+        let mut script = Script::new(&[typed]);
+
+        // Act
+        let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("setup");
+
+        // Assert
+        assert_eq!(read_config(&home), CODEX_WITH_NOTIFY, "answer {typed:?}");
+        assert!(!Setup::manifest_path(&home).exists(), "answer {typed:?}");
+        assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+}
+
+#[test]
+fn under_yes_an_existing_notify_is_skipped_with_one_line_that_shows_no_value() {
+    // Arrange
+    let home = home_with("codex-yes-existing", CODEX_WITH_NOTIFY);
+
+    // Act
+    let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
+
+    // Assert
+    assert_eq!(read_config(&home), CODEX_WITH_NOTIFY);
+    assert!(!Setup::manifest_path(&home).exists());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("notify"), "{lines:?}");
+    assert!(!lines[0].contains("notify-send"), "{lines:?}");
+}
+
+#[test]
+fn a_re_run_changes_nothing_and_asks_nothing() {
+    for (tag, config, answers) in [
+        ("codex-rerun-fresh", CODEX, &[][..]),
+        ("codex-rerun-replaced", CODEX_WITH_NOTIFY, &["y"][..]),
+    ] {
+        // Arrange
+        let home = home_with(tag, config);
+        run_setup_on(&home, &mut Consent::Ask(&mut Script::new(answers))).expect("first setup");
+        let config_after_first = read_config(&home);
+        let entries_after_first = entry_count(&home);
+        let mut script = Script::new(&[]);
+
+        // Act
+        let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("second setup");
+
+        // Assert
+        assert_eq!(read_config(&home), config_after_first, "{tag}");
+        assert_eq!(entry_count(&home), entries_after_first, "{tag}");
+        assert!(script.asked.is_empty(), "{tag}: {:?}", script.asked);
+        assert!(lines.is_empty(), "{tag}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_config_that_does_not_parse_is_left_alone_with_one_line() {
+    // Arrange
+    let home = home_with("codex-malformed", "a = \n[x");
+
+    // Act
+    let line = run_setup_on(&home, &mut Consent::Yes).expect_err("a stop");
+
+    // Assert
+    assert!(!line.contains('\n'), "{line}");
+    assert!(line.contains("~/.codex/config.toml"), "{line}");
+    assert!(line.contains("untouched"), "{line}");
+    assert_eq!(read_config(&home), "a = \n[x");
+    assert!(!Setup::manifest_path(&home).exists());
+}
+
+#[test]
+fn a_home_with_no_codex_config_gets_one_and_uninstall_empties_it() {
+    // Arrange
+    let home = scratch_home("codex-no-file");
+
+    // Act
+    run_setup_on(&home, &mut Consent::Yes).expect("setup");
+    let edited = read_config(&home);
+    uninstall(&home);
+
+    // Assert
+    assert_eq!(edited.trim(), OUR_NOTIFY);
+    assert!(read_config(&home).trim().is_empty());
+}
+
+#[test]
+fn the_written_notify_is_one_array_value_in_the_manifest() {
+    // Arrange
+    let home = home_with("codex-manifest", CODEX_WITH_NOTIFY);
+
+    // Act
+    run_setup_on(&home, &mut Consent::Ask(&mut Script::new(&["y"]))).expect("setup");
+
+    // Assert
+    let text = fs::read_to_string(Setup::manifest_path(&home)).expect("read");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    let entry = &manifest["entries"][0];
+    assert_eq!(entry["kind"], "value");
+    assert_eq!(entry["file"], "~/.codex/config.toml");
+    assert_eq!(entry["format"], "toml");
+    assert_eq!(entry["key_path"], json!(["notify"]));
+    assert_eq!(entry["prior"], json!(["notify-send", "Codex"]));
+    assert_eq!(entry["written"], json!(["aetop", "hook", "turn"]));
+    assert_eq!(entry["owner"], "aetop");
+}
