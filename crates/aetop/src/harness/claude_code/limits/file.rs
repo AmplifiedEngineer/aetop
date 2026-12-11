@@ -14,6 +14,9 @@ use std::path::PathBuf;
 /// The shared file's name; the digit is the contract version it holds.
 pub const SHARED_FILE: &str = "claude-code-rate-limits.v1.json";
 const SHARED_VERSION: i64 = 1;
+const HARNESS_KEY: &str = "harness";
+const RATE_LIMITS_KEY: &str = "rate_limits";
+const WINDOW_KEYS: [&str; 2] = ["five_hour", "seven_day"];
 
 pub struct RateLimitsFile {
     /// `~/.config/ae/shared`, where a statusline writer drops the shared file.
@@ -45,10 +48,18 @@ fn shared_rows(text: &str) -> Vec<LimitRow> {
     let Some(written_at) = root.get("written_at").and_then(Value::as_i64) else {
         return Vec::new();
     };
-    if version != Some(SHARED_VERSION) {
+    let harness = root.get(HARNESS_KEY).and_then(Value::as_str);
+    if version != Some(SHARED_VERSION) || harness != Some(ID) {
         return Vec::new();
     }
-    let Some(snapshot) = Snapshot::from_statusline(text, written_at) else {
+    // The contract keeps the windows at the top level; the statusline parser
+    // expects them under `rate_limits`, as Claude Code passes them on stdin.
+    let windows: serde_json::Map<String, Value> = WINDOW_KEYS
+        .iter()
+        .filter_map(|key| Some((key.to_string(), root.get(*key)?.clone())))
+        .collect();
+    let wrapped = serde_json::json!({ RATE_LIMITS_KEY: windows }).to_string();
+    let Some(snapshot) = Snapshot::from_statusline(&wrapped, written_at) else {
         return Vec::new();
     };
     [
@@ -160,7 +171,15 @@ mod tests {
             ),
             (
                 "no windows",
-                r#"{"version":1,"written_at":1797001200,"rate_limits":{}}"#.to_string(),
+                r#"{"version":1,"harness":"claude-code","written_at":1797001200}"#.to_string(),
+            ),
+            (
+                "another harness",
+                V1_FIXTURE.replace("\"harness\":\"claude-code\"", "\"harness\":\"codex\""),
+            ),
+            (
+                "no harness",
+                V1_FIXTURE.replace("\"harness\":\"claude-code\",", ""),
             ),
         ];
 
