@@ -24,7 +24,8 @@
 //! When more than one such row fits, the request is still not added, since
 //! counting twice is the worse mistake.
 
-use super::db::get_watermark;
+use super::db::{get_watermark, load_transcript_events_of_sessions};
+use super::harness::{self, JoinKey};
 use super::{CostSource, UsageEvent};
 use crate::util::store::{params, Connection};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -40,8 +41,6 @@ const LEARN_MIN_REQUESTS: i64 = 3;
 const OUTPUT_WEIGHT: f64 = 5.0;
 const CACHE_WRITE_WEIGHT: f64 = 1.25;
 const CACHE_READ_WEIGHT: f64 = 0.1;
-
-const TELEMETRY_AGENT: &str = "claude-code";
 
 /// Which events the merge was asked about.
 #[derive(Debug, Clone, Copy)]
@@ -66,16 +65,34 @@ fn weighted(e: &UsageEvent) -> f64 {
 
 /// Replaces estimated costs with telemetry costs, adds requests only telemetry
 /// saw and learns rates for models the price table lacks. The result is sorted
-/// oldest first, like the loaders' own order, except for `Picked`.
+/// oldest first, like the loaders' own order, except for `Picked`. Each
+/// registered harness is merged by its own join key.
 pub fn merge(
+    conn: &Connection,
+    events: Vec<UsageEvent>,
+    extent: Extent<'_>,
+) -> Result<Vec<UsageEvent>, String> {
+    let harnesses = harness::registry();
+    let joins: Vec<(&str, JoinKey)> = harnesses.iter().map(|h| (h.id(), h.join_key())).collect();
+    merge_with(conn, events, extent, &joins)
+}
+
+/// `merge` for the given `(agent, join key)` pairs.
+pub(crate) fn merge_with(
     conn: &Connection,
     mut events: Vec<UsageEvent>,
     extent: Extent<'_>,
+    joins: &[(&str, JoinKey)],
 ) -> Result<Vec<UsageEvent>, String> {
     if !telemetry_exists(conn) {
         return Ok(events);
     }
-    apply_telemetry_costs(conn, &mut events)?;
+    for &(agent, join_key) in joins {
+        match join_key {
+            JoinKey::SessionRequest => apply_telemetry_costs(conn, &mut events, agent)?,
+            JoinKey::None => apply_session_costs(conn, &mut events, agent)?,
+        }
+    }
     apply_learned_rates(conn, &mut events)?;
     let from = match extent {
         Extent::Picked => return Ok(events),
@@ -89,15 +106,17 @@ pub fn merge(
             Extent::Sessions(ids) => Some(ids),
             _ => None,
         };
-        let (added, orphan_costs) = telemetry_only(conn, from, wanted, &events)?;
-        for event in &mut events {
-            if let Some(cost) = orphan_costs.get(&event.event_id) {
-                event.cost_usd = *cost;
-                event.unpriced = false;
-                event.cost_source = CostSource::Telemetry;
+        for &(agent, _) in joins.iter().filter(|j| j.1 == JoinKey::SessionRequest) {
+            let (added, orphan_costs) = telemetry_only(conn, from, wanted, &events, agent)?;
+            for event in &mut events {
+                if let Some(cost) = orphan_costs.get(&event.event_id) {
+                    event.cost_usd = *cost;
+                    event.unpriced = false;
+                    event.cost_source = CostSource::Telemetry;
+                }
             }
+            events.extend(added);
         }
-        events.extend(added);
         events.sort_by(|a, b| (a.timestamp, &a.event_id).cmp(&(b.timestamp, &b.event_id)));
     }
     Ok(events)
@@ -121,7 +140,11 @@ const COST_JOIN_SQL: &str = "SELECT u.event_id, t.cost_usd
        ON u.session_id = t.session_id AND u.request_id = t.request_id
      WHERE u.timestamp BETWEEN ?1 AND ?2 AND u.request_id != '' AND t.cost_usd > 0";
 
-fn apply_telemetry_costs(conn: &Connection, events: &mut [UsageEvent]) -> Result<(), String> {
+fn apply_telemetry_costs(
+    conn: &Connection,
+    events: &mut [UsageEvent],
+    agent: &str,
+) -> Result<(), String> {
     let (Some(first), Some(last)) = (
         events.iter().map(|e| e.timestamp).min(),
         events.iter().map(|e| e.timestamp).max(),
@@ -136,7 +159,106 @@ fn apply_telemetry_costs(conn: &Connection, events: &mut [UsageEvent]) -> Result
         .map_err(|e| format!("failed to read telemetry costs: {e}"))?
         .collect::<Result<_, _>>()
         .map_err(|e| format!("failed to read a telemetry cost: {e}"))?;
-    for event in events {
+    for event in events.iter_mut().filter(|e| e.agent == agent) {
+        if let Some(cost) = costs.get(&event.event_id) {
+            event.cost_usd = *cost;
+            event.unpriced = false;
+            event.cost_source = CostSource::Telemetry;
+        }
+    }
+    Ok(())
+}
+
+/// One telemetry request of a session, as a turn is compared with it.
+pub(crate) struct Batch {
+    model: String,
+    tokens: [u64; 4],
+    cost: f64,
+}
+
+fn token_counts(e: &UsageEvent) -> [u64; 4] {
+    [
+        e.input_tokens,
+        e.output_tokens,
+        e.cache_creation_tokens,
+        e.cache_read_tokens,
+    ]
+}
+
+/// The telemetry requests of `session` that carry a cost, oldest first.
+pub(crate) fn session_batches(conn: &Connection, session: &str) -> Result<Vec<Batch>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT model, input_tokens, output_tokens, cache_creation_tokens,
+                    cache_read_tokens, cost_usd
+             FROM telemetry_requests
+             WHERE session_id = ?1 AND cost_usd > 0
+             ORDER BY timestamp, request_id",
+        )
+        .map_err(|e| format!("failed to prepare the session telemetry: {e}"))?;
+    let rows = stmt
+        .query_map([session], |r| {
+            let tokens = |i| r.get::<_, i64>(i).map(|n| n.max(0) as u64);
+            Ok(Batch {
+                model: r.get(0)?,
+                tokens: [tokens(1)?, tokens(2)?, tokens(3)?, tokens(4)?],
+                cost: r.get(5)?,
+            })
+        })
+        .map_err(|e| format!("failed to read the session telemetry: {e}"))?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|e| format!("failed to read a session telemetry request: {e}"))
+}
+
+/// The cost of the batch each turn answers, in turn order. A batch answers a
+/// turn of the same model and token counts and answers one turn only.
+pub(crate) fn pair_turns(turns: &[UsageEvent], batches: &[Batch]) -> Vec<Option<f64>> {
+    let mut taken = vec![false; batches.len()];
+    turns
+        .iter()
+        .map(|turn| {
+            let answer = batches.iter().enumerate().find(|(i, b)| {
+                !taken[*i]
+                    && b.tokens == token_counts(turn)
+                    && crate::pricing::same_model(&b.model, &turn.model)
+            })?;
+            taken[answer.0] = true;
+            Some(answer.1.cost)
+        })
+        .collect()
+}
+
+/// Prices the turns of `agent` from telemetry that shares no id with them. A
+/// session takes telemetry only when every one of its turns has a request: a
+/// partly covered session keeps its transcript costs, so the two sources are
+/// never mixed inside it. A request no turn answers is ignored, since with
+/// nothing to join on it cannot be told from another session's.
+fn apply_session_costs(
+    conn: &Connection,
+    events: &mut [UsageEvent],
+    agent: &str,
+) -> Result<(), String> {
+    let sessions: BTreeSet<&str> = events
+        .iter()
+        .filter(|e| e.agent == agent)
+        .map(|e| e.session_id.as_str())
+        .collect();
+    let mut costs: HashMap<String, f64> = HashMap::new();
+    for session in sessions {
+        let batches = session_batches(conn, session)?;
+        if batches.is_empty() {
+            continue;
+        }
+        let turns = load_transcript_events_of_sessions(conn, &[session.to_string()])?;
+        let paired = pair_turns(&turns, &batches);
+        if paired.iter().any(Option::is_none) {
+            continue;
+        }
+        for (turn, cost) in turns.iter().zip(paired.into_iter().flatten()) {
+            costs.insert(turn.event_id.clone(), cost);
+        }
+    }
+    for event in events.iter_mut().filter(|e| e.agent == agent) {
         if let Some(cost) = costs.get(&event.event_id) {
             event.cost_usd = *cost;
             event.unpriced = false;
@@ -227,7 +349,7 @@ struct Orphan {
     taken: bool,
 }
 
-fn orphans(conn: &Connection, from: i64) -> Result<Vec<Orphan>, String> {
+fn orphans(conn: &Connection, from: i64, agent: &str) -> Result<Vec<Orphan>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT event_id, session_id, model, input_tokens, output_tokens,
@@ -239,7 +361,7 @@ fn orphans(conn: &Connection, from: i64) -> Result<Vec<Orphan>, String> {
         )
         .map_err(|e| format!("failed to prepare the rows without a request id: {e}"))?;
     let rows = stmt
-        .query_map(params![from, TELEMETRY_AGENT], |r| {
+        .query_map(params![from, agent], |r| {
             let tokens = |i| r.get::<_, i64>(i).map(|n| n.max(0) as u64);
             Ok(Orphan {
                 event_id: r.get(0)?,
@@ -261,9 +383,10 @@ fn telemetry_only(
     from: i64,
     sessions: Option<&[String]>,
     loaded: &[UsageEvent],
+    agent: &str,
 ) -> Result<(Vec<UsageEvent>, BTreeMap<String, f64>), String> {
     let mut by_session: HashMap<String, Vec<Orphan>> = HashMap::new();
-    for orphan in orphans(conn, from)? {
+    for orphan in orphans(conn, from, agent)? {
         by_session
             .entry(orphan.session_id.clone())
             .or_default()
@@ -303,7 +426,7 @@ fn telemetry_only(
                 cache_read_tokens: tokens(8)?,
                 cost_usd: r.get(9)?,
                 machine: r.get(10)?,
-                agent: TELEMETRY_AGENT.to_string(),
+                agent: agent.to_string(),
                 cost_source: CostSource::Telemetry,
                 ..UsageEvent::default()
             })
@@ -390,6 +513,117 @@ mod tests {
 
     fn mark_backfilled(conn: &Connection) {
         crate::db::raise_watermark(conn, REQUEST_ID_BACKFILL_MARKER, 1).unwrap();
+    }
+
+    const CODEX: [(&str, JoinKey); 1] = [(crate::harness::codex::ID, JoinKey::None)];
+
+    fn in_memory_store() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE usage_events (
+                event_id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, session_id TEXT NOT NULL,
+                account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
+                repo TEXT NOT NULL, branch TEXT NOT NULL, input_tokens INTEGER NOT NULL,
+                output_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,
+                cache_read_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL,
+                cache_creation_1h_tokens INTEGER NOT NULL DEFAULT 0,
+                agent TEXT NOT NULL DEFAULT 'claude-code',
+                request_id TEXT NOT NULL DEFAULT '');
+             CREATE TABLE usage_watermarks (source TEXT PRIMARY KEY, watermark INTEGER NOT NULL);",
+        )
+        .unwrap();
+        crate::telemetry_db::migrate_up(&conn).unwrap();
+        conn
+    }
+
+    /// A codex turn of `input_millions` million input tokens, which the table prices at 4 dollars each.
+    fn turn(conn: &Connection, id: &str, session: &str, ts: i64, input_millions: u64) {
+        let event = UsageEvent {
+            event_id: id.into(),
+            session_id: session.into(),
+            timestamp: ts,
+            model: "claude-opus-5-5".into(),
+            agent: crate::harness::codex::ID.into(),
+            input_tokens: input_millions * 1_000_000,
+            ..UsageEvent::default()
+        };
+        upsert_usage_event(conn, &event).unwrap();
+    }
+
+    fn batch(conn: &Connection, id: &str, session: &str, ts: i64, input_millions: u64, cost: f64) {
+        let row = TelemetryRequest {
+            session_id: session.into(),
+            input_tokens: input_millions * 1_000_000,
+            ..request(id, ts, "claude-opus-5-5", cost)
+        };
+        insert_request(conn, &row).unwrap();
+    }
+
+    fn merged_costs(conn: &Connection, session: &str) -> Vec<(f64, CostSource)> {
+        let turns = crate::db::load_transcript_events_of_sessions(conn, &[session.to_string()]);
+        merge_with(conn, turns.unwrap(), Extent::All, &CODEX)
+            .unwrap()
+            .iter()
+            .map(|e| (e.cost_usd, e.cost_source))
+            .collect()
+    }
+
+    #[test]
+    fn without_a_join_key_telemetry_of_a_session_with_no_transcript_is_ignored() {
+        // Arrange
+        let conn = in_memory_store();
+        mark_backfilled(&conn);
+        turn(&conn, "t1", "s", 100, 1);
+        batch(&conn, "b1", "s", 100, 1, 9.5);
+        batch(&conn, "ghost", "gone", 150, 1, 3.0);
+        let turns = crate::db::load_transcript_events_of_sessions(&conn, &["s".to_string()]);
+
+        // Act
+        let merged = merge_with(&conn, turns.unwrap(), Extent::All, &CODEX).unwrap();
+
+        // Assert
+        let costs: Vec<_> = merged
+            .iter()
+            .map(|e| (e.session_id.as_str(), e.cost_usd))
+            .collect();
+        assert_eq!(costs, vec![("s", 9.5)]);
+    }
+
+    #[test]
+    fn without_a_join_key_a_session_with_one_turn_missing_reports_the_transcript_cost() {
+        // Arrange
+        let conn = in_memory_store();
+        turn(&conn, "t1", "s", 100, 1);
+        turn(&conn, "t2", "s", 200, 2);
+        batch(&conn, "b1", "s", 100, 1, 9.5);
+
+        // Act
+        let costs = merged_costs(&conn, "s");
+
+        // Assert
+        assert_eq!(
+            costs,
+            vec![(4.0, CostSource::Table), (8.0, CostSource::Table)]
+        );
+    }
+
+    #[test]
+    fn without_a_join_key_a_session_where_every_turn_has_a_batch_reports_the_telemetry_cost() {
+        // Arrange
+        let conn = in_memory_store();
+        turn(&conn, "t1", "s", 100, 1);
+        turn(&conn, "t2", "s", 200, 2);
+        batch(&conn, "b1", "s", 100, 1, 9.5);
+        batch(&conn, "b2", "s", 200, 2, 7.5);
+
+        // Act
+        let costs = merged_costs(&conn, "s");
+
+        // Assert
+        assert_eq!(
+            costs,
+            vec![(9.5, CostSource::Telemetry), (7.5, CostSource::Telemetry)]
+        );
     }
 
     #[test]
