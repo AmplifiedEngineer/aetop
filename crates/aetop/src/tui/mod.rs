@@ -412,14 +412,7 @@ mod tests {
     }
 
     fn store(tag: &str) -> std::path::PathBuf {
-        let home = crate::util::scratch_dir(tag);
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn =
-            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        home
+        crate::util::scratch_dir(tag)
     }
 
     #[test]
@@ -432,14 +425,7 @@ mod tests {
     #[test]
     fn the_config_key_turns_the_mask_on() {
         let home = store("mask-config");
-        let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        crate::util::store::Connection::open(db)
-            .unwrap()
-            .execute(
-                "INSERT INTO config VALUES ('global','',?1,'true',1)",
-                [MASK_ACCOUNT_KEY],
-            )
-            .unwrap();
+        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(true));
 
         assert!(start_mask_account(&home));
     }
@@ -447,14 +433,7 @@ mod tests {
     #[test]
     fn a_toggle_is_stored_and_wins_over_the_config_key_on_the_next_start() {
         let home = store("mask-toggle");
-        let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        crate::util::store::Connection::open(db)
-            .unwrap()
-            .execute(
-                "INSERT INTO config VALUES ('global','',?1,'true',1)",
-                [MASK_ACCOUNT_KEY],
-            )
-            .unwrap();
+        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(true));
         let mut app = App::new(Range::All);
         app.mask_account = start_mask_account(&home);
 
@@ -471,32 +450,28 @@ mod tests {
     }
 
     #[test]
-    fn without_a_config_store_the_toggle_writes_nothing_and_says_nothing() {
+    fn without_a_config_file_the_toggle_creates_it_and_says_nothing() {
         let home = crate::util::scratch_dir("mask-no-store");
 
         let note = save_mask_account(&home, true);
 
         assert_eq!(note, None);
-        assert!(!crate::config::root(&home).join("data").exists());
-        assert!(!start_mask_account(&home));
+        assert!(crate::config::root(&home).join("config.json").is_file());
+        assert!(start_mask_account(&home));
     }
 
     #[test]
     fn a_failed_write_says_the_mask_was_not_saved() {
         let home = crate::util::scratch_dir("mask-failed-write");
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(
-            playbook_data::config::db_in(&data),
-            b"not a database at all",
-        )
-        .unwrap();
+        let root = crate::config::root(&home);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("config.json"), b"not json at all").unwrap();
 
         let note = save_mask_account(&home, true);
 
         assert!(
             note.is_some_and(|n| n.starts_with("Account mask not saved:")),
-            "a store that cannot be opened must say so"
+            "a file that cannot be read must say so"
         );
     }
 

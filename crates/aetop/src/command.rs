@@ -114,6 +114,13 @@ pub enum UsageCommand {
         #[command(subcommand)]
         command: AccountCommand,
     },
+    /// Read and change the usage settings
+    ///
+    /// Example: `aetop config set usage.theme dark`
+    Config {
+        #[command(subcommand)]
+        command: super::config_cmd::ConfigCommand,
+    },
     /// Show this machine's id and name, or rename it
     ///
     /// The id is a random UUID made once and kept in the data folder, so it

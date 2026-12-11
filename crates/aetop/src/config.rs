@@ -2,23 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The `usage.*` settings: the keys, their defaults and the values they accept.
-//! This module is the source of truth for them. playbook-telemetry reads them
-//! from playbook's own config store, `~/.config/ae/playbook/data/config.db` (the
-//! global tier, overridden by this tool's own `playbook-telemetry` app tier),
-//! so the standalone tool and playbook always see the same settings. Before
-//! playbook has moved that store, `~/.config/ae/playbook/playbook.db` is read.
-//! A playbook that predates it keeps them in
-//! `~/.config/ae/playbook/config.json` as a nested JSON object, which is read
-//! when the store does not exist. This module reads; the one write is
-//! `save_app`, for pbtop's own `usage.ui.*` keys. Other settings are changed
-//! with `playbook config set`.
+//! This module is the source of truth for them. They live in this tool's own
+//! `~/.config/ae/aetop/config.json`, a nested JSON object, and `save_app` is
+//! the one write.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Every `usage.*` key.
-#[cfg(test)]
 pub const KEYS: &[&str] = &[
     "usage.theme",
     "usage.maskAccount",
@@ -87,115 +78,61 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
     }
 }
 
-fn warn_once(flag: &AtomicBool, message: &str) {
-    if !flag.swap(true, Ordering::Relaxed) {
-        crate::say::notice(message);
-    }
-}
+/// The file holding every setting, as one nested JSON object.
+const CONFIG_FILE: &str = "config.json";
 
-static WARNED_STORE: AtomicBool = AtomicBool::new(false);
-static WARNED_VALUE: AtomicBool = AtomicBool::new(false);
-static WARNED_OLD_FILE: AtomicBool = AtomicBool::new(false);
-
-/// `~/.config/ae/playbook`, where playbook keeps its settings and this tool its data.
+/// `~/.config/ae/aetop`, where this tool keeps its settings and its data.
 pub fn root(home: &Path) -> PathBuf {
     crate::util::paths::root_from(home)
 }
 
-/// The global-tier value of `key` from playbook's config store, or from the
-/// legacy nested `config.json`. `None` when unset or unreadable (an unreadable
-/// source prints a warning once).
-fn stored(home: &Path, key: &str) -> Option<Value> {
-    let dir = root(home);
-    // The shared store: `data/config.db`, with this tool's own `app` tier
-    // overriding the global one.
-    let shared = playbook_data::config::db_in(&dir.join("data"));
-    if shared.is_file() {
-        return match playbook_data::config::get_in(
-            &shared,
-            key,
-            None,
-            Some(playbook_data::config::APP_TELEMETRY),
-        ) {
-            Ok(raw) => raw.and_then(|text| serde_json::from_str(&text).ok()),
-            Err(e) => {
-                warn_once(
-                    &WARNED_STORE,
-                    &format!(
-                        "cannot read {}: {e}; using default settings",
-                        shared.display()
-                    ),
-                );
-                None
-            }
-        };
-    }
-    // Before playbook has moved its store: `playbook.db` next to the data folder.
-    let db = playbook_data::config::legacy_db_in(&dir);
-    if db.is_file() {
-        return match read_store(&db, key) {
-            Ok(v) => v,
-            Err(e) => {
-                warn_once(
-                    &WARNED_STORE,
-                    &format!("cannot read {}: {e}; using default settings", db.display()),
-                );
-                None
-            }
-        };
-    }
-    let json = dir.join("config.json");
-    let text = std::fs::read_to_string(&json).ok()?;
+fn config_path(home: &Path) -> PathBuf {
+    root(home).join(CONFIG_FILE)
+}
+
+/// The parsed settings file. `None` when it does not exist.
+fn load_doc(home: &Path) -> Result<Option<Value>, String> {
+    let path = config_path(home);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
     match serde_json::from_str::<Value>(&text) {
-        Ok(doc) => key
-            .split('.')
-            .try_fold(&doc, |node, part| node.get(part))
-            .cloned(),
-        Err(e) => {
-            warn_once(
-                &WARNED_STORE,
-                &format!(
-                    "cannot read {}: {e}; using default settings",
-                    json.display()
-                ),
-            );
-            None
-        }
+        Ok(doc) if doc.is_object() => Ok(Some(doc)),
+        Ok(_) => Err(format!("{} is not a JSON object", path.display())),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }
 }
 
-fn read_store(db: &Path, key: &str) -> Result<Option<Value>, String> {
-    use crate::util::store::{Connection, OpenFlags, OptionalExtension};
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_millis(2000))
-        .map_err(|e| e.to_string())?;
-    let raw: Option<String> = conn
-        .query_row(
-            "SELECT value_json FROM config WHERE tier = 'global' AND scope = '' AND key = ?1",
-            [key],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    raw.map(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
-        .transpose()
+/// The value at the dotted `key` of `doc`.
+fn lookup<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
+    key.split('.').try_fold(doc, |node, part| node.get(part))
 }
 
-/// Names the pre-0.1.5 standalone config file when it still exists, once.
-fn old_file_notice(home: &Path) {
-    for dir in ["playbook-telemetry", "playbook-usage"] {
-        let old = home.join(".config").join(dir).join("config.json");
-        if old.is_file() {
-            warn_once(
-                &WARNED_OLD_FILE,
-                &format!(
-                    "{} is no longer read; settings now come from {} (set them with `playbook config set usage.<key> <value>`)",
-                    old.display(),
-                    root(home).display()
-                ),
-            );
+/// Sets the dotted `key` of `doc`, replacing any non-object on the way.
+fn insert(doc: &mut Value, key: &str, value: Value) {
+    let mut node = doc;
+    for part in key.split('.') {
+        if !node.is_object() {
+            *node = Value::Object(Default::default());
+        }
+        let Value::Object(map) = node else {
             return;
+        };
+        node = map.entry(part).or_insert(Value::Null);
+    }
+    *node = value;
+}
+
+/// The stored value of `key`, `None` when unset or unreadable. An unreadable
+/// file is reported through `report`.
+fn stored(home: &Path, key: &str, report: &mut dyn FnMut(&str)) -> Option<Value> {
+    match load_doc(home) {
+        Ok(doc) => doc.and_then(|doc| lookup(&doc, key).cloned()),
+        Err(e) => {
+            report(&format!("{e}; using default settings"));
+            None
         }
     }
 }
@@ -203,45 +140,56 @@ fn old_file_notice(home: &Path) {
 /// The stored value of `key` without validating it, so a caller can say why
 /// an invalid value is ignored. `None` when nothing is stored.
 pub fn stored_raw(home: &Path, key: &str) -> Option<Value> {
-    stored(home, key)
+    stored(home, key, &mut |m| crate::say::notice_once(m))
 }
 
 /// The value of a usage key for the user at `home`: the stored value when it
 /// is valid, else the default. `None` for a key that is not a usage key.
 pub fn resolve(home: &Path, key: &str) -> Option<Value> {
+    resolve_reporting(home, key, &mut |m| crate::say::notice_once(m))
+}
+
+/// [`resolve`], sending each warning to `report`.
+fn resolve_reporting(home: &Path, key: &str, report: &mut dyn FnMut(&str)) -> Option<Value> {
     let default = default_value(key)?;
-    old_file_notice(home);
-    let Some(value) = stored(home, key) else {
+    let Some(value) = stored(home, key, report) else {
         return Some(default);
     };
     match validate(key, &value) {
         Ok(()) => Some(value),
         Err(why) => {
-            warn_once(
-                &WARNED_VALUE,
-                &format!("ignoring invalid value {value} for {key}: {why}"),
-            );
+            report(&format!("ignoring invalid value {value} for {key}: {why}"));
             Some(default)
         }
     }
 }
 
-/// Stores `value` for `key` in this tool's own `app` tier of the config store.
-/// Returns `false` when the store does not exist yet; it is never created
-/// here, because a new `config.db` would hide an older store that playbook
-/// has not moved. A failed write is an error the caller may ignore.
+/// Stores `value` for `key` without validating it, so a test can plant a bad one.
+#[cfg(test)]
+pub(crate) fn put_unchecked(home: &Path, key: &str, value: Value) {
+    let mut doc = load_doc(home)
+        .unwrap()
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    insert(&mut doc, key, value);
+    crate::util::atomic::ensure_private_dir(&root(home)).unwrap();
+    std::fs::write(config_path(home), doc.to_string()).unwrap();
+}
+
+/// Stores `value` for `key` in `config.json`, creating the file when it is
+/// missing. A file that cannot be read is left alone and the write fails, so
+/// a typo is never overwritten. Returns `true` once the value is stored.
 pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<bool, String> {
     default_value(key).ok_or_else(|| format!("{key} is not a usage key"))?;
     validate(key, value)?;
-    let db = playbook_data::config::db_in(&root(home).join("data"));
-    playbook_data::config::set_app_in(
-        &db,
-        key,
-        playbook_data::config::APP_TELEMETRY,
-        &value.to_string(),
-        crate::util::time::now_secs(),
-    )
-    .map_err(|e| format!("cannot write {}: {e}", db.display()))
+    let mut doc = load_doc(home)?.unwrap_or_else(|| Value::Object(Default::default()));
+    insert(&mut doc, key, value.clone());
+    let path = config_path(home);
+    let text = serde_json::to_string_pretty(&doc)
+        .map_err(|e| format!("cannot encode {}: {e}", path.display()))?;
+    crate::util::atomic::ensure_private_dir(&root(home))
+        .and_then(|()| crate::util::atomic::write_atomic_private(&path, text + "\n"))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -255,19 +203,6 @@ mod tests {
         h
     }
 
-    fn put_store(home: &Path, key: &str, json: &str) {
-        let conn = crate::util::store::Connection::open(root(home).join("playbook.db")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS config (tier TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (tier, scope, key)) WITHOUT ROWID;",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO config VALUES ('global', '', ?1, ?2, 0)",
-            [key, json],
-        )
-        .unwrap();
-    }
-
     #[test]
     fn defaults_apply_when_nothing_is_stored() {
         let h = home("cfg-none");
@@ -277,48 +212,10 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_store_is_read_and_unrelated_keys_are_ignored() {
-        let h = home("cfg-store");
-        put_store(&h, "usage.theme", "\"dark\"");
-        put_store(&h, "usage.budget.monthlyUsd", "200");
-        put_store(&h, "models.default", "\"opus\"");
-        assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("dark")));
-        assert_eq!(
-            resolve(&h, "usage.budget.monthlyUsd"),
-            Some(Value::from(200))
-        );
-        assert_eq!(resolve(&h, "usage.weekStart"), Some(Value::from("monday")));
-    }
-
-    #[test]
-    fn config_db_wins_over_playbook_db_and_the_app_tier_wins_over_global() {
-        let h = home("cfg-shared");
-        put_store(&h, "usage.theme", "\"light\"");
-        let data = root(&h).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn =
-            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        conn.execute_batch(
-            "INSERT INTO config VALUES ('global','','usage.theme','\"dark\"',1);
-             INSERT INTO config VALUES ('global','','usage.weekStart','\"sunday\"',1);
-             INSERT INTO config VALUES ('app','playbook-telemetry','usage.weekStart','\"saturday\"',1);
-             INSERT INTO config VALUES ('app','pbtop','usage.theme','\"mono\"',1);",
-        )
-        .unwrap();
-        assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("dark")));
-        assert_eq!(
-            resolve(&h, "usage.weekStart"),
-            Some(Value::from("saturday"))
-        );
-    }
-
-    #[test]
-    fn the_legacy_nested_file_is_read_when_there_is_no_store() {
-        let h = home("cfg-legacy");
+    fn the_nested_file_is_read_and_unrelated_keys_are_ignored() {
+        let h = home("cfg-file");
         std::fs::write(
-            root(&h).join("config.json"),
+            root(&h).join(CONFIG_FILE),
             r#"{"usage":{"weekStart":"sunday","budget":{"weeklyUsd":50}},"other":1}"#,
         )
         .unwrap();
@@ -330,24 +227,17 @@ mod tests {
     #[test]
     fn an_invalid_value_falls_back_to_the_default() {
         let h = home("cfg-invalid");
-        put_store(&h, "usage.theme", "\"neon\"");
-        put_store(&h, "usage.budget.monthlyUsd", "-3");
+        put_unchecked(&h, "usage.theme", Value::from("neon"));
+        put_unchecked(&h, "usage.budget.monthlyUsd", Value::from(-3));
         assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("default")));
         assert_eq!(resolve(&h, "usage.budget.monthlyUsd"), Some(Value::from(0)));
     }
 
     #[test]
-    fn a_corrupt_file_or_store_falls_back_to_defaults() {
+    fn a_corrupt_file_falls_back_to_defaults() {
         let h = home("cfg-corrupt-json");
-        std::fs::write(root(&h).join("config.json"), "{ not json").unwrap();
+        std::fs::write(root(&h).join(CONFIG_FILE), "{ not json").unwrap();
         assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("default")));
-        let h2 = home("cfg-corrupt-db");
-        std::fs::write(
-            root(&h2).join("playbook.db"),
-            b"this is not a database at all",
-        )
-        .unwrap();
-        assert_eq!(resolve(&h2, "usage.theme"), Some(Value::from("default")));
     }
 
     #[test]
@@ -361,7 +251,7 @@ mod tests {
     #[test]
     fn the_cut_settings_are_not_usage_keys_and_stored_values_are_ignored() {
         let h = home("cfg-cut");
-        put_store(&h, "usage.refreshSeconds", "30");
+        put_unchecked(&h, "usage.refreshSeconds", Value::from(30));
         for key in [
             "usage.refreshSeconds",
             "usage.telemetryRetentionDays",
@@ -398,5 +288,101 @@ mod tests {
 
         assert!(other.is_err());
         assert!(bad.is_err());
+    }
+
+    #[test]
+    fn a_missing_file_gives_every_default_and_is_not_created_by_reading() {
+        // Arrange
+        let h = home("cfg-missing");
+
+        // Act
+        let got: Vec<_> = KEYS.iter().map(|k| resolve(&h, k)).collect();
+
+        // Assert
+        let want: Vec<_> = KEYS.iter().map(|k| default_value(k)).collect();
+        assert_eq!(got, want);
+        assert!(!config_path(&h).exists());
+    }
+
+    #[test]
+    fn an_invalid_value_is_ignored_with_one_warning() {
+        // Arrange
+        let h = home("cfg-one-warning");
+        put_unchecked(&h, "usage.theme", Value::from("neon"));
+        let mut warnings = Vec::new();
+
+        // Act
+        let got = resolve_reporting(&h, "usage.theme", &mut |m| warnings.push(m.to_string()));
+
+        // Assert
+        assert_eq!(got, Some(Value::from("default")));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("neon") && warnings[0].contains("usage.theme"));
+    }
+
+    #[test]
+    fn a_saved_value_is_read_back_and_the_file_is_nested_json() {
+        // Arrange
+        let h = home("cfg-roundtrip");
+
+        // Act
+        let wrote = save_app(&h, "usage.budget.monthlyUsd", &Value::from(200));
+        save_app(&h, "usage.theme", &Value::from("dark")).unwrap();
+
+        // Assert
+        assert_eq!(wrote, Ok(true));
+        assert_eq!(
+            resolve(&h, "usage.budget.monthlyUsd"),
+            Some(Value::from(200))
+        );
+        assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("dark")));
+        let doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(config_path(&h)).unwrap()).unwrap();
+        assert_eq!(doc["usage"]["budget"]["monthlyUsd"], 200);
+    }
+
+    #[test]
+    fn a_save_never_overwrites_a_file_it_cannot_read() {
+        // Arrange
+        let h = home("cfg-keep-corrupt");
+        std::fs::write(config_path(&h), "{ not json").unwrap();
+
+        // Act
+        let wrote = save_app(&h, "usage.theme", &Value::from("dark"));
+
+        // Assert
+        assert!(wrote.is_err());
+        assert_eq!(
+            std::fs::read_to_string(config_path(&h)).unwrap(),
+            "{ not json"
+        );
+    }
+
+    #[test]
+    fn a_read_during_the_write_pause_sees_the_old_value_in_full() {
+        // Arrange
+        let h = home("cfg-pause");
+        save_app(&h, "usage.theme", &Value::from("dark")).unwrap();
+        let (paused_tx, paused_rx) = std::sync::mpsc::channel();
+        let (resume_tx, resume_rx) = std::sync::mpsc::channel::<()>();
+        let writer_home = h.clone();
+        let writer = std::thread::spawn(move || {
+            crate::util::atomic::pause_before_rename(move || {
+                paused_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            });
+            save_app(&writer_home, "usage.theme", &Value::from("light")).unwrap();
+        });
+        paused_rx.recv().unwrap();
+
+        // Act
+        let during = resolve(&h, "usage.theme");
+        resume_tx.send(()).unwrap();
+        writer.join().unwrap();
+        let after = resolve(&h, "usage.theme");
+
+        // Assert
+        assert_eq!(during, Some(Value::from("dark")));
+        assert_eq!(after, Some(Value::from("light")));
     }
 }

@@ -119,6 +119,10 @@ pub fn run(
         }
         return super::account_cmd::run_on(super::db::open_existing_db(db)?, command);
     }
+    // Settings live in a file of their own, so no data file is needed.
+    if let Some(UsageCommand::Config { command }) = &sub {
+        return super::config_cmd::run(&crate::util::home_dir(), command);
+    }
     // The doctor only reads files, so it runs before the data file is created.
     if let Some(UsageCommand::Doctor { raw }) = sub {
         let usage_dir = paths
@@ -145,7 +149,9 @@ pub fn run(
     super::pricing::install(&paths.price_cache);
     match sub {
         // Answered above, before the data file is created.
-        Some(UsageCommand::Doctor { .. } | UsageCommand::Stop) => Ok(String::new()),
+        Some(UsageCommand::Doctor { .. } | UsageCommand::Stop | UsageCommand::Config { .. }) => {
+            Ok(String::new())
+        }
         Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -263,6 +269,25 @@ mod tests {
             range: None,
             account: None,
         }
+    }
+
+    #[test]
+    fn the_config_command_lists_the_settings_and_creates_no_data_file() {
+        // Arrange
+        let p = paths("entry-config-list");
+        let command = super::super::config_cmd::ConfigCommand::List;
+
+        // Act
+        let out = run(
+            Some(UsageCommand::Config { command }),
+            &no_opts(),
+            &p,
+            false,
+        );
+
+        // Assert
+        assert!(out.is_ok_and(|text| text.contains("usage.theme=")));
+        assert!(!p.db.exists());
     }
 
     #[test]
@@ -553,17 +578,11 @@ mod tests {
     fn the_mask_key_cuts_the_account_line_and_the_account_table_of_the_summary() {
         // Arrange
         let p = two_account_store("entry-account-mask");
-        let data = crate::config::root(&crate::host::home_dir()).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn =
-            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        conn.execute(
-            "INSERT INTO config VALUES ('global','',?1,'true',1)",
-            ["usage.maskAccount"],
-        )
-        .unwrap();
+        crate::config::put_unchecked(
+            &crate::host::home_dir(),
+            "usage.maskAccount",
+            serde_json::Value::from(true),
+        );
 
         // Act
         let text = summary_text(&p, Some("work@x.io")).unwrap();

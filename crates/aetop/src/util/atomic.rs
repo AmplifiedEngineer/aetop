@@ -10,6 +10,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Makes the next atomic write on this thread run `hook` after the temp file
+/// is complete and before the rename, so a test can read in that gap.
+#[cfg(test)]
+pub(crate) fn pause_before_rename(hook: impl FnOnce() + 'static) {
+    BEFORE_RENAME.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[cfg(test)]
+fn run_before_rename_hook() {
+    if let Some(hook) = BEFORE_RENAME.with(|h| h.borrow_mut().take()) {
+        hook();
+    }
+}
+
 /// Owner-only access for a directory: read, write and search.
 #[cfg(unix)]
 const PRIVATE_DIR_MODE: u32 = 0o700;
@@ -58,7 +78,11 @@ fn write_through_tmp(path: &Path, content: &[u8], sync: bool) -> std::io::Result
             Ok(meta) => fs::set_permissions(&tmp, meta.permissions()),
             Err(_) => Ok(()),
         })
-        .and_then(|()| fs::rename(&tmp, path));
+        .and_then(|()| {
+            #[cfg(test)]
+            run_before_rename_hook();
+            fs::rename(&tmp, path)
+        });
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }

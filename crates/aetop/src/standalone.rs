@@ -92,12 +92,6 @@ mod tests {
     #[test]
     fn a_setting_written_by_the_standalone_host_is_read_back_by_it() {
         let home = crate::util::scratch_dir("standalone-set");
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn =
-            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
 
         let wrote =
             Standalone.set_config_value("usage.budget.monthlyUsd", &Value::from(800.0), &home);

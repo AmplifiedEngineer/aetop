@@ -391,24 +391,17 @@ mod tests {
     }
 
     #[test]
-    fn saving_without_a_config_store_does_nothing_and_does_not_fail() {
+    fn saving_without_a_config_file_creates_it() {
         let home = crate::util::scratch_dir("ui-nostore");
 
         save(&home, &sample());
 
-        assert_eq!(load(&home), UiState::default());
+        assert_eq!(load(&home), sample());
     }
 
     #[test]
     fn a_saved_state_is_restored_on_the_next_load() {
         let home = crate::util::scratch_dir("ui-roundtrip");
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let db = playbook_data::config::db_in(&data);
-        let conn = crate::util::store::Connection::open(&db).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        drop(conn);
 
         save(&home, &sample());
 
@@ -418,18 +411,7 @@ mod tests {
     #[test]
     fn an_invalid_stored_layout_falls_back_to_the_default_layout_and_says_why() {
         let home = crate::util::scratch_dir("ui-layout");
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let db = playbook_data::config::db_in(&data);
-        let conn = crate::util::store::Connection::open(&db).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        conn.execute(
-            "INSERT INTO config VALUES ('global', '', 'usage.ui.layout', '\"A=bogus\"', 0)",
-            [],
-        )
-        .unwrap();
-        drop(conn);
+        crate::config::put_unchecked(&home, "usage.ui.layout", Value::from("A=bogus"));
 
         let (layout, warning) = load_layout(&home);
 
@@ -438,14 +420,7 @@ mod tests {
     }
 
     fn store(tag: &str) -> std::path::PathBuf {
-        let home = crate::util::scratch_dir(tag);
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn =
-            crate::util::store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        home
+        crate::util::scratch_dir(tag)
     }
 
     #[test]
@@ -738,11 +713,12 @@ mod tests {
     }
 
     #[test]
-    fn saving_a_layout_without_a_config_store_reports_that_nothing_was_written() {
+    fn saving_a_layout_without_a_config_file_creates_it() {
         let home = crate::util::scratch_dir("ui-save-nostore");
 
         let wrote = save_layout(&home, "Money=spend").unwrap();
 
-        assert!(!wrote);
+        assert!(wrote);
+        assert!(crate::config::root(&home).join("config.json").is_file());
     }
 }
