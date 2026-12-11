@@ -46,11 +46,11 @@ file (method, path, content type and headers, with no credential).
 ### Protocol
 
 - Content type: `application/json`
+- Protobuf in the receiver: not needed, JSON covers every signal.
 - Codex requires a `protocol` in every `otlp-http` exporter and has no default
   (without it Codex stops with `missing field protocol in otel.exporter`).
   aetop writes `protocol = "json"` because the receiver reads only JSON. The
-  `binary` protocol was not captured, so protobuf support is not needed
-  and the receiver has none.
+  `binary` protocol was not captured.
 - Codex posts to the full URL it is given, one per signal: `/v1/logs`,
   `/v1/traces` and `/v1/metrics`. A body is plain JSON, with no
   `Content-Encoding`.
@@ -111,8 +111,7 @@ request. So telemetry rows share a session id with the transcript but no
 request id, and Codex uses `JoinKey::None`: a session takes telemetry only
 when every one of its turns has a request of the same model and token counts.
 
-The fixtures carry this session id, scrubbed:
-`uuid-1______________________________`
+- Session id in the fixtures, scrubbed: `uuid-1______________________________`
 
 ### Fixtures
 
