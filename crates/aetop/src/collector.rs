@@ -22,9 +22,13 @@
 //! by design: such sessions are read from transcripts.
 
 use super::daemon::{self, Lock};
+use super::heartbeat::Pulse;
 use super::receiver::{bind, serve, Config, IDLE_POLL};
 use super::run::Paths;
 use super::telemetry_db::{migrate_up, prune, Pruned, Retention};
+use crate::limits::activity::{keep_alive_while_open, Activity};
+use crate::limits::poller::{Poller, LIMITS_POLL, LIMITS_TICK};
+use crate::limits::source::LimitsSource;
 use crate::util::atomic::write_atomic_private;
 use crate::util::time::{SharedClock, SystemClock};
 use serde::{Deserialize, Serialize};
@@ -442,31 +446,96 @@ pub fn idle_seconds(home: &Path, requested: Option<u64>) -> u64 {
 /// Runs the collector in the foreground until idle or stopped. `port` is an
 /// explicit request (an error when busy; it also replaces the recorded port);
 /// `None` binds the recorded port (an error when another program owns it) or,
-/// on a first run, the default port or else a free one.
-pub fn run_collect(
+/// on a first run, the default port or else a free one. `limits` says what the
+/// limits poller reads.
+pub(crate) fn run_collect(
     paths: &Paths,
     port: Option<u16>,
     idle_seconds: u64,
     stop: &Arc<AtomicBool>,
+    limits: LimitsPlan,
 ) -> Result<String, String> {
     run_collect_with(
         paths,
         port,
         idle_seconds,
         stop,
-        PortPlan {
+        StartPlan {
             first: DEFAULT_PORT,
             retry: BIND_RETRY,
+            limits,
         },
         Arc::new(SystemClock),
     )
 }
 
-/// Where a first run looks for a port and how long a start waits for a
-/// recorded one.
-struct PortPlan {
+/// What the limits poller reads and how often its loop looks at the clock.
+pub(crate) struct LimitsPlan {
+    sources: Vec<Box<dyn LimitsSource>>,
+    tick: Duration,
+    poll: Duration,
+}
+
+impl LimitsPlan {
+    /// A collector that does not poll limits.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self::reading(Vec::new())
+    }
+
+    /// Claude Code's own sources, which the collector polls while it is in use.
+    pub(crate) fn production(paths: &Paths) -> Self {
+        let sources = super::harness::registry()
+            .into_iter()
+            .find(|harness| harness.id() == super::harness::claude_code::ID)
+            .map(|harness| harness.limits(paths))
+            .unwrap_or_default();
+        Self::reading(sources)
+    }
+
+    fn reading(sources: Vec<Box<dyn LimitsSource>>) -> Self {
+        Self {
+            sources,
+            tick: LIMITS_TICK,
+            poll: LIMITS_POLL,
+        }
+    }
+}
+
+/// Starts the loop that steps the poller until the returned value is dropped.
+/// `None` when there is nothing to read.
+fn start_poller(
+    plan: LimitsPlan,
+    paths: &Paths,
+    clock: &SharedClock,
+    activity: &Activity,
+) -> Result<Option<Pulse>, String> {
+    if plan.sources.is_empty() {
+        return Ok(None);
+    }
+    let mut poller = Poller::new(
+        plan.sources,
+        crate::config::claude_limits_interval_seconds(&paths.home),
+        Arc::clone(clock),
+        activity.clone(),
+        super::db::open_existing_db(&paths.db)?,
+    );
+    Ok(Some(Pulse::start(
+        Arc::clone(clock),
+        plan.tick,
+        plan.poll,
+        move || {
+            poller.tick();
+        },
+    )))
+}
+
+/// Where a first run looks for a port, how long a start waits for a
+/// recorded one and what the limits poller reads.
+struct StartPlan {
     first: u16,
     retry: Duration,
+    limits: LimitsPlan,
 }
 
 fn run_collect_with(
@@ -474,7 +543,7 @@ fn run_collect_with(
     port: Option<u16>,
     idle_seconds: u64,
     stop: &Arc<AtomicBool>,
-    ports: PortPlan,
+    ports: StartPlan,
     clock: SharedClock,
 ) -> Result<String, String> {
     // First local, so it drops last: after the listener closes and after the
@@ -551,12 +620,20 @@ fn run_collect_with(
     write_state(&path, &state)?;
     let retention = Retention::default();
     let _ = prune(&conn, clock.now_secs(), retention, false);
+    let activity = Activity::new(clock.now_secs());
     let cfg = Config {
         token: Some(token),
         idle: (idle_seconds > 0).then(|| Duration::from_secs(idle_seconds)),
         idle_poll: IDLE_POLL,
         prune: Some(retention),
+        activity: activity.clone(),
+        keep_alive: Some(keep_alive_while_open(super::db::open_existing_db(
+            &paths.db,
+        )?)),
     };
+    // Held until the collector stops, which ends the loop and waits for a
+    // read in flight.
+    let _poller = start_poller(ports.limits, paths, &clock, &activity)?;
     crate::say::notice(&format!(
         "usage collect: listening on 127.0.0.1:{actual} (pid {})",
         state.pid
@@ -574,7 +651,7 @@ fn run_collect_with(
 pub(crate) mod tests {
     use super::*;
     use crate::util::scratch_paths as paths;
-    use crate::util::time::fixed;
+    use crate::util::time::{fixed, Clock};
     use std::sync::atomic::Ordering;
 
     #[test]
@@ -596,7 +673,7 @@ pub(crate) mod tests {
     fn a_collector_records_the_version_that_started_it() {
         let p = paths("collector-version");
         let stop = Arc::new(AtomicBool::new(false));
-        run_collect(&p, Some(0), 1, &stop).unwrap();
+        run_collect(&p, Some(0), 1, &stop, LimitsPlan::none()).unwrap();
         let written = read_state(&state_path(&p)).unwrap();
         assert_eq!(written.version, env!("CARGO_PKG_VERSION"));
     }
@@ -637,7 +714,9 @@ pub(crate) mod tests {
         fn start_on(p: &Paths, port: u16) -> Result<Self, String> {
             let stop = Arc::new(AtomicBool::new(false));
             let (paths, flag) = (p.clone(), Arc::clone(&stop));
-            let thread = std::thread::spawn(move || run_collect(&paths, Some(port), 0, &flag));
+            let thread = std::thread::spawn(move || {
+                run_collect(&paths, Some(port), 0, &flag, LimitsPlan::none())
+            });
             let mut me = Self {
                 stop,
                 port: 0,
@@ -682,6 +761,91 @@ pub(crate) mod tests {
         }
     }
 
+    /// A source that reads the same window at the clock's time.
+    struct FixedReading;
+
+    impl LimitsSource for FixedReading {
+        fn read(
+            &self,
+            clock: &dyn crate::util::time::Clock,
+        ) -> Vec<crate::limits::store::LimitRow> {
+            vec![crate::limits::store::LimitRow {
+                harness: crate::harness::claude_code::ID.to_string(),
+                window: crate::limits::store::Window::FiveHour,
+                source: crate::limits::store::Source::Probe,
+                used_percent: 20.0,
+                resets_at: clock.now_secs() + 3_600,
+                read_at: clock.now_secs(),
+            }]
+        }
+    }
+
+    /// Runs a collector on a fake clock with the fixed source, waits for it to
+    /// come up, then moves the clock by `advance` seconds. Returns whether a
+    /// reading reached the table within a short wait.
+    fn polled_after(tag: &str, advance: i64) -> bool {
+        const START: i64 = 1_800_000_000;
+        const WAIT: Duration = Duration::from_secs(3);
+        let p = paths(tag);
+        let clock = crate::util::time::FakeClock::at(START);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (run_paths, flag, run_clock) = (p.clone(), Arc::clone(&stop), clock.clone());
+        let thread = std::thread::spawn(move || {
+            run_collect_with(
+                &run_paths,
+                Some(0),
+                0,
+                &flag,
+                StartPlan {
+                    first: DEFAULT_PORT,
+                    retry: BIND_RETRY,
+                    limits: LimitsPlan {
+                        sources: vec![Box::new(FixedReading)],
+                        tick: Duration::from_secs(1),
+                        poll: Duration::from_millis(5),
+                    },
+                },
+                run_clock,
+            )
+        });
+        assert!(crate::util::within(Duration::from_secs(10), || {
+            read_state(&state_path(&p)).is_some_and(|s| s.pid != 0)
+        }));
+        clock.advance(advance);
+        let reader = crate::db::open_db(&p.db).unwrap();
+        let stored = crate::util::within(WAIT, || {
+            !crate::limits::store::fresh_rows(
+                &reader,
+                crate::harness::claude_code::ID,
+                clock.now_secs(),
+            )
+            .unwrap()
+            .is_empty()
+        });
+        let port = read_state(&state_path(&p)).unwrap().port;
+        halt(&stop, port);
+        thread.join().unwrap().unwrap();
+        stored
+    }
+
+    #[test]
+    fn a_collector_polls_limits_while_it_has_heard_from_a_client() {
+        // Arrange and Act
+        let stored = polled_after("collector-poll-active", 1);
+
+        // Assert
+        assert!(stored);
+    }
+
+    #[test]
+    fn a_collector_does_not_poll_once_nobody_has_been_heard_for_ten_minutes() {
+        // Arrange and Act
+        let stored = polled_after("collector-poll-quiet", 11 * 60);
+
+        // Assert
+        assert!(!stored);
+    }
+
     fn lock_is_free(p: &Paths) -> bool {
         let file = std::fs::File::open(crate::daemon::lock_path(p)).unwrap();
         file.try_lock().is_ok()
@@ -703,7 +867,7 @@ pub(crate) mod tests {
         let before = std::fs::read(state_path(&p)).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
 
-        let msg = run_collect(&p, Some(0), 0, &stop).unwrap();
+        let msg = run_collect(&p, Some(0), 0, &stop, LimitsPlan::none()).unwrap();
 
         assert!(msg.contains("already running"), "{msg}");
         assert_eq!(
@@ -780,7 +944,7 @@ pub(crate) mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
 
-        let result = run_collect(&p, Some(0), 0, &stop);
+        let result = run_collect(&p, Some(0), 0, &stop, LimitsPlan::none());
 
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let err = result.unwrap_err();
@@ -803,14 +967,14 @@ pub(crate) mod tests {
     fn it_idles_out_keeps_token_and_port_and_clears_the_pid() {
         let p = paths("collector-idle");
         let stop = Arc::new(AtomicBool::new(false));
-        let msg = run_collect(&p, Some(0), 1, &stop).unwrap();
+        let msg = run_collect(&p, Some(0), 1, &stop, LimitsPlan::none()).unwrap();
         assert_eq!(msg, "collector stopped (idle)");
         let first = read_state(&state_path(&p)).unwrap();
         assert_eq!(first.pid, 0);
         assert_eq!(first.token.len(), 32);
 
         // A restart reuses the token (sessions started earlier keep working).
-        run_collect(&p, Some(0), 1, &stop).unwrap();
+        run_collect(&p, Some(0), 1, &stop, LimitsPlan::none()).unwrap();
         assert_eq!(read_state(&state_path(&p)).unwrap().token, first.token);
     }
 
@@ -838,6 +1002,8 @@ pub(crate) mod tests {
                 idle: None,
                 idle_poll: IDLE_POLL,
                 prune: None,
+                activity: Activity::default(),
+                keep_alive: None,
             };
             let _ = serve(&listener, db, &cfg, &server_stop, fixed(0));
         });
@@ -848,7 +1014,7 @@ pub(crate) mod tests {
         };
         let stop = Arc::new(AtomicBool::new(false));
 
-        let msg = run_collect(&p, None, 1, &stop).unwrap();
+        let msg = run_collect(&p, None, 1, &stop, LimitsPlan::none()).unwrap();
 
         assert!(msg.contains("already running"), "{msg}");
     }
@@ -887,7 +1053,7 @@ pub(crate) mod tests {
         state_on(&p, listener.local_addr().unwrap().port());
         let stop = Arc::new(AtomicBool::new(false));
 
-        let err = run_collect(&p, None, 1, &stop).unwrap_err();
+        let err = run_collect(&p, None, 1, &stop, LimitsPlan::none()).unwrap_err();
 
         assert!(err.contains("does not answer"), "{err}");
         drop(listener);
@@ -922,9 +1088,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: DEFAULT_PORT,
                 retry: Duration::from_secs(30),
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         );
@@ -964,7 +1131,7 @@ pub(crate) mod tests {
         let recorded = stale.port;
         write_state(&state_path(&p), &stale).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
-        run_collect(&p, None, 1, &stop).unwrap();
+        run_collect(&p, None, 1, &stop, LimitsPlan::none()).unwrap();
         let after = read_state(&state_path(&p)).unwrap();
         assert_eq!(after.token, "keep");
         assert_eq!(after.port, recorded);
@@ -997,7 +1164,7 @@ pub(crate) mod tests {
         let busy = holder.local_addr().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
 
-        let result = run_collect(&p, Some(busy), 1, &stop);
+        let result = run_collect(&p, Some(busy), 1, &stop, LimitsPlan::none());
 
         let message = result.unwrap_err();
         assert!(
@@ -1018,9 +1185,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: wanted,
                 retry,
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         )
@@ -1031,9 +1199,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: free_port(),
                 retry,
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         )
@@ -1055,9 +1224,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: DEFAULT_PORT,
                 retry: Duration::from_millis(200),
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         )
@@ -1176,9 +1346,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: DEFAULT_PORT,
                 retry: Duration::from_millis(200),
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         );
@@ -1209,9 +1380,10 @@ pub(crate) mod tests {
             None,
             1,
             &stop,
-            PortPlan {
+            StartPlan {
                 first: DEFAULT_PORT,
                 retry: Duration::from_millis(200),
+                limits: LimitsPlan::none(),
             },
             Arc::new(SystemClock),
         )
@@ -1226,7 +1398,7 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let p = paths("collector-mode");
         let stop = Arc::new(AtomicBool::new(true));
-        run_collect(&p, Some(0), 0, &stop).unwrap();
+        run_collect(&p, Some(0), 0, &stop, LimitsPlan::none()).unwrap();
         let mode = std::fs::metadata(state_path(&p))
             .unwrap()
             .permissions()

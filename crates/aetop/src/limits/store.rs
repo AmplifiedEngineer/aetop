@@ -5,12 +5,16 @@
 //! the dashboard makes of it.
 
 use super::{LimitPeriod, SECONDS_PER_MINUTE};
+use crate::aggregate::SECONDS_PER_DAY;
 use crate::util::store::{params, Connection};
 
 /// A reading older than this is not shown. Three poll intervals, so one missed
 /// poll never blanks the dashboard.
 pub const LIMITS_FRESH_MINUTES: i64 = 15;
 const LIMITS_FRESH_SECONDS: i64 = LIMITS_FRESH_MINUTES * SECONDS_PER_MINUTE;
+
+/// Readings are kept this long, for the history a later view can draw.
+const LIMITS_KEEP_DAYS: i64 = 7;
 
 pub const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS limits (
@@ -114,6 +118,19 @@ pub fn insert(conn: &Connection, row: &LimitRow) -> Result<(), String> {
     )
     .map(drop)
     .map_err(|e| format!("cannot store a {} limit reading: {e}", row.harness))
+}
+
+/// Whether a reading taken at `read_at` still counts as current at `now`.
+pub fn is_fresh(read_at: i64, now: i64) -> bool {
+    (now.saturating_sub(LIMITS_FRESH_SECONDS)..=now).contains(&read_at)
+}
+
+/// Deletes the readings older than the keep time, as of `now`.
+pub fn prune(conn: &Connection, now: i64) -> Result<(), String> {
+    let oldest = now.saturating_sub(LIMITS_KEEP_DAYS * SECONDS_PER_DAY);
+    conn.execute("DELETE FROM limits WHERE read_at < ?1", params![oldest])
+        .map(drop)
+        .map_err(|e| format!("cannot prune the limit readings: {e}"))
 }
 
 /// The newest reading of each window of `harness` that is at most
@@ -305,5 +322,51 @@ mod tests {
 
         // Assert
         assert_eq!(shown, vec![five, seven]);
+    }
+
+    #[test]
+    fn pruning_drops_readings_older_than_a_week_and_keeps_the_rest() {
+        // Arrange
+        let conn = table();
+        let week = 7 * 24 * 3_600;
+        for read_at in [NOW - week - 1, NOW - week, NOW] {
+            insert(
+                &conn,
+                &reading(Window::FiveHour, Source::Probe, 1.0, read_at),
+            )
+            .unwrap();
+        }
+
+        // Act
+        prune(&conn, NOW).unwrap();
+
+        // Assert
+        let kept: Vec<i64> = conn
+            .prepare("SELECT read_at FROM limits ORDER BY read_at")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kept, [NOW - week, NOW]);
+    }
+
+    #[test]
+    fn a_reading_from_the_future_is_not_fresh() {
+        // Arrange
+        let conn = table();
+        insert(
+            &conn,
+            &reading(Window::FiveHour, Source::File, 1.0, NOW + 1),
+        )
+        .unwrap();
+
+        // Act
+        let shown = fresh_rows(&conn, HARNESS, NOW).unwrap();
+
+        // Assert
+        assert!(shown.is_empty());
+        assert!(!is_fresh(NOW + 1, NOW));
+        assert!(is_fresh(NOW - 15 * 60, NOW));
     }
 }
