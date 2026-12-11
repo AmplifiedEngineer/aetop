@@ -19,7 +19,7 @@ fn fresh_home(tag: &str) -> PathBuf {
 
 fn run(home: &PathBuf, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_aetop"))
-        .env_remove("PLAYBOOK_TELEMETRY_TZ")
+        .env_remove("AETOP_TZ")
         .args(args)
         .env("HOME", home)
         .env_remove("CLAUDE_CONFIG_DIR")
@@ -45,7 +45,7 @@ fn every_command_creates_the_data_file_and_stays_quiet() {
             "{tag}: stderr was {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let db = home.join(".config/ae/playbook/data/usage.db");
+        let db = home.join(".config/ae/aetop/usage.db");
         assert!(db.is_file(), "{tag}: no data file");
         #[cfg(unix)]
         {
@@ -77,7 +77,7 @@ fn an_old_database_is_moved_once_and_announced_once() {
     let first = run(&home, &["--summary"]);
     assert!(first.status.success(), "{first:?}");
     assert!(!old.exists());
-    assert!(home.join(".config/ae/playbook/data/usage.db").is_file());
+    assert!(home.join(".config/ae/aetop/usage.db").is_file());
     let second = run(&home, &["--summary"]);
     assert!(
         second.stderr.is_empty(),

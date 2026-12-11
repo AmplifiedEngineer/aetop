@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbtop --json` exits 0 and names why no limit comes from Claude, for each
+//! `aetop --json` exits 0 and names why no limit comes from Claude, for each
 //! reason word, from a home seeded with the files that cause it.
 
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ fn now() -> i64 {
 fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> PathBuf {
     let home = std::env::temp_dir().join(format!("pb-reasons-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
-    let data = home.join(".config/ae/playbook/data");
+    let data = home.join(".config/ae/aetop");
     std::fs::create_dir_all(&data).expect("create the data folder");
     if let Some(body) = claude_json {
         std::fs::write(home.join(".claude.json"), body).expect("write .claude.json");
@@ -37,7 +37,7 @@ fn reason_of(home: &PathBuf) -> serde_json::Value {
     let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--json")
         .env("HOME", home)
-        .env_remove("PLAYBOOK_TELEMETRY_TZ")
+        .env_remove("AETOP_TZ")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CONFIG_HOME")

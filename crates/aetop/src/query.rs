@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     fn transcript_db(tag: &str) -> (Connection, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("pbtop-q-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-q-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::open_db(&dir.join("usage.db")).unwrap();

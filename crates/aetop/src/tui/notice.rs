@@ -72,7 +72,7 @@ fn read_failure(app: &App, error: &str) -> Notice {
             format!("Transcripts are read from {}", app.sources),
             format!(
                 "Run `{}` to see the same error in plain text.",
-                crate::host::command("usage --summary")
+                crate::program::command("usage --summary")
             ),
             "The view retries on its own; press q to quit.".into(),
         ],
@@ -93,7 +93,7 @@ fn empty_store(app: &App) -> Notice {
                 .into(),
             format!(
                 "`{}` reads the same places and prints what it finds.",
-                crate::host::command("usage --summary")
+                crate::program::command("usage --summary")
             ),
         ],
         error: false,

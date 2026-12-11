@@ -17,7 +17,7 @@ use std::time::Duration;
 /// How long a stored total is trusted before the database is read again.
 pub const LOCAL_TOTAL_CACHE_SECONDS: i64 = 10;
 
-/// The month is the same calendar month pbtop sums for a manual budget.
+/// The month is the same calendar month aetop sums for a manual budget.
 const PERIOD: LimitPeriod = LimitPeriod::Monthly;
 
 /// Where the month's cost is read from and where the short lived copy is kept.

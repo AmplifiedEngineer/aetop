@@ -5,7 +5,7 @@
 //! background download at most once a day, keeps a trimmed copy in the cache
 //! folder and the next run prices from whichever copy is newer, that one or
 //! the snapshot built into the program. A failed download changes nothing, so
-//! pbtop works offline. `usage.priceRefresh` set to `off` stops the download.
+//! aetop works offline. `usage.priceRefresh` set to `off` stops the download.
 //!
 //! The download shells out to `curl`, like this crate does for `git`: the
 //! crate carries no HTTP client (a test pins that), and one request a day does
@@ -30,7 +30,7 @@ const STAMP_EXTENSION: &str = "stamp";
 /// Whether the setting allows the download.
 pub fn enabled(home: &Path) -> bool {
     !matches!(
-        crate::host::config_value(SETTING, home),
+        crate::config::resolve(home, SETTING),
         Some(Value::String(v)) if v == SETTING_OFF
     )
 }
@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn the_setting_turns_the_download_off() {
         let home = scratch_dir("price-setting");
-        crate::host::set_test_home(&home);
+        crate::util::paths::set_test_home(&home);
 
         assert!(enabled(&home));
         turn_off(&home);
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn spawn_with_the_setting_off_writes_nothing() {
         let home = scratch_dir("price-spawn-off");
-        crate::host::set_test_home(&home);
+        crate::util::paths::set_test_home(&home);
         turn_off(&home);
         let cache = home.join("cache").join("prices.json");
 

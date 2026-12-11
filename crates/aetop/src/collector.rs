@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `playbook usage collect`: the lifecycle around the local receiver.
+//! `aetop collect`: the lifecycle around the local receiver.
 //!
 //! A state file `collector.json` next to the usage database (owner-only)
 //! holds the pid, the port and the bearer token. The token and the port are
 //! kept across restarts, so sessions started before a restart keep working
 //! and send to the same place. A start finds a live collector by pid and a
 //! connect to its port, and then does not start a second one. A stale file
-//! (dead pid) is replaced. The port is chosen once: the default 47318 (the
+//! (dead pid) is replaced. The port is chosen once: the default 47328 (the
 //! standard OTLP port 4318 is left alone because other collectors use it),
-//! or a free port when that one is taken on the first run. It is then
+//! or the first free port above it when that one is taken on the first run. It is then
 //! recorded and never changed on its own, because the OTLP endpoint in
 //! Claude Code's settings names it. A restart binds the same port again,
 //! retrying for up to a second while a killed predecessor lets go of it; when
@@ -33,7 +33,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const DEFAULT_PORT: u16 = 47318;
+/// Where the first run starts looking for a free port. Playbook's collector
+/// keeps 47318, so both can run side by side.
+pub const DEFAULT_PORT: u16 = 47328;
 
 /// How long a start waits for a recorded port that a killed predecessor is
 /// still releasing. It stays under the 1.5 second wait `cc` gives a new
@@ -114,7 +116,7 @@ pub fn running(state: &State) -> bool {
 /// What answers on a port that `running` found open.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Probe {
-    /// A playbook collector replied.
+    /// An aetop collector replied.
     Collector,
     /// Something replied that is not a collector: the pid was reused.
     Foreign,
@@ -127,7 +129,7 @@ pub(crate) const PROBE_DEADLINE: Duration = Duration::from_millis(1000);
 
 /// Sends a harmless request to `port` and classifies the reply. A collector
 /// answers every request, including this unauthenticated `GET`, with the
-/// `X-Playbook-Collector` header.
+/// `X-Aetop-Collector` header.
 pub fn probe(port: u16) -> Probe {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     match TcpStream::connect_timeout(&addr, PROBE_DEADLINE) {
@@ -156,7 +158,7 @@ pub(crate) fn probe_stream(mut stream: TcpStream) -> Probe {
 
 fn classify_reply(reply: &[u8]) -> Probe {
     let text = String::from_utf8_lossy(reply).to_ascii_lowercase();
-    if text.contains("x-playbook-collector:") {
+    if text.contains("x-aetop-collector:") {
         Probe::Collector
     } else {
         Probe::Foreign
@@ -173,16 +175,29 @@ fn new_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The listener for a first run: the preferred port when it is free, else a
-/// free one. One bind, so nothing can take the port between a check and the use.
-fn first_listener_from(preferred: u16) -> Result<std::net::TcpListener, String> {
-    bind(preferred)
-        .or_else(|_| bind(0))
-        .map_err(|e| format!("cannot listen on 127.0.0.1: {e}"))
+/// Where playbook records its collector, under `home`. Its endpoint is told
+/// apart from aetop's by this port, so aetop never takes it.
+const PLAYBOOK_STATE: &str = ".config/ae/playbook/data/collector.json";
+
+/// The port playbook's collector recorded under `home`, if it recorded one.
+fn playbook_port(home: &Path) -> Option<u16> {
+    read_state(&home.join(PLAYBOOK_STATE))
+        .map(|s| s.port)
+        .filter(|p| *p != 0)
 }
 
-fn first_port_from(preferred: u16) -> Result<u16, String> {
-    first_listener_from(preferred)?
+/// The listener for a first run: the first free port from `start`, leaving
+/// out `playbook`. One bind per candidate, so nothing can take the port
+/// between a check and the use.
+fn first_listener_from(start: u16, playbook: Option<u16>) -> Result<std::net::TcpListener, String> {
+    (start..=u16::MAX)
+        .filter(|port| Some(*port) != playbook)
+        .find_map(|port| bind(port).ok())
+        .ok_or_else(|| format!("no free port from {start} on 127.0.0.1"))
+}
+
+fn first_port_from(start: u16, playbook: Option<u16>) -> Result<u16, String> {
+    first_listener_from(start, playbook)?
         .local_addr()
         .map(|a| a.port())
         .map_err(|e| e.to_string())
@@ -206,8 +221,8 @@ fn bind_recorded(
             Err(e) if std::time::Instant::now() >= deadline => {
                 on_foreign();
                 return Err(format!(
-                    "port {port} is in use by another program ({e}). The collector keeps its recorded port so the Claude Code settings stay valid. Free the port, or move to a new one with `{} --port <N>` and then run `playbook setup --only telemetry` (older versions: `playbook init --only telemetry`) to rewrite the endpoint in your settings",
-                    super::host::command("usage collect")
+                    "port {port} is in use by another program ({e}). The collector keeps its recorded port so the Claude Code settings stay valid. Free the port, or move to a new one with `{} --port <N>` and then run `aetop setup` to rewrite the endpoint in your settings",
+                    super::program::command("usage collect")
                 ));
             }
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
@@ -227,7 +242,7 @@ pub fn ensure_state(paths: &Paths) -> Result<State, String> {
     let state = State {
         pid: if running(&previous) { previous.pid } else { 0 },
         port: if previous.port == 0 {
-            first_port_from(DEFAULT_PORT)?
+            first_port_from(DEFAULT_PORT, playbook_port(&crate::util::paths::home_dir()))?
         } else {
             previous.port
         },
@@ -248,7 +263,7 @@ pub fn ensure_state(paths: &Paths) -> Result<State, String> {
     Ok(state)
 }
 
-/// What `playbook usage status` reports.
+/// What `aetop status` reports.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Status {
     pub running: bool,
@@ -363,7 +378,7 @@ impl Status {
             }
             _ => {
                 lines.push("collector: not running".to_string());
-                lines.push(format!("fix: {}", super::host::start_hint()));
+                lines.push(format!("fix: {}", super::daemon::START_HINT));
                 if let Some(port) = self.port {
                     lines.push(format!("last port: {port}"));
                 }
@@ -407,7 +422,7 @@ fn age(seconds: i64) -> String {
     }
 }
 
-/// `playbook usage prune`: deletes telemetry rows past the limits, or with
+/// `aetop prune`: deletes telemetry rows past the limits, or with
 /// `dry_run` only counts them. Creates no database when there is none.
 pub fn run_prune(paths: &Paths, dry_run: bool) -> Result<String, String> {
     if !paths.db.exists() {
@@ -497,7 +512,10 @@ fn run_collect_with(
                         let _ = daemon::hold_off(paths, daemon::PORT_BUSY_WINDOW, &reason);
                     })?
                 }
-                None => first_listener_from(default_port)?,
+                None => first_listener_from(
+                    default_port,
+                    playbook_port(&crate::util::paths::home_dir()),
+                )?,
             }
         }
     };
@@ -885,7 +903,7 @@ pub(crate) mod tests {
     #[test]
     fn replies_are_classified_by_the_collector_header() {
         assert_eq!(
-            classify_reply(b"HTTP/1.1 405 Method Not Allowed\r\nX-Playbook-Collector: 1\r\n\r\n"),
+            classify_reply(b"HTTP/1.1 405 Method Not Allowed\r\nX-Aetop-Collector: 1\r\n\r\n"),
             Probe::Collector
         );
         assert_eq!(classify_reply(b"HTTP/1.1 200 OK\r\n\r\n"), Probe::Foreign);
@@ -974,14 +992,69 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_default_port_that_is_taken_on_the_first_run_falls_back_to_a_free_port() {
+    fn the_default_port_is_47328() {
+        // Arrange, Act
+        let port = DEFAULT_PORT;
+
+        // Assert
+        assert_eq!(port, 47328);
+    }
+
+    #[test]
+    fn a_start_port_that_is_taken_falls_to_the_next_free_port() {
+        // Arrange
         let holder = bind(0).unwrap();
         let taken = holder.local_addr().unwrap().port();
 
-        let chosen = first_port_from(taken).unwrap();
+        // Act
+        let chosen = first_port_from(taken, None).unwrap();
 
-        assert_ne!(chosen, taken);
-        assert_ne!(chosen, 0);
+        // Assert
+        assert!(chosen > taken, "{chosen} is not above {taken}");
+    }
+
+    #[test]
+    fn the_port_playbook_recorded_is_never_chosen() {
+        // Arrange: a free port, named as the start and as playbook's port.
+        let port = {
+            let probe = bind(0).unwrap();
+            probe.local_addr().unwrap().port()
+        };
+
+        // Act
+        let chosen = first_port_from(port, Some(port)).unwrap();
+
+        // Assert
+        assert_ne!(chosen, port);
+    }
+
+    #[test]
+    fn playbooks_recorded_port_is_read_from_its_collector_file() {
+        // Arrange
+        let home = crate::util::scratch_dir("playbook-port");
+        let file = home.join(PLAYBOOK_STATE);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"pid":0,"port":47318,"token":"t"}"#).unwrap();
+
+        // Act
+        let port = playbook_port(&home);
+
+        // Assert
+        assert_eq!(port, Some(47318));
+        assert_eq!(playbook_port(&home.join("nowhere")), None);
+    }
+
+    #[test]
+    fn a_second_ensure_state_returns_the_port_and_token_of_the_first() {
+        // Arrange
+        let p = paths("collector-ensure-twice");
+        let first = ensure_state(&p).unwrap();
+
+        // Act: as after a restart.
+        let second = ensure_state(&p).unwrap();
+
+        // Assert
+        assert_eq!((second.port, second.token), (first.port, first.token));
     }
 
     #[test]
@@ -993,7 +1066,7 @@ pub(crate) mod tests {
         for _ in 0..FREE_PORT_TRIES {
             let wanted = free_port();
 
-            if first_port_from(wanted).unwrap() == wanted {
+            if first_port_from(wanted, None).unwrap() == wanted {
                 return;
             }
         }
@@ -1058,10 +1131,7 @@ pub(crate) mod tests {
 
         let message = result.unwrap_err();
         assert!(message.contains("in use by another program"), "{message}");
-        assert!(
-            message.contains("playbook setup --only telemetry"),
-            "{message}"
-        );
+        assert!(message.contains("aetop setup"), "{message}");
         let after = read_state(&state_path(&p)).unwrap();
         assert_eq!((after.port, after.token.as_str()), (port, "t"));
     }

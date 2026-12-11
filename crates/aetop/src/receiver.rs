@@ -10,7 +10,7 @@
 //! `Connection: close` to every request. Only the JSON protocol is supported.
 //! `/v1/logs` and `/v1/metrics` are parsed by `otlp` (the attribute allowlist)
 //! and stored by the writer thread; `/v1/traces` is accepted and dropped.
-//! `POST /v1/playbook/shutdown` with the token stops the collector.
+//! `POST /v1/aetop/shutdown` with the token stops the collector.
 
 use super::otlp;
 use super::writer::{self, Job, Kind};
@@ -37,7 +37,14 @@ pub const READ_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_LIVE_CONNECTIONS: usize = 64;
 /// Stops the collector when posted with the bearer token. It needs no
 /// content type, only a body length (`Content-Length: 0` will do).
-pub const SHUTDOWN_PATH: &str = "/v1/playbook/shutdown";
+pub const SHUTDOWN_PATH: &str = "/v1/aetop/shutdown";
+/// The path before the rename, still accepted for one release so a collector
+/// started by an older build can be stopped by a newer one.
+const LEGACY_SHUTDOWN_PATH: &str = "/v1/playbook/shutdown";
+
+fn is_shutdown(path: &str) -> bool {
+    path == SHUTDOWN_PATH || path == LEGACY_SHUTDOWN_PATH
+}
 /// How long the wake up connect may take; the listener is on this host.
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -224,7 +231,7 @@ fn precheck(
     };
     let path = path.split('?').next().unwrap_or("");
     let otlp = matches!(path, "/v1/logs" | "/v1/metrics" | "/v1/traces");
-    if !otlp && path != SHUTDOWN_PATH {
+    if !otlp && !is_shutdown(path) {
         return Err(HttpError(404, "not found"));
     }
     if method != "POST" {
@@ -313,7 +320,7 @@ fn reason(status: u16) -> &'static str {
 
 fn respond(stream: &mut TcpStream, status: u16, body: &str) {
     let text = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nX-Playbook-Collector: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nX-Aetop-Collector: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     );
@@ -583,7 +590,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
             .unwrap_or_else(PoisonError::into_inner)
             .allow(Instant::now());
         let verdict = precheck(token, m, p, h);
-        let shutdown = verdict.is_ok() && p.split('?').next() == Some(SHUTDOWN_PATH);
+        let shutdown = verdict.is_ok() && is_shutdown(p.split('?').next().unwrap_or(""));
         if allowed || shutdown {
             verdict
         } else {
@@ -601,7 +608,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
     // liveness probe from `cc` or `usage status`) or a rejected request does
     // not, so polling cannot hold it open.
     shared.touch();
-    if req.path == SHUTDOWN_PATH {
+    if is_shutdown(&req.path) {
         respond(&mut stream, 200, "{}");
         shared.halt();
         return;
@@ -1135,7 +1142,29 @@ mod tests {
         assert_eq!(limited.len(), expected);
         assert!(limited
             .iter()
-            .all(|(_, text)| text.contains("X-Playbook-Collector: 1")));
+            .all(|(_, text)| text.contains("X-Aetop-Collector: 1")));
+    }
+
+    #[test]
+    fn the_old_playbook_shutdown_route_answers_like_the_aetop_one() {
+        // Arrange
+        let (conn, _reader) = db("receiver-legacy-a");
+        let mut current = Server::serve(conn, token_cfg(None));
+        let (conn, _reader) = db("receiver-legacy-b");
+        let mut legacy = Server::serve(conn, token_cfg(None));
+
+        // Act
+        let (current_status, current_reply) =
+            post(current.port, "/v1/aetop/shutdown", &[AUTH], b"");
+        let (legacy_status, legacy_reply) =
+            post(legacy.port, "/v1/playbook/shutdown", &[AUTH], b"");
+
+        // Assert
+        assert_eq!(current_status, 200);
+        assert_eq!(legacy_status, current_status);
+        assert_eq!(legacy_reply, current_reply);
+        assert_eq!(current.ended_within(PROMPT), Some("stopped"));
+        assert_eq!(legacy.ended_within(PROMPT), Some("stopped"));
     }
 
     #[test]
@@ -1191,7 +1220,7 @@ mod tests {
         let statuses: Vec<u16> = replies.iter().map(|r| r.0).collect();
         assert_eq!(statuses, [200, 400, 401, 404, 401, 200]);
         for (status, text) in &replies {
-            assert!(text.contains("X-Playbook-Collector: 1"), "{status}: {text}");
+            assert!(text.contains("X-Aetop-Collector: 1"), "{status}: {text}");
         }
     }
 
@@ -1281,7 +1310,7 @@ mod tests {
         let _ = over.read_to_string(&mut reply);
 
         assert!(reply.starts_with("HTTP/1.1 503"), "{reply}");
-        assert!(reply.contains("X-Playbook-Collector: 1"), "{reply}");
+        assert!(reply.contains("X-Aetop-Collector: 1"), "{reply}");
         drop(held);
     }
 

@@ -1375,7 +1375,7 @@ mod tests {
 
     #[test]
     fn invocation_groups_count_transcript_agents_inside_the_window_by_kind() {
-        let dir = std::env::temp_dir().join(format!("pbtop-inv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-inv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::open_db(&dir.join("usage.db")).unwrap();

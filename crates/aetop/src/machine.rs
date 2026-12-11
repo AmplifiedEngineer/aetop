@@ -132,7 +132,7 @@ pub fn current_hostname() -> String {
     }
 }
 
-/// The text of `playbook usage machine`.
+/// The text of `aetop machine`.
 pub fn run(paths: &Paths, name: Option<&str>) -> Result<String, String> {
     let dir = paths
         .db

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `playbook usage` and its subcommands: picks the terminal view or the text or
+//! `aetop` and its subcommands: picks the terminal view or the text or
 //! JSON output.
 
 use super::command::UsageCommand;
@@ -17,7 +17,7 @@ use std::time::Duration;
 /// How long `usage stop` waits for the collector before it may kill it.
 const STOP_BUDGET: Duration = Duration::from_secs(3);
 
-/// The flags of `playbook usage` itself.
+/// The flags of `aetop` itself.
 pub struct Opts {
     pub json: bool,
     pub summary: bool,
@@ -121,7 +121,7 @@ pub fn run(
     }
     // Settings live in a file of their own, so no data file is needed.
     if let Some(UsageCommand::Config { command }) = &sub {
-        return super::config_cmd::run(&crate::util::home_dir(), command);
+        return super::config_cmd::run(&crate::util::paths::home_dir(), command);
     }
     // The doctor only reads files, so it runs before the data file is created.
     if let Some(UsageCommand::Doctor { raw }) = sub {
@@ -129,7 +129,7 @@ pub fn run(
             .db
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."));
-        let budgets = super::limits_source::manual_budgets(&super::host::home_dir());
+        let budgets = super::limits_source::manual_budgets(&super::util::paths::home_dir());
         return Ok(super::plan::report(
             &paths.claude_json,
             usage_dir,
@@ -234,7 +234,7 @@ const DEFAULT_RANGE: &str = "30d";
 /// The first day of the week, from the `usage.weekStart` config key. Monday
 /// when the key is unset or unreadable.
 pub fn configured_week_start() -> WeekStart {
-    super::host::config_value_now("usage.weekStart")
+    super::config::resolve(&super::util::paths::home_dir(), "usage.weekStart")
         .and_then(|value| value.as_str().and_then(WeekStart::parse))
         .unwrap_or_default()
 }
@@ -256,7 +256,7 @@ mod tests {
 
     fn paths(name: &str) -> Paths {
         let dir = crate::util::scratch_dir(name);
-        crate::host::set_test_home(&dir);
+        crate::util::paths::set_test_home(&dir);
         let mut p = Paths::from_home(&dir);
         p.db = dir.join("usage").join("usage.db");
         p
@@ -579,7 +579,7 @@ mod tests {
         // Arrange
         let p = two_account_store("entry-account-mask");
         crate::config::put_unchecked(
-            &crate::host::home_dir(),
+            &crate::util::paths::home_dir(),
             "usage.maskAccount",
             serde_json::Value::from(true),
         );
@@ -620,7 +620,7 @@ mod tests {
         let json = json_text(&p, Some("nobody")).unwrap_err();
 
         // Assert
-        assert!(summary.contains("playbook usage account list"), "{summary}");
+        assert!(summary.contains("aetop account list"), "{summary}");
         assert_eq!(summary, json);
     }
 

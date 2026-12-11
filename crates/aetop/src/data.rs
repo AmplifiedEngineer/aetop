@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Where data lives. Every playbook tool keeps its databases in one folder,
-//! `~/.config/ae/playbook/data`, whichever tool runs; the file name says which
-//! feature owns it. This is the only place that names the folder.
+//! Where data lives: the databases and the other files the tool owns sit in
+//! one folder, `~/.config/ae/aetop`, next to its settings. This is the only
+//! place that names the folder.
 
 use std::path::{Path, PathBuf};
 
 /// The data folder for the user at `home`. It is created (owner-only) when a
 /// database is opened in it.
 pub fn data_dir(home: &Path) -> PathBuf {
-    crate::config::root(home).join("data")
+    crate::config::root(home)
 }
 
 /// The file name of the usage database inside the data folder.
@@ -34,13 +34,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn data_lives_in_one_folder_under_the_playbook_root() {
+    fn data_lives_in_the_aetop_folder() {
+        // Arrange
         let home = Path::new("/h");
-        assert_eq!(data_dir(home), Path::new("/h/.config/ae/playbook/data"));
-        assert_eq!(
-            usage_db(home),
-            Path::new("/h/.config/ae/playbook/data/usage.db")
-        );
-        assert_eq!(cache_dir(home), Path::new("/h/.config/ae/playbook/cache"));
+
+        // Act
+        let (data, db, cache) = (data_dir(home), usage_db(home), cache_dir(home));
+
+        // Assert
+        assert_eq!(data, Path::new("/h/.config/ae/aetop"));
+        assert_eq!(db, Path::new("/h/.config/ae/aetop/usage.db"));
+        assert_eq!(cache, Path::new("/h/.config/ae/aetop/cache"));
     }
 }

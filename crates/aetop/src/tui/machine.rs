@@ -12,7 +12,7 @@ use crate::UsageEvent;
 /// What the user picked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum MachineSel {
-    /// The computer running pbtop.
+    /// The computer running aetop.
     #[default]
     This,
     /// One other machine, by id.

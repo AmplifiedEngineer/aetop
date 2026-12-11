@@ -61,9 +61,9 @@ fn binary(args: &[&str], zone_env: Option<&str>) -> Output {
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CONFIG_HOME")
-        .env_remove("PLAYBOOK_TELEMETRY_TZ");
+        .env_remove("AETOP_TZ");
     if let Some(zone) = zone_env {
-        cmd.env("PLAYBOOK_TELEMETRY_TZ", zone);
+        cmd.env("AETOP_TZ", zone);
     }
     cmd.output().expect("run the binary")
 }

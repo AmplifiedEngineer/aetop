@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Warms the usage store in the background so `playbook usage` opens with
+//! Warms the usage store in the background so `aetop` opens with
 //! data. The `usage-warm` hook calls `maybe_spawn`, which returns in
 //! milliseconds: it checks a stamp and a lock, then starts a
-//! detached `playbook usage warm` and does not wait for it.
+//! detached `aetop warm` and does not wait for it.
 //!
 //! The child (`run_warm`) takes a lock so one ingest runs at a time, lowers
 //! its priority, runs the same resume-safe batched ingest the usage view
@@ -121,8 +121,7 @@ pub fn maybe_spawn(paths: &Paths, exe: &Path) {
         return;
     }
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(super::host::launch_args())
-        .arg("warm")
+    cmd.arg("warm")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());

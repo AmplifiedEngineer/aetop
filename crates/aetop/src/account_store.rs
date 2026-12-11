@@ -180,7 +180,7 @@ pub fn accounts(conn: &Connection) -> Result<Vec<AccountRow>, String> {
     Ok(out)
 }
 
-/// The text of `playbook usage account list`.
+/// The text of `aetop account list`.
 pub fn list_text(conn: &Connection) -> Result<String, String> {
     let rows = accounts(conn)?;
     if rows.is_empty() {

@@ -2,16 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The small generic helpers the tool needs: the clock, private file writes,
-//! a bounded `git` call, and the home directory.
+//! and a bounded `git` call.
 
-use std::path::PathBuf;
 #[cfg(any(unix, test))]
 use std::time::Duration;
-
-/// The user's home directory, empty when it cannot be found.
-pub fn home_dir() -> PathBuf {
-    std::env::home_dir().unwrap_or_default()
-}
 
 /// How often [`within`] checks its condition.
 #[cfg(any(unix, test))]
@@ -96,7 +90,7 @@ pub mod git {
 
 /// A unique scratch path for tests. Not created by this call.
 #[cfg(test)]
-pub(crate) fn scratch_dir(tag: &str) -> PathBuf {
+pub(crate) fn scratch_dir(tag: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     // A scratch folder is not removed after a run, and a process id comes

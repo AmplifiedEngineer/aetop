@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The interactive Agent Budget Dashboard (`playbook usage`). `data` is the snapshot it
+//! The interactive Agent Budget Dashboard (`aetop`). `data` is the snapshot it
 //! draws, `worker` keeps it fresh in the background, `app` is the state and
 //! keys, `view` draws a frame, and `run` is the terminal loop around them.
 
@@ -67,12 +67,12 @@ fn start_theme(no_color: bool) -> Theme {
     if no_color {
         return Theme::Mono;
     }
-    crate::host::config_value_now("usage.theme")
+    crate::config::resolve(&crate::util::paths::home_dir(), "usage.theme")
         .and_then(|value| value.as_str().and_then(Theme::parse))
         .unwrap_or_default()
 }
 
-/// Whether the header masks an unnamed email account: the choice pbtop stored
+/// Whether the header masks an unnamed email account: the choice aetop stored
 /// (app tier), else the `usage.maskAccount` config key, which is off unless set.
 pub(crate) fn start_mask_account(home: &Path) -> bool {
     crate::config::resolve(home, MASK_ACCOUNT_KEY)
@@ -146,7 +146,7 @@ impl Reset<'_> {
 /// including a panic (ratatui installs the hook).
 /// Opens the view on `range` and, when given, on the account `account_key`.
 pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> Result<(), String> {
-    crate::price_refresh::spawn(&crate::host::home_dir(), &paths.price_cache);
+    crate::price_refresh::spawn(&crate::util::paths::home_dir(), &paths.price_cache);
     // Nothing may write to stderr while the screen is drawn.
     crate::say::hold();
     let mut terminal = ratatui::init();
@@ -162,7 +162,7 @@ fn event_loop(
     range: Option<Range>,
     account_key: Option<String>,
 ) -> std::io::Result<()> {
-    let home = crate::host::home_dir();
+    let home = crate::util::paths::home_dir();
     let mut saved = ui_state::load(&home);
     let week = super::entry::configured_week_start();
     let mut flag = range;
@@ -192,9 +192,9 @@ fn event_loop(
             env("LC_CTYPE").as_deref(),
             env("LANG").as_deref(),
         ],
-        env("PBTOP_ICON_WIDTH").as_deref(),
+        env("AETOP_ICON_WIDTH").as_deref(),
     );
-    app.dots_off = env("PBTOP_DOTS").is_some_and(|v| v.trim() == "0");
+    app.dots_off = env("AETOP_DOTS").is_some_and(|v| v.trim() == "0");
     app.depth = ColorDepth::detect(
         std::env::var("COLORTERM").ok().as_deref(),
         std::env::var("TERM").ok().as_deref(),
@@ -208,7 +208,7 @@ fn event_loop(
         app.machine.clone(),
         app.refresh_every,
     );
-    let mut sessions = SessionsLoop::new(paths.clone());
+    let mut sessions = SessionsLoop::new();
     while !app.quit {
         app.area = terminal.size().map(Into::into)?;
         sessions.poll();
@@ -304,7 +304,7 @@ fn event_loop(
 /// Stores the manual monthly budget and says what happened.
 fn save_budget(home: &std::path::Path, usd: f64) -> String {
     save_budget_with(usd, |value| {
-        crate::host::set_config_value(budget_popup::KEY, value, home)
+        crate::config::save_app(home, budget_popup::KEY, value).map(|_| ())
     })
 }
 
@@ -326,16 +326,14 @@ type Loaded = Result<(Vec<crate::session_view::Record>, i64), String>;
 /// `gh` for each branch, so it runs off the draw loop and the screen never
 /// waits on it. At most one read is in flight.
 struct SessionsLoop {
-    paths: Paths,
     view: Option<SessionsView>,
     reply: Option<std::sync::mpsc::Receiver<Loaded>>,
     last_read: Option<std::time::Instant>,
 }
 
 impl SessionsLoop {
-    fn new(paths: Paths) -> Self {
+    fn new() -> Self {
         SessionsLoop {
-            paths,
             view: None,
             reply: None,
             last_read: None,
@@ -352,11 +350,8 @@ impl SessionsLoop {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let paths = self.paths.clone();
-        std::thread::spawn(move || {
-            let home = crate::host::home_dir();
-            let _ = tx.send(crate::host::load_sessions(&paths, &home));
-        });
+        // The list has no source until the Sessions panel returns, so it is empty.
+        let _ = tx.send(Ok((Vec::new(), crate::util::time::now_secs())));
         self.reply = Some(rx);
         self.last_read = Some(std::time::Instant::now());
     }

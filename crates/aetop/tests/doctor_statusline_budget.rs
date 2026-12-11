@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `playbook usage doctor` on an Enterprise seat that is billed by usage: the
+//! `aetop doctor` on an Enterprise seat that is billed by usage: the
 //! cache holds a monthly dollar limit and no windows. The doctor says what the
 //! statusline budget line will show and why, and `--raw` adds the numbers.
 
@@ -144,16 +144,16 @@ fn a_fresh_statusline_snapshot_with_dollars_is_named_as_the_source() {
 }
 
 #[test]
-fn doctor_says_pbtop_keeps_the_claude_limit_when_your_budget_is_lower_and_where_to_compare() {
-    let text = Home::new("pbtop", FIXTURE).report(&OWN, HOUR, false);
+fn doctor_says_aetop_keeps_the_claude_limit_when_your_budget_is_lower_and_where_to_compare() {
+    let text = Home::new("aetop", FIXTURE).report(&OWN, HOUR, false);
     for line in [
-        "  your usage.budget.monthlyUsd is lower than that limit: pbtop keeps the Claude limit and the statusline budget line uses yours",
-        "  to compare with this machine's own cost for the month, run `playbook usage --summary`",
+        "  your usage.budget.monthlyUsd is lower than that limit: aetop keeps the Claude limit and the statusline budget line uses yours",
+        "  to compare with this machine's own cost for the month, run `aetop --summary`",
     ] {
         assert!(text.contains(line), "{line}\n{text}");
     }
     let higher =
-        Home::new("pbtop-higher", FIXTURE).report(&[(LimitPeriod::Monthly, 3000.0)], HOUR, false);
+        Home::new("aetop-higher", FIXTURE).report(&[(LimitPeriod::Monthly, 3000.0)], HOUR, false);
     assert!(!higher.contains("is lower than that limit"), "{higher}");
 }
 

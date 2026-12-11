@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The pbtop pictures under `docs/images`, drawn from the real view with the
+//! The aetop pictures under `docs/images`, drawn from the real view with the
 //! real theme, so their colors cannot drift. Each `Shot` names a picture,
 //! its theme, its range and how to set up the app. The test renders every
 //! shot with sample data and a fixed clock, and compares it with the
@@ -137,7 +137,7 @@ struct Shot {
 
 fn no_setup(_: &mut App) {}
 
-/// The views of the pbtop page, each drawn in both themes. The stem is the
+/// The views of the aetop page, each drawn in both themes. The stem is the
 /// start of the file name under `docs/images/pbtop/`.
 struct View {
     stem: &'static str,
@@ -182,32 +182,32 @@ fn budget(app: &mut App) {
 const VIEWS: &[View] = &[
     View {
         stem: "charts",
-        label: "pbtop Charts tab: spend per day, burn-up, tokens per day, total spend, spend per day by model and spend per hour",
+        label: "aetop Charts tab: spend per day, burn-up, tokens per day, total spend, spend per day by model and spend per hour",
         setup: charts,
     },
     View {
         stem: "numbers",
-        label: "pbtop Numbers tab: models, live sessions and sessions per day, with the budget in the header",
+        label: "aetop Numbers tab: models, live sessions and sessions per day, with the budget in the header",
         setup: numbers,
     },
     View {
         stem: "breakdown",
-        label: "pbtop Breakdown tab: skills, agents, tools, health and projects",
+        label: "aetop Breakdown tab: skills, agents, tools, health and projects",
         setup: breakdown,
     },
     View {
         stem: "help",
-        label: "pbtop help window listing every key",
+        label: "aetop help window listing every key",
         setup: help,
     },
     View {
         stem: "layout-editor",
-        label: "pbtop layout editor over the Charts tab, for arranging tabs and panels",
+        label: "aetop layout editor over the Charts tab, for arranging tabs and panels",
         setup: layout_editor,
     },
     View {
         stem: "budget",
-        label: "pbtop budget window over the Charts tab, asking for a monthly budget",
+        label: "aetop budget window over the Charts tab, asking for a monthly budget",
         setup: budget,
     },
 ];
@@ -217,7 +217,7 @@ const VIEWS: &[View] = &[
 fn shots() -> Vec<Shot> {
     let mut all = vec![Shot {
         file: "pbtop-month.svg".to_string(),
-        label: "pbtop monthly charts view with sample data".to_string(),
+        label: "aetop monthly charts view with sample data".to_string(),
         theme: Theme::Standard,
         range: Range::CurrentMonth,
         setup: no_setup,

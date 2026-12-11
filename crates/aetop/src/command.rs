@@ -5,7 +5,7 @@
 
 use clap::Subcommand;
 
-/// `playbook usage` subcommands.
+/// `aetop` subcommands.
 #[derive(Subcommand, Debug, Clone)]
 pub enum UsageCommand {
     /// Warm the usage store in the background (run by the `usage-warm` hook)
@@ -13,25 +13,23 @@ pub enum UsageCommand {
     Warm,
     /// Run the local OpenTelemetry receiver in the foreground
     ///
-    /// Listens on 127.0.0.1 only (default port 47318, chosen once and then kept; a
-    /// free port is chosen on the first run when that one is taken; an existing
+    /// Listens on 127.0.0.1 only (default port 47328, chosen once and then kept; the
+    /// next free port is chosen on the first run when that one is taken; an existing
     /// install keeps the port it recorded) and stores API request cost and token
     /// rows,
     /// tool call timings and API errors from Claude Code's JSON telemetry.
     /// Prompts, tool content, paths, emails and user ids are never stored. A
-    /// second start reports the running collector (`playbook usage status`
+    /// second start reports the running collector (`aetop status`
     /// shows it too). It stops by itself after the idle time, counted from the
     /// last real telemetry request, so a status check does not keep it alive.
     /// Use `--idle-seconds 0` to keep it running in a tmux window. Sessions that sent no
-    /// telemetry are read from transcripts as before. While it runs, `cc`
-    /// points its sessions at it unless `usage.telemetry` is `off` or you set
-    /// telemetry yourself. When the settings that `setup` wrote point at it and
-    /// none runs, playbook commands and hooks start one with `--idle-seconds 0`
+    /// telemetry are read from transcripts as before. When the settings that `setup` wrote point at it and
+    /// none runs, aetop commands and hooks start one with `--idle-seconds 0`
     /// (see `docs/internals/04-usage-dashboard.md`).
     ///
-    /// Example: `playbook usage collect --idle-seconds 1800`
+    /// Example: `aetop collect --idle-seconds 1800`
     Collect {
-        /// Port to listen on. It is an error when the port is busy. Defaults to the recorded port, chosen once (47318, or a free one when that is taken) and kept. A port given here also replaces the recorded one; run `playbook setup --only telemetry` afterwards (older versions: `playbook init --only telemetry`).
+        /// Port to listen on. It is an error when the port is busy. Defaults to the recorded port, chosen once (47328, or the next free one when that is taken) and kept. A port given here also replaces the recorded one; run `aetop setup` afterwards.
         #[arg(long)]
         port: Option<u16>,
         /// Stop after this many seconds with no request; 0 means never
@@ -44,10 +42,10 @@ pub enum UsageCommand {
     /// disabled it in your Claude Code settings, or off because nothing sets it) with a one-line
     /// fix, then the pid, port, idle limit, how many telemetry rows are stored
     /// (API requests, tool calls, API errors, metric points), the retention limits, and the time of the newest
-    /// event. Like most playbook commands it can start the collector first. It never prints the token. With `--json` it
+    /// event. Like most aetop commands it can start the collector first. It never prints the token. With `--json` it
     /// prints the same as JSON. Exit code 0 whether or not a receiver runs.
     ///
-    /// Example: `playbook usage status --json`
+    /// Example: `aetop status --json`
     Status {
         /// Print the status as JSON
         #[arg(long)]
@@ -58,14 +56,14 @@ pub enum UsageCommand {
     /// Asks the collector that holds the lock to stop through its
     /// authenticated shutdown route and waits up to 3 seconds for it to let
     /// go. One that does not answer is killed, but only after checking that
-    /// the process is really the playbook collector. Prints `stopped`, or
+    /// the process is really the aetop collector. Prints `stopped`, or
     /// `not running` with exit code 0 when no collector runs. The next
-    /// playbook command or session starts a new one. A collector from
+    /// aetop command or session starts a new one. A collector from
     /// 0.38.0 or older holds no lock, so this does not see it.
     ///
-    /// Example: `playbook usage stop`
+    /// Example: `aetop stop`
     Stop,
-    /// Show where pbtop can read your usage limits on this machine
+    /// Show where aetop can read your usage limits on this machine
     ///
     /// Lists which sources exist: the plan fields and cached usage numbers
     /// in the Claude Code config file (`~/.claude.json`), the statusline
@@ -81,7 +79,7 @@ pub enum UsageCommand {
     /// what the statusline budget line will show. It only reads files and
     /// creates nothing.
     ///
-    /// Example: `playbook usage doctor --raw`
+    /// Example: `aetop doctor --raw`
     Doctor {
         /// Also print the plan field values and the cached spend limit
         #[arg(long)]
@@ -94,7 +92,7 @@ pub enum UsageCommand {
     /// few hours. Transcript data and every total are left
     /// alone, because totals come from transcripts.
     ///
-    /// Example: `playbook usage prune --dry-run`
+    /// Example: `aetop prune --dry-run`
     Prune {
         /// Say what would be removed without deleting anything
         #[arg(long)]
@@ -106,7 +104,7 @@ pub enum UsageCommand {
     /// signed in to, or a `token:` fingerprint. These commands show the keys,
     /// give each one a display name and relabel events recorded under the wrong account.
     ///
-    /// Example: `playbook usage account list`
+    /// Example: `aetop account list`
     Account {
         /// Usage database file to use instead of the default, such as a backup copy
         #[arg(long, global = true, value_name = "FILE")]
@@ -127,7 +125,7 @@ pub enum UsageCommand {
     /// survives a changed hostname or home folder. The name defaults to the
     /// hostname. Both stay on this machine.
     ///
-    /// Example: `playbook usage machine --name laptop`
+    /// Example: `aetop machine --name laptop`
     Machine {
         /// Display name to keep for this machine; an empty name restores the hostname
         #[arg(long)]
@@ -135,7 +133,7 @@ pub enum UsageCommand {
     },
 }
 
-/// `playbook usage account` subcommands.
+/// `aetop account` subcommands.
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccountCommand {
     /// List the accounts with their events, cost and time span
@@ -147,11 +145,11 @@ pub enum AccountCommand {
     /// the key and never the token. Run it in a shell that has the variable
     /// set, then use the key with `account name` and `account assign`.
     ///
-    /// Example: `playbook usage account fingerprint`
+    /// Example: `aetop account fingerprint`
     Fingerprint,
     /// Give an account key a display name, or clear it with an empty name
     ///
-    /// Example: `playbook usage account name you@example.com Company`
+    /// Example: `aetop account name you@example.com Company`
     Name {
         /// Account key shown by `account list`
         key: String,
@@ -166,7 +164,7 @@ pub enum AccountCommand {
     /// UTC. The window is the last 7 days unless `--from` and `--to` say
     /// otherwise.
     ///
-    /// Example: `playbook usage account sessions --from 2026-10-30 --to 2026-11-04`
+    /// Example: `aetop account sessions --from 2026-10-30 --to 2026-11-04`
     Sessions {
         /// Start of the window, like 2026-10-30 or 2026-10-30T08:00
         #[arg(long)]
@@ -184,7 +182,7 @@ pub enum AccountCommand {
     /// the later side is from the dashboard. The closest boundaries print
     /// first. Days are on your local clock; add `--utc` for UTC.
     ///
-    /// Example: `playbook usage account reconcile --from 2026-10-30 --to 2026-11-04 --dashboard 2026-11-03=285.03`
+    /// Example: `aetop account reconcile --from 2026-10-30 --to 2026-11-04 --dashboard 2026-11-03=285.03`
     Reconcile {
         /// Start of the window, like 2026-10-30
         #[arg(long)]
@@ -214,7 +212,7 @@ pub enum AccountCommand {
     /// events of that session. With `--from` or `--to` it moves that part of
     /// the session; without them it moves the whole session.
     ///
-    /// Example: `playbook usage account assign --from 2026-11-01T00:00 --to 2026-11-02T12:00 --as personal`
+    /// Example: `aetop account assign --from 2026-11-01T00:00 --to 2026-11-02T12:00 --as personal`
     Assign {
         /// First instant to move, like 2026-11-01T00:00 (a bare date means midnight)
         #[arg(long)]

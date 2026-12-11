@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The data the terminal view's sessions panel shows: a record per agent
-//! session and the small formatters for it. The host program builds the
-//! records (see `host::load_sessions`); this module only defines and prints
-//! them.
+//! session and the small formatters for it. This module only defines and
+//! prints the records.
 
 const DAY: i64 = 86_400;
 

@@ -40,7 +40,7 @@ pub enum Icon {
 
 impl Icon {
     /// Picks the mode from the environment values. `width` is the optional
-    /// `PBTOP_ICON_WIDTH` override (`1` or `2`); anything else means two.
+    /// `AETOP_ICON_WIDTH` override (`1` or `2`); anything else means two.
     pub fn detect(
         no_color: bool,
         term: Option<&str>,

@@ -87,7 +87,7 @@ pub fn session_start(conn: &Connection, id: &str) -> Result<i64, String> {
     }
 }
 
-/// The text of `playbook usage account sessions`.
+/// The text of `aetop account sessions`.
 pub fn list_text(rows: &[SessionRow]) -> String {
     if rows.is_empty() {
         return "No sessions start in that window.".to_string();

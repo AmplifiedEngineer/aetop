@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbtop` is the one standalone command, and it names itself `pbtop` under
+//! `aetop` is the one standalone command, and it names itself `aetop` under
 //! any file name (ADR 0041).
 
 use std::process::Command;
 
 #[test]
-fn pbtop_prints_its_version_under_its_own_name() {
+fn aetop_prints_its_version_under_its_own_name() {
     // Act
     let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--version")
@@ -23,9 +23,9 @@ fn pbtop_prints_its_version_under_its_own_name() {
 }
 
 #[test]
-fn a_copy_under_the_old_long_name_still_calls_itself_pbtop() {
+fn a_copy_under_the_old_long_name_still_calls_itself_aetop() {
     // Arrange
-    let dir = std::env::temp_dir().join(format!("pbtop-name-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("aetop-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
     let name = if cfg!(windows) {
         "playbook-telemetry.exe"

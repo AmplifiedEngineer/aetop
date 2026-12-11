@@ -9,17 +9,17 @@
 //! in the chosen zone, so `aggregate::date_key` turns it into a date as before.
 //!
 //! The zone is `local` (the default) or `utc`. It is chosen at start-up
-//! from, in order: the `--utc` / `--local` flag, the `PLAYBOOK_TELEMETRY_TZ`
+//! from, in order: the `--utc` / `--local` flag, the `AETOP_TZ`
 //! environment variable, the `usage.timeZone` setting, then `local`. A value
 //! that is not one of those two is ignored with a notice, never a panic.
-//! pbtop's `z` key switches between the two during a session.
+//! aetop's `z` key switches between the two during a session.
 
 use jiff::{tz::TimeZone, Timestamp};
 
 use crate::aggregate::SECONDS_PER_DAY;
 
 /// The environment variable that overrides the stored setting.
-pub const ENV_VAR: &str = "PLAYBOOK_TELEMETRY_TZ";
+pub const ENV_VAR: &str = "AETOP_TZ";
 /// The setting that holds the default zone.
 pub const SETTING: &str = "usage.timeZone";
 
@@ -354,7 +354,7 @@ pub fn ensure_init() {
 pub fn init(flag: Option<Zone>) {
     state::set_initialised();
     let env = std::env::var(ENV_VAR).ok();
-    let setting = crate::host::config_value_now(SETTING);
+    let setting = crate::config::resolve(&crate::util::paths::home_dir(), SETTING);
     let zone = choose(
         flag,
         env.as_deref(),

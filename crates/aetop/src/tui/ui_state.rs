@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! What pbtop remembers between runs: the selected tab, the range, the chart
+//! What aetop remembers between runs: the selected tab, the range, the chart
 //! and breakdown views, the sort of each table and the filter. Only the
 //! screen setup is stored, never data. The value is one line of JSON in the
-//! `usage.ui.state` config key (app tier), written by pbtop. A missing,
+//! `usage.ui.state` config key (app tier), written by aetop. A missing,
 //! unreadable or odd value gives the defaults; a bad part is dropped alone.
 
 use super::app::{ProjectsView, SpendView};
@@ -184,7 +184,7 @@ pub fn save_notice(result: Result<bool, String>, text: &str) -> Option<String> {
         // The default layout needs no stored value.
         Ok(false) if text.is_empty() => None,
         Ok(false) => Some(format!(
-            "Layout kept for this run only. To keep it, run: playbook config set --global usage.ui.layout {}",
+            "Layout kept for this run only. To keep it, run: aetop config set usage.ui.layout {}",
             shell_quote(text)
         )),
         Err(e) => Some(e),

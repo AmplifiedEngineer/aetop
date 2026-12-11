@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `playbook usage` commands' shared steps: resolve where the local data
+//! The `aetop` commands' shared steps: resolve where the local data
 //! lives, ingest incrementally, render.
 
 use super::account::{account_label, UNKNOWN_ACCOUNT};
@@ -17,7 +17,7 @@ use super::UsageEvent;
 use crate::util::store::Connection;
 use std::path::{Path, PathBuf};
 
-/// Where Claude Code's and Codex's data and playbook's usage store live for one home.
+/// Where Claude Code's and Codex's data and the usage store live for one home.
 #[derive(Clone)]
 pub struct Paths {
     pub claude_projects: PathBuf,
@@ -34,14 +34,13 @@ impl Paths {
             claude_projects: home.join(".claude").join("projects"),
             claude_json: home.join(".claude.json"),
             codex_sessions: home.join(".codex").join("sessions"),
-            db: super::host::state_dir_from(home).join("usage.db"),
+            db: super::data::usage_db(home),
             price_cache: super::data::cache_dir(home).join(super::data::PRICE_CACHE_FILE),
         }
     }
 
     pub fn real() -> Self {
-        let mut paths = Self::from_home(&super::host::home_dir());
-        paths.db = super::host::state_dir().join("usage.db");
+        let paths = Self::from_home(&super::util::paths::home_dir());
         let config = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty());
         paths.with_claude_dir(config.map(PathBuf::from).as_deref())
     }
@@ -119,7 +118,7 @@ pub fn resolve_account(conn: &Connection, input: Option<&str>) -> Result<Option<
     let key = super::account_store::resolve(conn, input)?;
     if !super::account_store::has_events(conn, &key)? {
         return Err(format!(
-            "no usage is recorded for the account `{input}`; run `playbook usage account list` to see the accounts"
+            "no usage is recorded for the account `{input}`; run `aetop account list` to see the accounts"
         ));
     }
     Ok(Some(key))
@@ -139,7 +138,7 @@ pub fn run_summary(
     super::tui::account::keep(&mut usage, key.as_deref());
     let mut tools = load_tool_events(&conn)?;
     super::tui::account::keep_tools(&mut tools, key.as_deref());
-    let mask_on = super::tui::start_mask_account(&super::host::home_dir());
+    let mask_on = super::tui::start_mask_account(&super::util::paths::home_dir());
     let choices: Vec<(String, String)> = if mask_on || key.is_some() {
         super::account_store::accounts(&conn)?
             .into_iter()
@@ -194,7 +193,7 @@ pub fn limit_sources(
     let mut sources = limits_source::Sources::load(
         paths.db.parent(),
         &paths.claude_json,
-        &super::host::home_dir(),
+        &super::util::paths::home_dir(),
     );
     sources.history = paths
         .db

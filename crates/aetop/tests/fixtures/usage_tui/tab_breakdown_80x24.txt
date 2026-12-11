@@ -8,17 +8,17 @@
 ╭─┤⁴Skills├────────────────────────────────────────────────────────────────────╮
 │No rows: telemetry is off.                                                    │
 │Turn it on with:                                                              │
-│playbook setup --only telemetry                                               │
+│aetop setup                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─┤⁴Agents├────────────────────────────╮╭─┤⁴Tools├─────────────────────────────╮
 │No rows: telemetry is off.            ││No rows: telemetry is off.            │
 │Turn it on with:                      ││Turn it on with:                      │
-│playbook setup --only telemetry       ││playbook setup --only telemetry       │
-│Or start sessions with `playbook cc`. ││Or start sessions with `playbook cc`. │
+│aetop setup                           ││aetop setup                           │
+│                                      ││                                      │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
 ╭─┤⁴Health├────────────────────────────╮╭─┤⁴Projects├──────────────────────────╮
 │No rows: telemetry is off.            ││name            msgs  tokens     cost▼│
 │Turn it on with:                      ││beta              10  238.0K    $11.85│
-│playbook setup --only telemetry       ││alpha              9  214.2K     $8.25│
+│aetop setup                           ││alpha              9  214.2K     $8.25│
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
  Tab panels r range ? help q quit                          updated 01:46:40 UTC

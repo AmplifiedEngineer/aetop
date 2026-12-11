@@ -39,17 +39,17 @@ const INCOMPLETE_HOLDER_WAIT: Duration = Duration::from_secs(1);
 
 /// What to do when telemetry points at the collector and none runs: the
 /// commands and the session hook start it (`ensure`), so no service is needed.
-pub const START_HINT: &str = "run any playbook command or start a session";
+pub const START_HINT: &str = "aetop collector ensure";
 
 /// Test-only: the respawn stamp window in seconds, so a test can let every
 /// starter spawn. Read only in debug builds.
-pub const STAMP_SECS_VAR: &str = "PLAYBOOK_COLLECTOR_STAMP_SECS";
+pub const STAMP_SECS_VAR: &str = "AETOP_COLLECTOR_STAMP_SECS";
 /// Test-only: the version a collector writes in its holder line, so a test
 /// can stage an upgrade. Read only in debug builds.
-pub const TEST_VERSION_VAR: &str = "PLAYBOOK_COLLECTOR_TEST_VERSION";
+pub const TEST_VERSION_VAR: &str = "AETOP_COLLECTOR_TEST_VERSION";
 /// Test-only: connection threads read the request and never reply, so a
 /// test can stage a hung collector. Read only in debug builds.
-pub const TEST_HANG_VAR: &str = "PLAYBOOK_COLLECTOR_TEST_HANG";
+pub const TEST_HANG_VAR: &str = "AETOP_COLLECTOR_TEST_HANG";
 /// The test-only variables, which the real spawner never passes on.
 pub const TEST_VARS: [&str; 3] = [STAMP_SECS_VAR, TEST_VERSION_VAR, TEST_HANG_VAR];
 
@@ -335,7 +335,7 @@ pub fn port_busy_reason(port: u16) -> String {
 /// What `ensure` found and did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ensured {
-    /// Telemetry is not set up to use the playbook collector (the CLI gates
+    /// Telemetry is not set up to use the aetop collector (the CLI gates
     /// answer this; `ensure` itself never does).
     NotConfigured,
     /// A collector at this version holds the lock, or one is starting.
@@ -437,7 +437,7 @@ mod unix {
     /// the collector listens on this host.
     const CONNECT_DEADLINE: Duration = Duration::from_millis(300);
     /// The executable file name of a collector.
-    const EXE_NAME: &str = "playbook";
+    const EXE_NAME: &str = "aetop";
     /// Linux appends this to `/proc/<pid>/exe` once the binary is replaced,
     /// which an upgrade does under a running collector.
     #[cfg(target_os = "linux")]
@@ -476,9 +476,9 @@ mod unix {
         fn connect(&self, addr: SocketAddr, timeout: Duration) -> std::io::Result<TcpStream>;
     }
 
-    /// Tells whether a pid is a live playbook process, and signals it.
+    /// Tells whether a pid is a live aetop process, and signals it.
     pub trait ProcessCheck: Sync {
-        fn is_playbook(&self, pid: u32) -> bool;
+        fn is_aetop(&self, pid: u32) -> bool;
 
         fn signal(&self, pid: u32, signal: Signal) -> bool {
             // `Pid` rejects 0 and negative ids, which `kill` would take as groups.
@@ -521,7 +521,7 @@ mod unix {
     pub struct RealProcess;
 
     impl ProcessCheck for RealProcess {
-        fn is_playbook(&self, pid: u32) -> bool {
+        fn is_aetop(&self, pid: u32) -> bool {
             pid_alive(pid) && exe_name(pid).as_deref() == Some(EXE_NAME)
         }
     }
@@ -713,7 +713,7 @@ mod unix {
         let lockless = state.pid != std::process::id()
             && pid_alive(state.pid)
             && probe(deps, state.port) == Probe::Collector
-            && deps.process.is_playbook(state.pid)
+            && deps.process.is_aetop(state.pid)
             // A collector that took the lock since is not lockless.
             && lock_state(paths) == LockState::Free;
         if lockless && deps.process.signal(state.pid, Signal::TERM) {
@@ -751,11 +751,11 @@ mod unix {
     /// The checks before a `SIGKILL`: the lock is still held and its line
     /// still names `pid`, `collector.json` names it too (a new collector
     /// between its lock and its line rewrite would not match), and it is a
-    /// live playbook process other than this one.
+    /// live aetop process other than this one.
     fn may_kill_pid(paths: &Paths, pid: u32, deps: &Deps) -> bool {
         let same_holder = matches!(lock_state(paths), LockState::Held(h) if h.pid == Some(pid));
         let same_state = read_state(&state_path(paths)).is_some_and(|s| s.pid == pid);
-        same_holder && same_state && pid != std::process::id() && deps.process.is_playbook(pid)
+        same_holder && same_state && pid != std::process::id() && deps.process.is_aetop(pid)
     }
 
     /// Posts the authenticated shutdown. The reply is not awaited: the lock
@@ -1025,10 +1025,8 @@ mod tests {
     #[test]
     fn an_unset_test_variable_reads_as_none_and_all_share_the_prefix() {
         // An unset variable reads as nothing in every build.
-        assert_eq!(test_var("PLAYBOOK_COLLECTOR_NO_SUCH_TEST_VAR"), None);
-        assert!(TEST_VARS
-            .iter()
-            .all(|v| v.starts_with("PLAYBOOK_COLLECTOR_")));
+        assert_eq!(test_var("AETOP_COLLECTOR_NO_SUCH_TEST_VAR"), None);
+        assert!(TEST_VARS.iter().all(|v| v.starts_with("AETOP_COLLECTOR_")));
     }
 
     #[cfg(unix)]
@@ -1047,11 +1045,11 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         /// The helper child's mode; unset in a normal test run.
-        const HELPER_VAR: &str = "PLAYBOOK_DAEMON_TEST_HELPER";
+        const HELPER_VAR: &str = "AETOP_DAEMON_TEST_HELPER";
         /// The usage database path the helper uses for its paths.
-        const HELPER_DB_VAR: &str = "PLAYBOOK_DAEMON_TEST_DB";
+        const HELPER_DB_VAR: &str = "AETOP_DAEMON_TEST_DB";
         /// The port the helper records in `collector.json` (hold mode).
-        const HELPER_PORT_VAR: &str = "PLAYBOOK_DAEMON_TEST_PORT";
+        const HELPER_PORT_VAR: &str = "AETOP_DAEMON_TEST_PORT";
         /// Rows the mid-transaction helper inserts and never commits.
         const MIDTX_ROWS: u32 = 10_000;
         const HELPER_TEST: &str = "daemon::tests::starter::helper_process";
@@ -1099,7 +1097,7 @@ mod tests {
             }
         }
 
-        /// Answers `is_playbook` with `yes`, or with the real check when
+        /// Answers `is_aetop` with `yes`, or with the real check when
         /// `yes` is `None`, and records every signal it sends for real.
         #[derive(Default)]
         struct Process {
@@ -1121,8 +1119,8 @@ mod tests {
         }
 
         impl ProcessCheck for Process {
-            fn is_playbook(&self, pid: u32) -> bool {
-                self.yes.unwrap_or_else(|| RealProcess.is_playbook(pid))
+            fn is_aetop(&self, pid: u32) -> bool {
+                self.yes.unwrap_or_else(|| RealProcess.is_aetop(pid))
             }
 
             fn signal(&self, pid: u32, signal: Signal) -> bool {
@@ -1165,7 +1163,7 @@ mod tests {
         }
 
         fn ensure_now(p: &Paths, o: EnsureOpts, fakes: &Fakes) -> Ensured {
-            ensure_with(p, Path::new("playbook"), o, &fakes.deps())
+            ensure_with(p, Path::new("aetop"), o, &fakes.deps())
         }
 
         fn write_state(p: &Paths, pid: u32, port: u16) {
@@ -1222,7 +1220,7 @@ mod tests {
                     for stream in listener.incoming() {
                         let Ok(mut stream) = stream else { continue };
                         let _ = stream.write_all(
-                            b"HTTP/1.1 405 Method Not Allowed\r\nX-Playbook-Collector: 1\r\nContent-Length: 0\r\n\r\n",
+                            b"HTTP/1.1 405 Method Not Allowed\r\nX-Aetop-Collector: 1\r\nContent-Length: 0\r\n\r\n",
                         );
                     }
                 }
@@ -1445,10 +1443,10 @@ mod tests {
 
         #[test]
         #[cfg_attr(not(debug_assertions), ignore = "reads a debug-only variable")]
-        fn a_holder_that_is_not_playbook_is_never_signalled() {
-            let p = paths("ensure-not-playbook");
+        fn a_holder_that_is_not_aetop_is_never_signalled() {
+            let p = paths("ensure-not-aetop");
             let mut helper = Helper::holding(&p, &[(TEST_VERSION_VAR, "0.0.1".into())]);
-            // The real check: the helper is the test binary, not `playbook`.
+            // The real check: the helper is the test binary, not `aetop`.
             let fakes = Fakes::new(Process::default());
 
             assert_eq!(ensure_now(&p, opts(false, true), &fakes), Ensured::Down);
@@ -1517,19 +1515,19 @@ mod tests {
         }
 
         #[test]
-        fn the_real_check_accepts_a_binary_named_playbook() {
+        fn the_real_check_accepts_a_binary_named_aetop() {
             let p = paths("check-real-name");
             let dir = scratch_dir("check-real-bin");
             std::fs::create_dir_all(&dir).unwrap();
-            let copy = dir.join("playbook");
+            let copy = dir.join("aetop");
             std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
             let helper = Helper::start(&copy, &p, "hold", &[]);
             // Linux names a replaced binary `<path> (deleted)`, as after an upgrade.
             #[cfg(target_os = "linux")]
             std::fs::remove_file(&copy).unwrap();
 
-            assert!(RealProcess.is_playbook(helper.pid()));
-            assert!(!RealProcess.is_playbook(std::process::id()));
+            assert!(RealProcess.is_aetop(helper.pid()));
+            assert!(!RealProcess.is_aetop(std::process::id()));
         }
 
         #[test]

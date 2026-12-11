@@ -460,7 +460,7 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
 }
 
 /// Whether the plot may use Braille dots: the terminal shows symbols (the
-/// icon is not off), the theme has color, and `PBTOP_DOTS=0` was not set for
+/// icon is not off), the theme has color, and `AETOP_DOTS=0` was not set for
 /// a font that draws Braille badly.
 pub fn braille_ok(icon: Icon, mono: bool, dots_off: bool) -> bool {
     icon != Icon::Off && !mono && !dots_off

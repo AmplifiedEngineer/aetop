@@ -31,7 +31,7 @@ pub fn legacy_paths(home: &Path) -> Vec<PathBuf> {
         home.join(".config/ae/playbook/usage/usage.db"),
     ];
     let mut states = Vec::new();
-    if home == crate::util::home_dir() {
+    if home == crate::util::paths::home_dir() {
         if let Some(x) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
             if Path::new(&x).is_absolute() {
                 states.push(PathBuf::from(x));
@@ -318,14 +318,14 @@ static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 /// once, at exit, through [`crate::say`].
 pub fn run_standard(target: &Path) {
     let first = FIRST.swap(false, std::sync::atomic::Ordering::Relaxed);
-    let home = crate::host::home_dir();
+    let home = crate::util::paths::home_dir();
     let report = run_report(target, &legacy_paths(&home));
     for line in &report.lines {
         let quiet_pass = !first && line.starts_with("usage data:");
         if quiet_pass {
             continue;
         }
-        let line = format!("{}: {line}", crate::host::program());
+        let line = format!("{}: {line}", crate::program::NAME);
         if first {
             crate::say::notice(&line);
         } else {

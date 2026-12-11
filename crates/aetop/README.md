@@ -109,7 +109,7 @@ Settings are playbook's own, from the global tier of its config store (`~/.confi
 
 ## Use it as a library
 
-The crate `aetop` (library `aetop`, built from the `crates/aetop` folder) exposes the same code the binary runs. A program that embeds it implements the `host::Host` trait (config lookup, state folder, program name, repo layout, sessions panel data) and installs it once with `host::install` before calling `entry::run`. `entry::run` picks the time zone itself when `tz::init` has not run, so an embedder gets the same local-time default and the same `usage.timeZone` setting. Without an installed host the standalone one described above is used.
+The crate `aetop` (library `aetop`, built from the `crates/aetop` folder) exposes the same code the binary runs. `entry::run` picks the time zone itself when `tz::init` has not run, so a caller gets the same local-time default and the same `usage.timeZone` setting.
 
 ```toml
 playbook-telemetry = { git = "https://github.com/amplifiedengineer/playbook", tag = "v<version>", package = "playbook-telemetry" }

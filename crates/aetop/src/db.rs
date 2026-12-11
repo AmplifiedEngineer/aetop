@@ -89,7 +89,7 @@ fn retry_busy<T>(
 /// Before the standard data file is opened, moves in any older database. Other
 /// paths (a test database, say) are never migrated.
 fn migrate_if_standard(path: &Path) {
-    let standard = super::host::state_dir().join("usage.db");
+    let standard = super::data::usage_db(&super::util::paths::home_dir());
     if path == standard {
         super::migrate::run_standard(path);
     }

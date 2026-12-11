@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The command line of `pbtop`, the standalone Agent Budget Dashboard (ADR 0041).
+//! The command line of `aetop`, the standalone Agent Budget Dashboard (ADR 0041).
 use crate::command::UsageCommand;
 use crate::entry::{interactive, run, Opts};
 use crate::run::Paths;
@@ -14,11 +14,10 @@ use clap::Parser;
 /// `--summary`, prints a text summary of estimated cost instead. `--json`
 /// prints the same numbers as JSON for scripts. Times and days use your local
 /// time zone, shown in the output; `--utc` switches to UTC, or set `usage.timeZone`
-/// or `PLAYBOOK_TELEMETRY_TZ` to `local` or `utc`. Ranges: today,
+/// or `AETOP_TZ` to `local` or `utc`. Ranges: today,
 /// week, last-week, month, last-month, 30d, 60d, 90d, all.
 ///
-/// Example: `pbtop --range today`. With playbook installed, `playbook usage`
-/// runs the same code.
+/// Example: `aetop --range today`
 #[derive(Parser, Debug)]
 #[command(name = "aetop", bin_name = "aetop", version)]
 struct Cli {
@@ -36,15 +35,15 @@ struct Cli {
     /// Show only one account, by key or name. Scopes `--summary` and `--json`, and the terminal view opens on it
     #[arg(long, value_name = "KEY_OR_NAME")]
     account: Option<String>,
-    /// Show times and group days in UTC. Overrides `usage.timeZone` and `PLAYBOOK_TELEMETRY_TZ`
+    /// Show times and group days in UTC. Overrides `usage.timeZone` and `AETOP_TZ`
     #[arg(long, global = true, conflicts_with = "local")]
     utc: bool,
-    /// Show times and group days in your local time zone. This is the default. Overrides `usage.timeZone` and `PLAYBOOK_TELEMETRY_TZ`
+    /// Show times and group days in your local time zone. This is the default. Overrides `usage.timeZone` and `AETOP_TZ`
     #[arg(long, global = true, conflicts_with = "utc")]
     local: bool,
 }
 
-/// The entry point of `pbtop`.
+/// The entry point of `aetop`.
 pub fn main() {
     let cli = Cli::parse();
     let flag = match (cli.utc, cli.local) {
@@ -67,7 +66,7 @@ pub fn main() {
             }
         }
         Err(err) => {
-            eprintln!("pbtop: {err}");
+            eprintln!("aetop: {err}");
             std::process::exit(1);
         }
     }

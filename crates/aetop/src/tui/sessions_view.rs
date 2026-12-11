@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The Sessions management view (ADR-0024, stage 2): a full screen table of
-//! recent sessions over the same records as `playbook sessions`. It is read
+//! recent sessions over the same records the Sessions panel will read. It is read
 //! only. A suggestion is shown for the selected session and nothing is ever
 //! done to a session, a worktree or a pane from here.
 //!
