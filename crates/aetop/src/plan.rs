@@ -13,8 +13,8 @@
 //! Max accounts), then from `organizationType` or `seatTier` for Enterprise.
 //! Any other value maps to [`Plan::Unknown`] instead of being guessed at.
 
-use crate::claude_code::parse_iso8601_utc;
 use crate::data::USAGE_DB_FILE;
+use crate::harness::claude_code::source::parse_iso8601_utc;
 use crate::limits::{LimitPeriod, Unit};
 use crate::limits_source::{self, Window};
 use crate::local_total::LocalTotal;

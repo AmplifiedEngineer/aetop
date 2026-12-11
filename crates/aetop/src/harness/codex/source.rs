@@ -13,11 +13,11 @@
 //! the cumulative `total_token_usage.total_tokens`, priced from
 //! `last_token_usage`. Compressed `.jsonl.zst` rollouts are not read.
 
-use super::claude_code::{
+use crate::harness::claude_code::source::{
     collect_jsonl, map_files, modified_before, parse_iso8601_utc, read_lines, token, worker_count,
 };
-use super::repo::RepoResolver;
-use super::{Events, UsageEvent, UsageSource};
+use crate::repo::RepoResolver;
+use crate::{Events, UsageEvent, UsageSource};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -33,7 +33,7 @@ impl CodexSource {
 
 impl UsageSource for CodexSource {
     fn name(&self) -> &str {
-        "codex"
+        super::ID
     }
 
     fn events_since(&self, watermark: i64) -> Result<Events, String> {
@@ -181,7 +181,7 @@ impl Session {
             event_id: format!("codex:{}:{timestamp}:{total}", self.id),
             timestamp,
             session_id: self.id.clone(),
-            agent: "codex".to_string(),
+            agent: super::ID.to_string(),
             model: self.model.clone(),
             effort: self.effort.clone(),
             repo: repos.resolve(&self.cwd),

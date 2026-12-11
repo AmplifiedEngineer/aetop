@@ -15,7 +15,7 @@
 //! No prompt, path or tool input leaves the file, and nothing is stored but
 //! the name. The pass is a no-op while no row says `custom`.
 
-use crate::claude_code::read_lines;
+use crate::harness::claude_code::source::read_lines;
 use crate::otlp::safe_text;
 use crate::util::store::{params, Connection};
 use serde_json::Value;

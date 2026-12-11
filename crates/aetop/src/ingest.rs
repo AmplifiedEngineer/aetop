@@ -5,7 +5,6 @@
 //! account, write them, and advance the watermark, all in one transaction. A
 //! failure anywhere leaves both the rows and the watermark untouched.
 
-use super::claude_code::ClaudeCodeSource;
 use super::db;
 use super::{Events, UsageSource};
 use crate::util::store::{Connection, Transaction, TransactionBehavior};
@@ -17,6 +16,15 @@ pub struct IngestStats {
     pub usage_updated: usize,
     pub tools_inserted: usize,
     pub duplicates_skipped: usize,
+}
+
+impl IngestStats {
+    pub fn add(&mut self, other: &IngestStats) {
+        self.usage_inserted += other.usage_inserted;
+        self.usage_updated += other.usage_updated;
+        self.tools_inserted += other.tools_inserted;
+        self.duplicates_skipped += other.duplicates_skipped;
+    }
 }
 
 /// The watermark trails the clock by this much, so a message stamped when its
@@ -134,8 +142,8 @@ fn write_events(
     Ok(newest)
 }
 
-/// Set once a first-run backfill has read every transcript.
-const BACKFILL_DONE: &str = "backfill-complete:claude-code";
+/// Prefix of the marker set once a first-run backfill has read every transcript.
+const BACKFILL_DONE_PREFIX: &str = "backfill-complete:";
 
 /// Transcripts read per batch, at most, and the bytes that end a batch early.
 const BATCH_FILES: usize = 250;
@@ -151,18 +159,22 @@ const BATCH_BYTES: u64 = 64 * 1024 * 1024;
 /// file counts only. It returns false to stop: the batches so far stay
 /// committed and the watermark does not move, so the next run resumes.
 pub fn ingest_claude(
-    source: &ClaudeCodeSource,
+    source: &dyn UsageSource,
     account: &str,
     conn: &Connection,
     on_batch: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<IngestStats, String> {
     let name = source.name();
-    if db::get_watermark(conn, name)? > 0 || db::get_watermark(conn, BACKFILL_DONE)? > 0 {
+    let backfill_done = format!("{BACKFILL_DONE_PREFIX}{name}");
+    let Some(batched) = source.file_batches() else {
+        return ingest(source, account, conn);
+    };
+    if db::get_watermark(conn, name)? > 0 || db::get_watermark(conn, &backfill_done)? > 0 {
         return ingest(source, account, conn);
     }
     let started = crate::util::time::now_secs();
-    let mut files: Vec<(PathBuf, i64, u64)> = source
-        .files()
+    let mut files: Vec<(PathBuf, i64, u64)> = batched
+        .batch_files()
         .into_iter()
         .map(|f| {
             let meta = std::fs::metadata(&f).ok();
@@ -195,7 +207,7 @@ pub fn ingest_claude(
         rest = later;
         let mut paths: Vec<PathBuf> = batch.iter().map(|b| b.0.clone()).collect();
         paths.sort();
-        let events = source.events_from_files(&paths, 0, super::claude_code::worker_count());
+        let events = batched.read_batch(&paths);
         let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
             .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;
         write_events(&tx, events, account, name, 0, &mut stats)?;
@@ -213,7 +225,7 @@ pub fn ingest_claude(
         .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;
     let newest = db::newest_usage_of(&tx, name)?;
     db::raise_watermark(&tx, name, newest.min(started - WATERMARK_SAFETY_SECS))?;
-    db::raise_watermark(&tx, BACKFILL_DONE, 1)?;
+    db::raise_watermark(&tx, &backfill_done, 1)?;
     db::clear_backfilled_files(&tx)?;
     tx.commit()
         .map_err(|e| format!("failed to commit ingest transaction: {e}"))?;
@@ -222,7 +234,7 @@ pub fn ingest_claude(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::claude_code::ClaudeCodeSource;
+    use crate::harness::claude_code::source::ClaudeCodeSource;
     use crate::util::scratch_dir;
     use crate::{Events, ToolInvocationEvent, ToolKind, UsageEvent};
     use std::fs;

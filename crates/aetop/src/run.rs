@@ -6,14 +6,13 @@
 
 use super::account::{account_label, UNKNOWN_ACCOUNT};
 use super::backfill;
-use super::claude_code::ClaudeCodeSource;
-use super::codex::CodexSource;
 use super::db::{load_tool_events, load_usage_events, open_db};
+use super::harness::{self, claude_code, codex};
 use super::ingest::{ingest, ingest_claude, IngestStats};
 use super::limits_source;
 use super::query::Range;
 use super::summary;
-use super::UsageEvent;
+use super::{UsageEvent, UsageSource};
 use crate::util::store::Connection;
 use std::path::{Path, PathBuf};
 
@@ -86,27 +85,37 @@ pub fn ingest_into(
     conn: &Connection,
     on_batch: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<IngestStats, String> {
-    let source = ClaudeCodeSource::new(paths.claude_projects.clone());
-    backfill::run_once(&source, conn)?;
-    backfill::run_request_ids_once(&source, conn)?;
-    if let Some(dir) = paths.db.parent() {
-        super::session_account::import(conn, dir)?;
-        super::session_account::repair_joined_keys(conn)?;
-    }
-    let account = account_label(&paths.claude_json);
-    let mut stats = ingest_claude(&source, &account, conn, on_batch)?;
-    if paths.codex_sessions.is_dir() {
-        let codex = CodexSource::new(paths.codex_sessions.clone());
-        let more = ingest(&codex, UNKNOWN_ACCOUNT, conn)?;
-        stats.usage_inserted += more.usage_inserted;
-        stats.usage_updated += more.usage_updated;
-        stats.tools_inserted += more.tools_inserted;
-        stats.duplicates_skipped += more.duplicates_skipped;
+    let mut stats = IngestStats::default();
+    for harness in harness::registry() {
+        let source = harness.transcripts(paths);
+        let ingested = match harness.id() {
+            claude_code::ID => ingest_claude_code(paths, &*source, conn, on_batch)?,
+            codex::ID if paths.codex_sessions.is_dir() => ingest(&*source, UNKNOWN_ACCOUNT, conn)?,
+            codex::ID => IngestStats::default(),
+            other => return Err(format!("no ingest steps for the harness `{other}`")),
+        };
+        stats.add(&ingested);
     }
     // Telemetry never changes the totals; a failure here leaves transcripts as the source.
     let _ = super::agent_names::resolve_custom(conn, &paths.claude_projects);
     let _ = super::reconcile::reconcile(conn, crate::util::time::now_secs());
     Ok(stats)
+}
+
+fn ingest_claude_code(
+    paths: &Paths,
+    source: &dyn UsageSource,
+    conn: &Connection,
+    on_batch: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<IngestStats, String> {
+    backfill::run_once(source, conn)?;
+    backfill::run_request_ids_once(source, conn)?;
+    if let Some(dir) = paths.db.parent() {
+        super::session_account::import(conn, dir)?;
+        super::session_account::repair_joined_keys(conn)?;
+    }
+    let account = account_label(&paths.claude_json);
+    ingest_claude(source, &account, conn, on_batch)
 }
 
 /// The account key behind an `--account` value, or `None` without the flag.
