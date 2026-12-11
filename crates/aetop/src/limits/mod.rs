@@ -16,6 +16,9 @@ use super::query::{day_of, month_first_day, utc_month_bounds, week_first_day, We
 use super::UsageEvent;
 use serde_json::{json, Value};
 
+pub mod source;
+pub mod store;
+
 const SECONDS_PER_HOUR: i64 = 3600;
 const SECONDS_PER_MINUTE: i64 = 60;
 const HOUR: f64 = SECONDS_PER_HOUR as f64;
@@ -120,6 +123,8 @@ pub enum Origin {
     /// Read from the usage numbers Claude Code caches in its config file.
     /// The age of that cache is shown next to it.
     Cached,
+    /// Read by aetop's own poller or ingest, from the named source.
+    Reported(&'static str),
 }
 
 impl Origin {
@@ -128,6 +133,7 @@ impl Origin {
             Origin::Measured => "measured",
             Origin::Manual => "manual",
             Origin::Cached => "cached",
+            Origin::Reported(_) => "reported",
         }
     }
 }

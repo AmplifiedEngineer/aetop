@@ -18,9 +18,9 @@ use std::time::Duration;
 /// The usage database layout this build writes (2 added the `machine` column,
 /// 3 the one-row `machine` table, 4 the `session_account_spans` table, 5 the
 /// sync tables and the `usage_events_all` view, 6 the `request_id` column, 7 the
-/// `session_state` table). A database without the row counts as version 0 and
-/// is stamped on open.
-pub const SCHEMA_VERSION: i64 = 7;
+/// `session_state` table, 8 the `limits` table). A database without the row
+/// counts as version 0 and is stamped on open.
+pub const SCHEMA_VERSION: i64 = 8;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS usage_events (
@@ -166,6 +166,11 @@ fn open_prepared(path: &Path) -> Result<Connection, String> {
         BUSY_TIMEOUT,
     )
     .map_err(|e| format!("failed to create the session state table: {e}"))?;
+    retry_busy(
+        || conn.execute_batch(super::limits::store::SCHEMA_SQL),
+        BUSY_TIMEOUT,
+    )
+    .map_err(|e| format!("failed to create the limits table: {e}"))?;
     Ok(conn)
 }
 
@@ -812,7 +817,7 @@ mod tests {
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
-        assert_eq!(SCHEMA_VERSION, 7);
+        assert_eq!(SCHEMA_VERSION, 8);
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE name LIKE 'sync_%' OR name IN ('usage_events_remote', 'account_aliases', 'usage_events_all') ORDER BY name")
             .unwrap()
@@ -835,7 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_6_database_gains_the_session_state_table_and_is_stamped_7() {
+    fn a_version_6_database_gains_the_session_state_table_and_is_stamped_current() {
         // Arrange: a database as version 6 left it, without the table.
         let path = scratch_dir("usage-schema-v6").join("usage.db");
         let conn = open_db(&path).unwrap();
@@ -856,7 +861,35 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(stored_schema_version(&path), Some("7".to_string()));
+        assert_eq!(
+            stored_schema_version(&path),
+            Some(SCHEMA_VERSION.to_string())
+        );
+    }
+
+    #[test]
+    fn a_version_7_database_gains_the_limits_table_and_is_stamped_8() {
+        // Arrange: a database as version 7 left it, without the table.
+        let path = scratch_dir("usage-schema-v7").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS limits;
+             UPDATE meta SET value = '7' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let conn = open_db(&path).unwrap();
+
+        // Assert
+        conn.execute(
+            "INSERT INTO limits (harness, window, source, used_percent, resets_at, read_at)
+             VALUES ('claude-code', 'five_hour', 'probe', 10.0, 100, 5)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(stored_schema_version(&path), Some("8".to_string()));
     }
 
     #[test]
@@ -1018,6 +1051,7 @@ mod tests {
                 "account_assignment_rows",
                 "account_assignments",
                 "account_names",
+                "limits",
                 "machine",
                 "meta",
                 "session_account_spans",

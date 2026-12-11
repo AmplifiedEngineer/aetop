@@ -109,6 +109,7 @@ const AHEAD_WARN_POINTS: f64 = 10.0;
 
 const GLYPH_MEASURED: &str = "m";
 const GLYPH_CACHED: &str = "c";
+const GLYPH_REPORTED: &str = "r";
 const GLYPH_MANUAL: &str = "u";
 const GLYPH_HISTORY: &str = "h";
 
@@ -195,6 +196,7 @@ fn origin_glyph(origin: Origin) -> &'static str {
         Origin::Measured => GLYPH_MEASURED,
         Origin::Cached => GLYPH_CACHED,
         Origin::Manual => GLYPH_MANUAL,
+        Origin::Reported(_) => GLYPH_REPORTED,
     }
 }
 
@@ -442,6 +444,7 @@ fn tag(
         (Origin::Measured, _) => "measured".to_string(),
         // A manual budget is counted from this machine's transcripts, plus the
         // synced events of other machines when there are any.
+        (Origin::Reported(source), _) => source.to_string(),
         (Origin::Manual, _) if all_machines => "manual, all machines".to_string(),
         (Origin::Manual, _) => "manual, local".to_string(),
         (Origin::Cached, _) => match cache_age {

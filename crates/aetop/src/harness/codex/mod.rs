@@ -7,6 +7,7 @@ pub mod setup;
 pub mod source;
 
 use super::{Harness, JoinKey};
+use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::UsageSource;
@@ -30,5 +31,9 @@ impl Harness for Codex {
 
     fn setup(&self) -> Box<dyn HarnessSetup> {
         Box::new(setup::CodexSetup)
+    }
+
+    fn limits(&self, _paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
+        Vec::new()
     }
 }
