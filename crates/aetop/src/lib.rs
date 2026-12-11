@@ -54,6 +54,7 @@ pub mod session_account;
 pub mod session_state;
 pub mod session_view;
 pub mod sessions;
+pub mod setup;
 pub mod spend;
 pub mod summary;
 pub mod sync_tables;

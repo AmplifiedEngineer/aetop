@@ -1,0 +1,10 @@
+# Codex config, edited by hand.
+model = "gpt-5"  # default model
+approval_policy = "on-request"
+
+[projects."/work/app"]
+trust_level = "trusted"
+
+[tui]
+# Show a desktop note when a turn ends.
+notifications = true
