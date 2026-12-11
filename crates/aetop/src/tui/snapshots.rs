@@ -2107,3 +2107,62 @@ fn the_header_keeps_no_row_for_budget_data_that_does_not_exist() {
         3
     );
 }
+
+/// A scratch home holding only aetop's own store, with the given sessions in it.
+fn sessions_home(tag: &str, sessions: &[(&str, i64, &str, &str)]) -> crate::run::Paths {
+    use crate::session_state::{upsert, Status};
+    let home = crate::util::scratch_dir(tag);
+    let paths = crate::run::Paths::from_home(&home);
+    let conn = crate::db::open_db(&paths.db).unwrap();
+    for (id, ago, repo, branch) in sessions {
+        let mut e = event_at(NOW, *ago, id, "claude-opus-5", repo, 0.75);
+        e.branch = (*branch).into();
+        crate::db::upsert_usage_event(&conn, &e).unwrap();
+    }
+    if let Some((id, ago, ..)) = sessions.first() {
+        upsert(&conn, id, "claude-code", Status::Working, NOW - ago).unwrap();
+    }
+    if let Some((id, ago, ..)) = sessions.get(1) {
+        upsert(&conn, id, "claude-code", Status::Stopped, NOW - ago).unwrap();
+    }
+    paths
+}
+
+fn draw_sessions(paths: &crate::run::Paths, width: u16, height: u16) -> String {
+    let (records, read_at) = crate::tui::read_sessions(&paths.db).unwrap();
+    let mut view = crate::tui::sessions_view::SessionsView::default();
+    view.refresh(records, read_at.min(NOW));
+    let pal = Theme::Standard.palette(ColorDepth::detect(None, None));
+    draw_with(width, height, |f| {
+        crate::tui::sessions_view::render(f, &view, &pal, NOW, Icon::Off)
+    })
+    .0
+}
+
+#[test]
+fn the_sessions_panel_lists_a_working_and_a_stopped_session_with_repo_and_branch() {
+    let paths = sessions_home(
+        "snap-sessions",
+        &[
+            ("ws-working-1", 30, "alpha", "feat/x"),
+            ("ws-stopped-2", 3_600, "beta", "main"),
+        ],
+    );
+    check("sessions_two_100x16", &draw_sessions(&paths, 100, 16));
+}
+
+#[test]
+fn the_sessions_panel_for_an_empty_store_shows_the_empty_state() {
+    let paths = sessions_home("snap-sessions-empty", &[]);
+    check("sessions_empty_100x10", &draw_sessions(&paths, 100, 10));
+}
+
+#[test]
+fn the_sessions_panel_draws_one_session_on_a_fresh_home() {
+    let paths = sessions_home("snap-sessions-bare", &[("ws-only-1", 90, "alpha", "main")]);
+    let text = draw_sessions(&paths, 100, 10);
+    assert!(
+        text.contains("ws-only-") && text.contains("alpha"),
+        "{text}"
+    );
+}
