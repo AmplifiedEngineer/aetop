@@ -23,6 +23,7 @@ pub const KEYS: &[&str] = &[
     "usage.ui.state",
     IDLE_MINUTES_KEY,
     CLAUDE_COMMAND_KEY,
+    CLAUDE_INTERVAL_KEY,
 ];
 
 /// Minutes of silence after which the collector stops. 0 means never.
@@ -32,6 +33,9 @@ const SECS_PER_MINUTE: u64 = 60;
 /// The `claude` program the `/usage` probe runs; empty means look it up on the
 /// search path.
 const CLAUDE_COMMAND_KEY: &str = "limits.claude.command";
+/// Minutes between two reads of Claude Code's limits while it is in use.
+const CLAUDE_INTERVAL_KEY: &str = "limits.claude.intervalMinutes";
+const DEFAULT_CLAUDE_INTERVAL_MINUTES: u64 = 5;
 
 /// The built-in default of `key`, `None` for a key that is not a usage key.
 pub fn default_value(key: &str) -> Option<Value> {
@@ -45,6 +49,7 @@ pub fn default_value(key: &str) -> Option<Value> {
         "usage.ui.layout" | "usage.ui.state" => Value::from(""),
         IDLE_MINUTES_KEY => Value::from(DEFAULT_IDLE_MINUTES),
         CLAUDE_COMMAND_KEY => Value::from(""),
+        CLAUDE_INTERVAL_KEY => Value::from(DEFAULT_CLAUDE_INTERVAL_MINUTES),
         _ => return None,
     })
 }
@@ -83,6 +88,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
         },
         "usage.maskAccount" if !value.is_boolean() => Err("expected true or false".into()),
         "usage.maskAccount" => Ok(()),
+        CLAUDE_INTERVAL_KEY if value.as_u64().is_some_and(|minutes| minutes > 0) => Ok(()),
+        CLAUDE_INTERVAL_KEY => Err("expected a whole number of minutes, 1 or more".into()),
         CLAUDE_COMMAND_KEY if value.is_string() => Ok(()),
         CLAUDE_COMMAND_KEY => Err("expected the path of the claude program, or empty".into()),
         IDLE_MINUTES_KEY if value.as_u64().is_some() => Ok(()),
@@ -101,6 +108,15 @@ pub fn collector_idle_seconds(home: &Path) -> u64 {
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_IDLE_MINUTES);
     minutes.saturating_mul(SECS_PER_MINUTE)
+}
+
+/// Seconds between two reads of Claude Code's limits, from
+/// `limits.claude.intervalMinutes`.
+pub fn claude_limits_interval_seconds(home: &Path) -> i64 {
+    let minutes = resolve(home, CLAUDE_INTERVAL_KEY)
+        .and_then(|v| v.as_u64())
+        .unwrap_or(DEFAULT_CLAUDE_INTERVAL_MINUTES);
+    i64::try_from(minutes.saturating_mul(SECS_PER_MINUTE)).unwrap_or(i64::MAX)
 }
 
 /// The `claude` program from `limits.claude.command`, `None` when it is unset.
@@ -463,5 +479,37 @@ mod tests {
         // Assert
         assert_eq!(refused, [true, true, true]);
         assert_eq!(collector_idle_seconds(&h), 1800);
+    }
+
+    #[test]
+    fn the_limits_poll_every_five_minutes_unless_the_setting_says_otherwise() {
+        // Arrange
+        let h = home("cfg-limits-interval");
+
+        // Act
+        let by_default = claude_limits_interval_seconds(&h);
+        save_app(&h, "limits.claude.intervalMinutes", &Value::from(2)).unwrap();
+        let set = claude_limits_interval_seconds(&h);
+
+        // Assert
+        assert_eq!(by_default, 300);
+        assert_eq!(set, 120);
+    }
+
+    #[test]
+    fn a_limits_interval_that_is_not_a_whole_number_of_minutes_above_zero_is_refused_or_ignored() {
+        // Arrange
+        let h = home("cfg-limits-interval-bad");
+
+        // Act
+        let refused: Vec<_> = [Value::from("soon"), Value::from(0), Value::from(1.5)]
+            .iter()
+            .map(|v| save_app(&h, "limits.claude.intervalMinutes", v).is_err())
+            .collect();
+        put_unchecked(&h, "limits.claude.intervalMinutes", Value::from(0));
+
+        // Assert
+        assert_eq!(refused, [true, true, true]);
+        assert_eq!(claude_limits_interval_seconds(&h), 300);
     }
 }

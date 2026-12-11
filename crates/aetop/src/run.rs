@@ -9,11 +9,13 @@ use super::backfill;
 use super::db::{load_tool_events, load_usage_events, open_db};
 use super::harness::{self, claude_code, codex};
 use super::ingest::{ingest, ingest_claude, IngestStats};
+use super::limits::poller::store_first_fresh;
 use super::limits_source;
 use super::query::Range;
 use super::summary;
 use super::{UsageEvent, UsageSource};
 use crate::util::store::Connection;
+use crate::util::time::SystemClock;
 use std::path::{Path, PathBuf};
 
 /// Where Claude Code's and Codex's data and the usage store live for one home.
@@ -93,7 +95,13 @@ pub fn ingest_into(
         let source = harness.transcripts(paths);
         let ingested = match harness.id() {
             claude_code::ID => ingest_claude_code(paths, &*source, conn, on_batch)?,
-            codex::ID if paths.codex_sessions.is_dir() => ingest(&*source, UNKNOWN_ACCOUNT, conn)?,
+            codex::ID if paths.codex_sessions.is_dir() => {
+                let ingested = ingest(&*source, UNKNOWN_ACCOUNT, conn)?;
+                // The rollouts carry the plan windows too, so they are read
+                // with the transcripts instead of on a timer.
+                store_first_fresh(conn, &harness.limits(paths), &SystemClock);
+                ingested
+            }
             codex::ID => IngestStats::default(),
             other => return Err(format!("no ingest steps for the harness `{other}`")),
         };
@@ -285,5 +293,58 @@ mod limit_reading_tests {
 
         // Assert
         assert_eq!(sources.readings, vec![reading("claude-code", NOW - 60)]);
+    }
+
+    #[test]
+    fn ingesting_codex_rollouts_stores_their_fresh_limit_readings() {
+        // Arrange
+        let paths = crate::util::scratch_paths("codex-limits-ingest");
+        let now = crate::util::time::now_secs();
+        let day = paths.codex_sessions.join("2026/12/10");
+        std::fs::create_dir_all(&day).unwrap();
+        let reading = |read_at: i64| {
+            format!(
+                r#"{{"timestamp":"{}","type":"event_msg","payload":{{"type":"token_count","info":null,"rate_limits":{{"primary":{{"used_percent":30.0,"window_minutes":300,"resets_at":{}}}}}}}}}"#,
+                crate::util::time::iso_utc(read_at),
+                now + 3_600
+            )
+        };
+        let name = "rollout-2026-12-10T09-00-00-0199bbbb-0000-7000-8000-000000000009.jsonl";
+        std::fs::write(day.join(name), reading(now - 60) + "\n").unwrap();
+        let conn = crate::db::open_db(&paths.db).unwrap();
+
+        // Act
+        ingest_into(&paths, &conn, &mut |_, _| true).unwrap();
+
+        // Assert
+        let shown = crate::limits::store::fresh_rows(&conn, "codex", now).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].used_percent, 30.0);
+    }
+
+    #[test]
+    fn ingesting_a_rollout_whose_reading_is_old_stores_nothing() {
+        // Arrange
+        let paths = crate::util::scratch_paths("codex-limits-ingest-old");
+        let now = crate::util::time::now_secs();
+        let day = paths.codex_sessions.join("2026/12/10");
+        std::fs::create_dir_all(&day).unwrap();
+        let old = crate::util::time::iso_utc(now - 3_600);
+        let line = format!(
+            r#"{{"timestamp":"{old}","type":"event_msg","payload":{{"type":"token_count","info":null,"rate_limits":{{"primary":{{"used_percent":30.0,"window_minutes":300,"resets_at":{}}}}}}}}}"#,
+            now + 3_600
+        );
+        let name = "rollout-2026-12-10T09-00-00-0199bbbb-0000-7000-8000-000000000008.jsonl";
+        std::fs::write(day.join(name), line + "\n").unwrap();
+        let conn = crate::db::open_db(&paths.db).unwrap();
+
+        // Act
+        ingest_into(&paths, &conn, &mut |_, _| true).unwrap();
+
+        // Assert
+        let stored: i64 = conn
+            .query_row("SELECT COUNT(*) FROM limits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, 0);
     }
 }

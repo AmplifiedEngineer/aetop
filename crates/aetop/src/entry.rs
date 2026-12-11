@@ -176,7 +176,13 @@ pub fn run(
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let idle = super::collector::idle_seconds(&paths.home, idle_seconds);
-            super::collector::run_collect(paths, port, idle, &stop)
+            super::collector::run_collect(
+                paths,
+                port,
+                idle,
+                &stop,
+                super::collector::LimitsPlan::production(paths),
+            )
         }
         Some(UsageCommand::Account { command, .. }) => super::account_cmd::run(paths, &command),
         Some(UsageCommand::Machine { name }) => super::machine::run(paths, name.as_deref()),

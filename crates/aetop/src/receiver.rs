@@ -14,6 +14,7 @@
 //! `POST /v1/heartbeat` with the token tells it a client is still using it.
 
 use super::heartbeat::Heartbeat;
+use super::limits::activity::{Activity, KeepAlive};
 use super::otlp;
 use super::writer::{self, Job, Kind};
 use crate::util::store::Connection;
@@ -61,6 +62,10 @@ pub struct Config {
     pub idle_poll: Duration,
     /// The writer prunes telemetry rows past these limits every few hours.
     pub prune: Option<super::telemetry_db::Retention>,
+    /// Set to the clock's seconds at every real request, for the limits poller.
+    pub activity: Activity,
+    /// Keeps the collector from idling out while it answers true.
+    pub keep_alive: Option<KeepAlive>,
 }
 
 /// A parsed request: the path (no query) and the body.
@@ -376,6 +381,9 @@ struct Shared {
     live: AtomicUsize,
     /// The idle clock's seconds at the last real request.
     last_activity: AtomicI64,
+    /// The wall clock's seconds at the last real request, which the limits
+    /// poller reads.
+    activity: Activity,
     addr: SocketAddr,
     /// The wall clock, for the timestamps stored with rows.
     now: SharedClock,
@@ -406,11 +414,20 @@ impl Shared {
             }),
             live: AtomicUsize::new(0),
             last_activity: AtomicI64::new(idle_clock.now_secs()),
+            activity: Activity::new(now.now_secs()),
             addr,
             now,
             idle_clock,
             hang: super::daemon::test_hang(),
         }
+    }
+
+    /// Records requests on `activity`, which another thread reads, instead of
+    /// on a clock of its own.
+    fn sharing(mut self, activity: Activity) -> Self {
+        activity.touch(self.now.now_secs());
+        self.activity = activity;
+        self
     }
 
     fn jobs(&self) -> Option<SyncSender<Job>> {
@@ -430,6 +447,7 @@ impl Shared {
     fn touch(&self) {
         self.last_activity
             .store(self.idle_clock.now_secs(), Ordering::SeqCst);
+        self.activity.touch(self.now.now_secs());
     }
 
     fn quiet_for(&self) -> Duration {
@@ -495,17 +513,14 @@ fn serve_timed(
 ) -> std::io::Result<&'static str> {
     let addr = listener.local_addr()?;
     let (jobs, writer) = writer::spawn(conn, cfg.prune, Arc::clone(&now), Arc::clone(stop));
-    let shared = Arc::new(Shared::new(
-        addr,
-        jobs,
-        cfg.token.clone(),
-        stop,
-        now,
-        idle_clock,
-    ));
+    let shared = Arc::new(
+        Shared::new(addr, jobs, cfg.token.clone(), stop, now, idle_clock)
+            .sharing(cfg.activity.clone()),
+    );
     let watch = cfg.idle.map(|limit| IdleWatch {
         limit,
         poll: cfg.idle_poll,
+        keep_alive: cfg.keep_alive.clone(),
     });
     serve_with_writer(listener, &shared, writer, watch)
 }
@@ -514,6 +529,7 @@ fn serve_timed(
 struct IdleWatch {
     limit: Duration,
     poll: Duration,
+    keep_alive: Option<KeepAlive>,
 }
 
 /// `run` while a thread waits on the writer: a writer that ends before
@@ -574,12 +590,25 @@ fn watch_idle(shared: &Shared, idle: &IdleWatch, finished: &Receiver<()>) {
             return;
         }
         let quiet = shared.quiet_for();
-        if quiet >= idle.limit {
+        // An open session is checked only once the quiet time is up, so a
+        // busy collector never reads the database for it.
+        let held = quiet >= idle.limit
+            && idle
+                .keep_alive
+                .as_ref()
+                .is_some_and(|open| open(shared.now.now_secs()));
+        if quiet >= idle.limit && !held {
             shared.idled.store(true, Ordering::SeqCst);
             shared.halt();
             return;
         }
-        match finished.recv_timeout((idle.limit - quiet).min(idle.poll)) {
+        // Past the limit with a session open, look again after one poll.
+        let wait = if held {
+            idle.poll
+        } else {
+            (idle.limit - quiet).min(idle.poll)
+        };
+        match finished.recv_timeout(wait) {
             Err(RecvTimeoutError::Timeout) => {}
             Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -716,6 +745,8 @@ mod tests {
             idle: None,
             idle_poll: IDLE_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         }
     }
 
@@ -906,6 +937,8 @@ mod tests {
             idle: Some(Duration::from_secs(2)),
             idle_poll: IDLE_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         };
         let stop = Arc::new(AtomicBool::new(false));
         let client = std::thread::spawn(move || {
@@ -1021,6 +1054,8 @@ mod tests {
             idle: Some(Duration::from_secs(2)),
             idle_poll: IDLE_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         };
         let stop = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
@@ -1087,6 +1122,8 @@ mod tests {
             idle,
             idle_poll: IDLE_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         }
     }
 
@@ -1285,6 +1322,8 @@ mod tests {
             idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
             idle_poll: TEST_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         };
         let server = Server::serve_on(conn, cfg, clock.clone());
         // Waits until the server has read the clock, so a test that moves it
@@ -1316,6 +1355,8 @@ mod tests {
             idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
             idle_poll: TEST_POLL,
             prune: None,
+            activity: Activity::default(),
+            keep_alive: None,
         };
         let (wall_for_server, idle_for_server) = (wall.clone(), idle_clock.clone());
         let mut server = Server::spawn(move |listener, stop| {
@@ -1382,6 +1423,126 @@ mod tests {
         assert_eq!(server.ended_within(SETTLE), None);
         clock.advance(1);
         assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    /// [`serve_clocked`] with the poller's shared activity and an open-session
+    /// check given.
+    fn serve_watched(
+        name: &str,
+        activity: &Activity,
+        keep_alive: Option<KeepAlive>,
+    ) -> (Server, Arc<FakeClock>, Connection) {
+        let (conn, reader) = db(name);
+        let clock = FakeClock::at(CLOCK_START);
+        let cfg = Config {
+            token: Some("tok".into()),
+            idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
+            idle_poll: TEST_POLL,
+            prune: None,
+            activity: activity.clone(),
+            keep_alive,
+        };
+        let server = Server::serve_on(conn, cfg, clock.clone());
+        assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
+        (server, clock, reader)
+    }
+
+    #[test]
+    fn every_real_request_stamps_the_shared_activity_with_the_clock() {
+        // Arrange
+        let activity = Activity::default();
+        let (server, clock, _reader) = serve_watched("receiver-activity", &activity, None);
+        clock.advance(100);
+
+        // Act
+        let (status, _) = post(server.port, HEARTBEAT, &[AUTH], BEAT);
+
+        // Assert
+        assert_eq!(status, 200);
+        assert_eq!(activity.last(), CLOCK_START + 100);
+    }
+
+    #[test]
+    fn an_open_session_keeps_the_collector_up_past_the_idle_limit_until_it_closes() {
+        // Arrange
+        let open = Arc::new(AtomicBool::new(true));
+        let keep_alive: KeepAlive = {
+            let open = Arc::clone(&open);
+            Arc::new(move |_now| open.load(Ordering::SeqCst))
+        };
+        let (mut server, clock, _reader) = serve_watched(
+            "receiver-keep-alive",
+            &Activity::default(),
+            Some(keep_alive),
+        );
+
+        // Act
+        clock.advance(IDLE_LIMIT + 600);
+        let while_open = server.ended_within(SETTLE);
+        open.store(false, Ordering::SeqCst);
+
+        // Assert
+        assert_eq!(while_open, None);
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    /// A collector on a database file that holds one session row, with the
+    /// production open-session check on the same file. The clock has moved
+    /// forty minutes past the row, so the collector is past its idle limit.
+    fn serve_with_session(
+        name: &str,
+        status: crate::session_state::Status,
+    ) -> (Server, Arc<FakeClock>) {
+        let path = crate::util::scratch_dir(name).join("usage.db");
+        let writer = crate::db::open_db(&path).unwrap();
+        migrate_up(&writer).unwrap();
+        let other = crate::db::open_db(&path).unwrap();
+        let forty_minutes = 40 * 60;
+        crate::session_state::upsert(&other, "s1", "claude-code", status, CLOCK_START).unwrap();
+        let keep_alive = crate::limits::activity::keep_alive_while_open(other);
+        let clock = FakeClock::at(CLOCK_START);
+        let cfg = Config {
+            token: Some("tok".into()),
+            idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
+            idle_poll: TEST_POLL,
+            prune: None,
+            activity: Activity::default(),
+            keep_alive: Some(keep_alive),
+        };
+        let server = Server::serve_on(writer, cfg, clock.clone());
+        assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
+        clock.advance(forty_minutes);
+        (server, clock)
+    }
+
+    #[test]
+    fn a_working_row_forty_minutes_old_keeps_the_collector_running_at_the_idle_limit() {
+        // Arrange
+        let (mut server, _clock) = serve_with_session(
+            "receiver-working-row",
+            crate::session_state::Status::Working,
+        );
+
+        // Act
+        let ended = server.ended_within(SETTLE);
+
+        // Assert
+        assert_eq!(ended, None);
+    }
+
+    #[test]
+    fn only_stopped_rows_let_the_collector_exit_at_the_idle_limit() {
+        // Arrange
+        let (mut server, _clock) = serve_with_session(
+            "receiver-stopped-row",
+            crate::session_state::Status::Stopped,
+        );
+
+        // Act
+        let ended = server.ended_within(PROMPT);
+
+        // Assert
+        assert_eq!(ended, Some("idle"));
     }
 
     #[test]

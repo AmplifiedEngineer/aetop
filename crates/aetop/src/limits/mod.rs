@@ -16,6 +16,8 @@ use super::query::{day_of, month_first_day, utc_month_bounds, week_first_day, We
 use super::UsageEvent;
 use serde_json::{json, Value};
 
+pub mod activity;
+pub mod poller;
 pub mod source;
 pub mod store;
 
