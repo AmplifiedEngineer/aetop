@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Sessions management view (ADR-0024, stage 2): a full screen table of
-//! recent sessions over the same records the Sessions panel will read. It is read
-//! only. A suggestion is shown for the selected session and nothing is ever
-//! done to a session, a worktree or a pane from here.
+//! The Sessions view: a full screen table of recent sessions from aetop's own
+//! store. It is read only: nothing is ever done to a session from here.
 //!
 //! The view is kept apart from `App` so the usage panels stay untouched: the
 //! event loop owns an `Option<SessionsView>`, routes keys to it while it is
@@ -13,7 +11,7 @@
 use super::fmt::fit;
 use super::theme::Palette;
 use crate::query::{clock, short_id};
-use crate::session_view::{age, link_label, tokens, worktree_label, Record, State};
+use crate::session_view::{age, tokens, Record, State};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
@@ -21,8 +19,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
-/// Seconds between re-reads while the view is open. Each read asks `gh`, so
-/// it is slower than the usage refresh.
+/// Seconds between re-reads while the view is open.
 pub const REFRESH_SECONDS: u64 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +28,7 @@ pub enum Order {
     Activity,
     /// Grouped by repo, newest first inside a repo.
     Repo,
-    /// Needs attention first, then done, stale, idle, working.
+    /// Waiting first, then working, stopped, and sessions no hook reported on.
     State,
 }
 
@@ -86,19 +83,11 @@ impl Default for SessionsView {
 }
 
 fn state_rank(r: &Record) -> u8 {
-    if r.needs_attention {
-        return 0;
-    }
     match r.state {
-        // `Crashed` always needs attention, so it leaves through the early
-        // return above; its rank here only completes the match.
-        State::Crashed => 1,
-        State::Done => 2,
-        State::Waiting => 3,
-        State::Stale => 4,
-        State::Idle => 5,
-        State::Working => 6,
-        State::Closed => 7,
+        Some(State::Waiting) => 0,
+        Some(State::Working) => 1,
+        Some(State::Stopped) => 2,
+        None => 3,
     }
 }
 
@@ -189,19 +178,14 @@ impl SessionsView {
 }
 
 fn state_ink(pal: &Palette, r: &Record) -> ratatui::style::Color {
-    if r.needs_attention {
-        return pal.color(pal.error);
-    }
     match r.state {
-        State::Working => pal.color(pal.live),
-        State::Idle | State::Closed => pal.color(pal.fg),
-        State::Waiting | State::Stale | State::Done => pal.color(pal.warn),
-        State::Crashed => pal.color(pal.error),
+        Some(State::Working) => pal.color(pal.live),
+        Some(State::Waiting) => pal.color(pal.warn),
+        Some(State::Stopped) | None => pal.color(pal.fg),
     }
 }
 
-/// Draws the whole screen: a table, the suggestion for the selected session,
-/// and the footer with the keys.
+/// Draws the whole screen: a table and the footer with the keys.
 pub fn render(
     frame: &mut Frame,
     view: &SessionsView,
@@ -212,12 +196,7 @@ pub fn render(
     let area = frame.area();
     let base = Style::default().fg(pal.color(pal.fg)).bg(pal.color(pal.bg));
     frame.buffer_mut().set_style(area, base);
-    let [body, hint, footer] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(2),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
     let plain = Style::default().fg(pal.color(pal.fg));
     let box_ink = Style::default().fg(pal.color(pal.box_proc));
     let title = Line::from(vec![
@@ -253,11 +232,7 @@ pub fn render(
         let wide = inner_width >= 100;
         let repo_w = if wide { 16 } else { 12 };
         let branch_w = if wide { 28 } else { 18 };
-        let wt_w = if wide { 22 } else { 14 };
-        let link_w = 18;
-        let head = [
-            "state", "session", "repo", "branch", "worktree", "link", "last", "ctx", "cost",
-        ];
+        let head = ["state", "session", "repo", "branch", "last", "ctx", "cost"];
         let header = Row::new(head.map(|h| {
             Cell::from(h).style(
                 Style::default()
@@ -270,12 +245,11 @@ pub fn render(
             .iter()
             .map(|r| {
                 Row::new([
-                    Cell::from(r.state.label()).style(Style::default().fg(state_ink(pal, r))),
+                    Cell::from(r.state.map_or("-", State::label))
+                        .style(Style::default().fg(state_ink(pal, r))),
                     Cell::from(short_id(&r.id)),
                     Cell::from(fit(&r.repo, repo_w)),
                     Cell::from(fit(&r.branch, branch_w)),
-                    Cell::from(fit(&worktree_label(r), wt_w)),
-                    Cell::from(fit(&link_label(r), link_w)),
                     Cell::from(age(r.last_activity, now)),
                     Cell::from(tokens(r.context_tokens)),
                     Cell::from(format!("${:.2}", r.cost_usd)),
@@ -287,8 +261,6 @@ pub fn render(
             Constraint::Length(8),
             Constraint::Length(repo_w as u16),
             Constraint::Length(branch_w as u16),
-            Constraint::Length(wt_w as u16),
-            Constraint::Length(link_w as u16),
             Constraint::Length(5),
             Constraint::Length(6),
             Constraint::Length(9),
@@ -305,28 +277,6 @@ pub fn render(
         let mut state = TableState::default().with_selected(Some(view.selected));
         frame.render_stateful_widget(table, body, &mut state);
     }
-    let suggestion = match view.current() {
-        Some(r) if !r.hint.is_empty() => {
-            let mark = if r.needs_attention { "! " } else { "" };
-            format!(" {mark}{}", r.hint)
-        }
-        Some(_) => " Nothing to suggest for this session.".to_string(),
-        None => String::new(),
-    };
-    let style = match view.current() {
-        Some(r) if r.needs_attention => Style::default().fg(pal.color(pal.error)),
-        _ => plain,
-    };
-    frame.render_widget(
-        Paragraph::new(vec![
-            Line::styled(fit(&suggestion, usize::from(hint.width)), style),
-            Line::styled(
-                " Suggestions only: nothing here closes, removes or stops anything.",
-                plain,
-            ),
-        ]),
-        hint,
-    );
     frame.render_widget(Paragraph::new(footer_line(view, pal, now)), footer);
 }
 
@@ -368,7 +318,6 @@ fn footer_line(view: &SessionsView, pal: &Palette, now: i64) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session_view::{Place, Pr, PrKind};
     use crate::tui::icon::Icon;
     use crate::tui::theme::{ColorDepth, Theme};
     use ratatui::backend::TestBackend;
@@ -377,38 +326,16 @@ mod tests {
 
     const NOW: i64 = 1_788_400_000;
 
-    fn record(id: &str, repo: &str, state: State, ago: i64, dirty: bool) -> Record {
-        let pr = (state == State::Done).then_some(Pr {
-            number: 540,
-            kind: PrKind::Merged,
-        });
-        let (needs_attention, hint) = match (state, dirty) {
-            (State::Done, true) => (true, "uncommitted changes, nothing is removed".to_string()),
-            (State::Done, false) => (false, "work landed: close this session".to_string()),
-            _ => (false, String::new()),
-        };
+    fn record(id: &str, repo: &str, state: Option<State>, ago: i64) -> Record {
         Record {
             id: id.into(),
             agent: "claude-code".into(),
             repo: repo.into(),
-            branch: "feat/536-x".into(),
-            place: Place {
-                cwd: Some("/w/r".into()),
-                worktree: Some("/w/r/536".into()),
-                convention: "cc",
-                dirty: Some(dirty),
-                ..Place::default()
-            },
-            issue: Some(536),
-            pr,
+            branch: "feat/x".into(),
             state,
             last_activity: NOW - ago,
             context_tokens: 182_000,
             cost_usd: 1.5,
-            unpriced: 0,
-            messages: 3,
-            needs_attention,
-            hint,
         }
     }
 
@@ -443,9 +370,9 @@ mod tests {
         let mut view = SessionsView::default();
         view.refresh(
             vec![
-                record("aaaaaaaa11", "projects", State::Working, 30, false),
-                record("bbbbbbbb22", "projects", State::Done, 7200, true),
-                record("cccccccc33", "other", State::Done, 9000, false),
+                record("aaaaaaaa11", "projects", Some(State::Working), 30),
+                record("bbbbbbbb22", "projects", Some(State::Stopped), 7200),
+                record("cccccccc33", "other", None, 9000),
             ],
             NOW,
         );
@@ -461,96 +388,84 @@ mod tests {
     }
 
     #[test]
-    fn every_column_the_suggestion_and_the_footer_are_drawn() {
+    fn every_column_and_the_footer_are_drawn_and_no_other_column_is() {
         let text = screen(&loaded(), 130, 20);
         for want in [
             "Sessions",
             "order: activity",
+            "state",
+            "session",
+            "repo",
+            "branch",
+            "last",
+            "ctx",
+            "cost",
             "working",
             "aaaaaaaa",
             "projects",
-            "feat/536-x",
-            "536 (cc)",
-            "PR #540 merged",
+            "feat/x",
             "182k",
             "$1.50",
-            "Suggestions only",
             "updated 01:46:40 UTC",
             "j/k",
             "refresh",
         ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
+        for gone in [
+            "worktree",
+            "link",
+            "PR #",
+            "issue #",
+            "Suggestions",
+            "attention",
+        ] {
+            assert!(!text.contains(gone), "unexpected {gone:?} in\n{text}");
+        }
     }
 
     #[test]
-    fn the_selected_session_shows_its_suggestion_and_attention_leads_in_state_order() {
-        let mut view = loaded();
-        view.key(key(KeyCode::Char('v')));
-        view.key(key(KeyCode::Char('v')));
-        assert_eq!(view.order, Order::State);
-        assert_eq!(view.records()[0].id, "bbbbbbbb22");
-        view.selected = 0;
-        assert!(screen(&view, 130, 20).contains("! uncommitted changes, nothing is removed"));
-    }
-
-    #[test]
-    fn the_state_order_ranks_the_seven_states() {
+    fn the_state_order_ranks_waiting_working_stopped_and_unreported() {
         let mut view = SessionsView::default();
         let states = [
-            State::Closed,
-            State::Working,
-            State::Idle,
-            State::Stale,
-            State::Waiting,
-            State::Done,
+            None,
+            Some(State::Stopped),
+            Some(State::Working),
+            Some(State::Waiting),
         ];
         let records = states
             .iter()
             .enumerate()
-            .map(|(i, state)| record(&format!("s{i}"), "projects", *state, 10, false))
+            .map(|(i, state)| record(&format!("s{i}"), "projects", *state, 10))
             .collect();
         view.refresh(records, NOW);
         view.order = Order::State;
         view.sort();
-        let got: Vec<State> = view.records().iter().map(|r| r.state).collect();
+        let got: Vec<Option<State>> = view.records().iter().map(|r| r.state).collect();
         assert_eq!(
             got,
             [
-                State::Done,
-                State::Waiting,
-                State::Stale,
-                State::Idle,
-                State::Working,
-                State::Closed,
+                Some(State::Waiting),
+                Some(State::Working),
+                Some(State::Stopped),
+                None,
             ]
         );
     }
 
     #[test]
-    fn every_state_draws_its_label_in_the_row() {
-        let rows = [
-            (State::Working, "│working aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Waiting, "│waiting aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Idle, "│idle    aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Stale, "│stale   aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Done, "│done    aaaaaaaa projects         feat/536-x                   536 (cc)               PR #540 merged     now   182k   $1.50     │"),
-            (State::Crashed, "│crashed aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Closed, "│closed  aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-        ];
-        for (state, want) in rows {
-            // Arrange
-            let mut view = SessionsView::default();
-            view.refresh(
-                vec![record("aaaaaaaa11", "projects", state, 30, false)],
-                NOW,
-            );
-            // Act
-            let text = screen(&view, 130, 20);
-            let row = text.lines().find(|l| l.contains("aaaaaaaa")).unwrap_or("");
-            // Assert
-            assert_eq!(row, want, "{state:?}");
-        }
+    fn a_session_with_no_branch_shows_none_and_one_with_no_state_shows_a_dash() {
+        // Arrange
+        let mut view = SessionsView::default();
+        let mut bare = record("aaaaaaaa11", "projects", None, 30);
+        bare.branch = String::new();
+        view.refresh(vec![bare], NOW);
+        // Act
+        let text = screen(&view, 100, 20);
+        let row = text.lines().find(|l| l.contains("aaaaaaaa")).unwrap_or("");
+        // Assert
+        assert!(row.contains("-       aaaaaaaa projects"), "{row}");
+        assert!(!row.contains("feat/x"), "{row}");
     }
 
     #[test]
@@ -585,10 +500,7 @@ mod tests {
         view.selected = 1;
         let id = view.records()[1].id.clone();
         let mut next = view.records().to_vec();
-        next.insert(
-            0,
-            record("dddddddd44", "projects", State::Working, 5, false),
-        );
+        next.insert(0, record("dddddddd44", "projects", Some(State::Working), 5));
         view.refresh(next, NOW + 30);
         assert_eq!(view.records()[view.selected].id, id);
     }
