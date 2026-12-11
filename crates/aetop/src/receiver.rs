@@ -1,21 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! A small local OTLP/HTTP receiver for Claude Code telemetry.
+//! A small local OTLP/HTTP receiver for coding agent telemetry.
 //!
 //! Hand rolled on `std::net` so no HTTP crate is added. It binds 127.0.0.1
 //! only, blocks in `accept` and gives each connection its own thread (capped),
 //! with hard limits (header size, body size, content type, request rate, read
 //! deadline), requires a bearer token when one is set, and answers
 //! `Connection: close` to every request. Only the JSON protocol is supported.
-//! `/v1/logs` and `/v1/metrics` are parsed by `otlp` (the attribute allowlist)
-//! and stored by the writer thread; `/v1/traces` is accepted and dropped.
+//! `/v1/logs` and `/v1/metrics` are read by each harness's decoder (an
+//! attribute allowlist) and stored by the writer thread; `/v1/traces` is
+//! accepted and dropped.
 //! `POST /v1/aetop/shutdown` with the token stops the collector, and
 //! `POST /v1/heartbeat` with the token tells it a client is still using it.
 
+use super::harness::telemetry;
 use super::heartbeat::Heartbeat;
 use super::limits::activity::{Activity, KeepAlive};
-use super::otlp;
 use super::writer::{self, Job, Kind};
 use crate::util::store::Connection;
 use crate::util::time::{MonotonicClock, SharedClock};
@@ -279,11 +280,11 @@ fn dispatch(jobs: &SyncSender<Job>, stop: &AtomicBool, req: &Request, now: i64) 
     let invalid = || (400, r#"{"error":"invalid OTLP JSON"}"#.to_string());
     let unavailable = || (503, r#"{"error":"store unavailable"}"#.to_string());
     let kind = match req.path.as_str() {
-        "/v1/metrics" => match otlp::parse_metrics(&req.body, now) {
+        "/v1/metrics" => match telemetry::decode_metrics(&req.body, now) {
             Ok(points) => Kind::Metrics(points),
             Err(_) => return invalid(),
         },
-        "/v1/logs" => match otlp::parse_events(&req.body, now) {
+        "/v1/logs" => match telemetry::decode_logs(&req.body, now) {
             Ok(rows) => Kind::Logs(rows),
             Err(_) => return invalid(),
         },
@@ -1934,5 +1935,39 @@ mod tests {
             assert_eq!(sessions.len(), *events, "{file}");
             assert!(sessions.iter().all(|s| *s == session), "{file}");
         }
+    }
+
+    #[test]
+    fn each_harness_reads_the_logs_it_recognises_and_the_rows_keep_their_agent() {
+        // Arrange
+        let (conn, reader) = db("receiver-two-harnesses");
+        let server = Server::serve(conn, token_cfg(None));
+        let content_type = noted("- Content type:");
+        let codex_bodies = [
+            "0004-v1-logs.body",
+            "0008-v1-logs.body",
+            "0009-v1-logs.body",
+        ];
+
+        // Act
+        let mut statuses = vec![post(server.port, "/v1/logs", &[AUTH], &logs_body("r1")).0];
+        for file in codex_bodies {
+            let body = std::fs::read(format!("{CODEX_FIXTURES}/{file}")).unwrap();
+            statuses.push(post_typed(server.port, "/v1/logs", &content_type, &body));
+        }
+
+        // Assert
+        assert_eq!(statuses, [200; 4]);
+        let by_agent: Vec<(String, i64)> = reader
+            .prepare("SELECT agent, COUNT(*) FROM telemetry_requests GROUP BY agent ORDER BY agent")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            by_agent,
+            [("claude-code".to_string(), 1), ("codex".to_string(), 3)]
+        );
     }
 }

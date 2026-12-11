@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::collector::{self, State};
+use crate::collector;
 use crate::run::Paths;
 use crate::setup::consent::Consent;
 use crate::setup::manifest::Setup;
@@ -61,14 +61,7 @@ fn env_of(settings: &Value) -> &Value {
 
 /// Names the collector port and token aetop's settings must carry.
 fn seed_collector_state(home: &Path, port: u16) {
-    let state = State {
-        port,
-        token: AETOP_TOKEN.to_string(),
-        ..State::default()
-    };
-    let path = collector::state_path(&Paths::from_home(home));
-    fs::create_dir_all(path.parent().expect("a parent")).expect("create the data folder");
-    fs::write(path, serde_json::to_vec(&state).expect("encode")).expect("write collector.json");
+    crate::setup::testing::seed_collector_state(home, port, AETOP_TOKEN);
 }
 
 fn manifest_on_disk(home: &Path) -> Value {

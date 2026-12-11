@@ -1,0 +1,8 @@
+# Codex config, edited by hand.
+model = "gpt-5"  # default model
+
+[otel]
+environment = "staging"  # a label, not an exporter
+
+[tui]
+notifications = true

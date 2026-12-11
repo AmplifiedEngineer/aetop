@@ -185,19 +185,23 @@ fn token_counts(e: &UsageEvent) -> [u64; 4] {
     ]
 }
 
-/// The telemetry requests of `session` that carry a cost, oldest first.
-pub(crate) fn session_batches(conn: &Connection, session: &str) -> Result<Vec<Batch>, String> {
+/// The telemetry requests of `agent` in `session` that carry a cost, oldest first.
+pub(crate) fn session_batches(
+    conn: &Connection,
+    session: &str,
+    agent: &str,
+) -> Result<Vec<Batch>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT model, input_tokens, output_tokens, cache_creation_tokens,
                     cache_read_tokens, cost_usd
              FROM telemetry_requests
-             WHERE session_id = ?1 AND cost_usd > 0
+             WHERE session_id = ?1 AND agent = ?2 AND cost_usd > 0
              ORDER BY timestamp, request_id",
         )
         .map_err(|e| format!("failed to prepare the session telemetry: {e}"))?;
     let rows = stmt
-        .query_map([session], |r| {
+        .query_map([session, agent], |r| {
             let tokens = |i| r.get::<_, i64>(i).map(|n| n.max(0) as u64);
             Ok(Batch {
                 model: r.get(0)?,
@@ -245,7 +249,7 @@ fn apply_session_costs(
         .collect();
     let mut costs: HashMap<String, f64> = HashMap::new();
     for session in sessions {
-        let batches = session_batches(conn, session)?;
+        let batches = session_batches(conn, session, agent)?;
         if batches.is_empty() {
             continue;
         }
@@ -357,7 +361,7 @@ fn orphans(conn: &Connection, from: i64, agent: &str) -> Result<Vec<Orphan>, Str
              FROM usage_events
              WHERE request_id = '' AND agent = ?2
                AND session_id IN (SELECT t.session_id FROM telemetry_requests t
-                                  WHERE t.timestamp >= ?1)",
+                                  WHERE t.timestamp >= ?1 AND t.agent = ?2)",
         )
         .map_err(|e| format!("failed to prepare the rows without a request id: {e}"))?;
     let rows = stmt
@@ -403,13 +407,13 @@ fn telemetry_only(
                     t.input_tokens, t.output_tokens, t.cache_creation_tokens,
                     t.cache_read_tokens, t.cost_usd, t.machine
              FROM telemetry_requests t
-             WHERE t.timestamp >= ?1 AND t.cost_usd > 0
+             WHERE t.timestamp >= ?1 AND t.agent = ?2 AND t.cost_usd > 0
                AND NOT EXISTS (SELECT 1 FROM usage_events u
                                WHERE u.session_id = t.session_id AND u.request_id = t.request_id)",
         )
         .map_err(|e| format!("failed to prepare the telemetry only requests: {e}"))?;
     let rows = stmt
-        .query_map(params![from], |r| {
+        .query_map(params![from, agent], |r| {
             let tokens = |i| r.get::<_, i64>(i).map(|n| n.max(0) as u64);
             let session_id: String = r.get(0)?;
             let request_id: String = r.get(1)?;
@@ -477,6 +481,8 @@ fn telemetry_only(
 mod tests {
     use super::*;
     use crate::db::{load_usage_events, load_usage_events_since, open_db, upsert_usage_event};
+    use crate::harness::telemetry::TelemetryDecoder;
+    use crate::harness::Harness;
     use crate::telemetry_db::{insert_request, TelemetryRequest};
 
     fn store(tag: &str) -> Connection {
@@ -552,6 +558,7 @@ mod tests {
 
     fn batch(conn: &Connection, id: &str, session: &str, ts: i64, input_millions: u64, cost: f64) {
         let row = TelemetryRequest {
+            agent: crate::harness::codex::ID.into(),
             session_id: session.into(),
             input_tokens: input_millions * 1_000_000,
             ..request(id, ts, "claude-opus-5-5", cost)
@@ -624,6 +631,204 @@ mod tests {
             costs,
             vec![(9.5, CostSource::Telemetry), (7.5, CostSource::Telemetry)]
         );
+    }
+
+    const OTHER: &str = "other-agent";
+    const TWO_BY_REQUEST: [(&str, JoinKey); 2] = [
+        (crate::harness::claude_code::ID, JoinKey::SessionRequest),
+        (OTHER, JoinKey::SessionRequest),
+    ];
+
+    fn other_request(id: &str, session: &str, ts: i64, cost: f64) -> TelemetryRequest {
+        TelemetryRequest {
+            agent: OTHER.into(),
+            session_id: session.into(),
+            ..request(id, ts, "claude-opus-5-5", cost)
+        }
+    }
+
+    #[test]
+    fn with_a_join_key_each_harness_merges_only_its_own_telemetry_rows() {
+        // Arrange: each agent has a covered request, an uncovered one and a request only telemetry saw.
+        let conn = store("merge-two-agents");
+        upsert_usage_event(&conn, &transcript("m1", "r1", 100, "claude-opus-5-5")).unwrap();
+        upsert_usage_event(&conn, &transcript("m2", "r2", 200, "claude-opus-5-5")).unwrap();
+        let other = |id: &str, request: &str, ts| UsageEvent {
+            session_id: "so".into(),
+            agent: OTHER.into(),
+            ..transcript(id, request, ts, "claude-opus-5-5")
+        };
+        upsert_usage_event(&conn, &other("o1", "q1", 110)).unwrap();
+        upsert_usage_event(&conn, &other("o2", "q2", 210)).unwrap();
+        insert_request(&conn, &request("r1", 100, "claude-opus-5-5", 9.5)).unwrap();
+        insert_request(&conn, &request("r9", 150, "claude-opus-5-5", 2.0)).unwrap();
+        insert_request(&conn, &other_request("q1", "so", 110, 7.5)).unwrap();
+        insert_request(&conn, &other_request("q9", "so", 160, 3.0)).unwrap();
+        mark_backfilled(&conn);
+        let transcripts = crate::db::load_transcript_events_of_sessions(
+            &conn,
+            &["s".to_string(), "so".to_string()],
+        )
+        .unwrap();
+
+        // Act
+        let merged = merge_with(&conn, transcripts, Extent::All, &TWO_BY_REQUEST).unwrap();
+
+        // Assert
+        let rows: Vec<(&str, &str, f64, CostSource)> = merged
+            .iter()
+            .map(|e| {
+                (
+                    e.event_id.as_str(),
+                    e.agent.as_str(),
+                    e.cost_usd,
+                    e.cost_source,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("m1", "claude-code", 9.5, CostSource::Telemetry),
+                ("o1", OTHER, 7.5, CostSource::Telemetry),
+                ("telemetry:s:r9", "claude-code", 2.0, CostSource::Telemetry),
+                ("telemetry:so:q9", OTHER, 3.0, CostSource::Telemetry),
+                ("m2", "claude-code", 4.0, CostSource::Table),
+                ("o2", OTHER, 4.0, CostSource::Table),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_batch_of_another_agent_covers_no_codex_turn() {
+        // Arrange
+        let conn = in_memory_store();
+        turn(&conn, "t1", "s", 100, 1);
+        let row = TelemetryRequest {
+            agent: crate::harness::claude_code::ID.into(),
+            ..request("b1", 100, "claude-opus-5-5", 9.5)
+        };
+        insert_request(&conn, &row).unwrap();
+
+        // Act
+        let costs = merged_costs(&conn, "s");
+
+        // Assert
+        assert_eq!(costs, vec![(4.0, CostSource::Table)]);
+    }
+
+    macro_rules! codex_body {
+        ($name:literal) => {
+            include_bytes!(concat!("../tests/fixtures/codex-otlp/default/", $name)).as_slice()
+        };
+    }
+
+    const CODEX_REPLIES: [&[u8]; 3] = [
+        codex_body!("0004-v1-logs.body"),
+        codex_body!("0008-v1-logs.body"),
+        codex_body!("0009-v1-logs.body"),
+    ];
+    const CODEX_WITHOUT_REPLIES: [&[u8]; 5] = [
+        codex_body!("0001-v1-logs.body"),
+        codex_body!("0003-v1-logs.body"),
+        codex_body!("0006-v1-logs.body"),
+        codex_body!("0007-v1-logs.body"),
+        codex_body!("0012-v1-logs.body"),
+    ];
+    const CODEX_METRICS: &[u8] = codex_body!("0011-v1-metrics.body");
+    const CAPTURED_SESSION: &str = "uuid-1______________________________";
+    const CODEX_MODEL: &str = "gpt-6-luna";
+
+    /// Stores what Codex's decoder reads from `bodies`, with the capture's
+    /// session id swapped for `session`.
+    fn store_codex_telemetry(conn: &Connection, session: &str, bodies: &[&[u8]]) {
+        let decoder = crate::harness::codex::telemetry::CodexDecoder;
+        for body in bodies {
+            let text = String::from_utf8_lossy(body).replace(CAPTURED_SESSION, session);
+            for row in decoder.decode_logs(text.as_bytes(), 0).unwrap().requests {
+                insert_request(conn, &row).unwrap();
+            }
+        }
+    }
+
+    /// A Codex turn of the capture: its uncached input, output and cached tokens.
+    fn captured_turn(conn: &Connection, id: &str, session: &str, ts: i64, tokens: [u64; 3]) {
+        let event = UsageEvent {
+            event_id: id.into(),
+            session_id: session.into(),
+            timestamp: ts,
+            model: CODEX_MODEL.into(),
+            agent: crate::harness::codex::ID.into(),
+            input_tokens: tokens[0],
+            output_tokens: tokens[1],
+            cache_read_tokens: tokens[2],
+            ..UsageEvent::default()
+        };
+        upsert_usage_event(conn, &event).unwrap();
+    }
+
+    fn merged_sources(conn: &Connection, session: &str) -> Vec<CostSource> {
+        let turns = crate::db::load_transcript_events_of_sessions(conn, &[session.to_string()]);
+        merge(conn, turns.unwrap(), Extent::All)
+            .unwrap()
+            .iter()
+            .map(|e| e.cost_source)
+            .collect()
+    }
+
+    #[test]
+    fn a_codex_session_with_a_decoded_reply_for_every_turn_takes_telemetry() {
+        // Arrange: the capture's two turns, and its three replies (the first is startup's).
+        let conn = store("merge-codex-covered");
+        captured_turn(&conn, "t1", "s", 1_796_974_890, [20_194, 33, 0]);
+        captured_turn(&conn, "t2", "s", 1_796_974_891, [282, 5, 19_968]);
+        store_codex_telemetry(&conn, "s", &CODEX_REPLIES);
+
+        // Act
+        let sources = merged_sources(&conn, "s");
+
+        // Assert
+        assert_eq!(sources, vec![CostSource::Telemetry; 2]);
+    }
+
+    #[test]
+    fn a_codex_session_missing_the_reply_of_one_turn_stays_on_transcripts() {
+        // Arrange: a third turn that no reply answers.
+        let conn = store("merge-codex-missing");
+        captured_turn(&conn, "t1", "s", 1_796_974_890, [20_194, 33, 0]);
+        captured_turn(&conn, "t2", "s", 1_796_974_891, [282, 5, 19_968]);
+        captured_turn(&conn, "t3", "s", 1_796_974_900, [300, 7, 20_000]);
+        store_codex_telemetry(&conn, "s", &CODEX_REPLIES);
+
+        // Act
+        let sources = merged_sources(&conn, "s");
+
+        // Assert
+        assert_eq!(sources, vec![CostSource::Table; 3]);
+    }
+
+    #[test]
+    fn a_codex_exec_session_with_no_reply_records_stays_on_transcripts() {
+        // Arrange: the logs of the run without its replies, and the metrics body.
+        let conn = store("merge-codex-exec");
+        captured_turn(&conn, "t1", "s", 1_796_974_890, [20_194, 33, 0]);
+        store_codex_telemetry(&conn, "s", &CODEX_WITHOUT_REPLIES);
+        let decoders = [
+            crate::harness::codex::Codex.telemetry(),
+            crate::harness::claude_code::ClaudeCode.telemetry(),
+        ];
+
+        // Act
+        let points: Vec<_> = decoders
+            .iter()
+            .flat_map(|d| d.decode_metrics(CODEX_METRICS, 0).unwrap())
+            .collect();
+        let sources = merged_sources(&conn, "s");
+
+        // Assert
+        assert!(points.is_empty(), "no decoder reads Codex's token metric");
+        assert_eq!(crate::telemetry_db::count_requests(&conn).unwrap(), 0);
+        assert_eq!(sources, vec![CostSource::Table]);
     }
 
     #[test]

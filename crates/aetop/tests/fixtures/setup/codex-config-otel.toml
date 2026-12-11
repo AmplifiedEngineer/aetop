@@ -1,0 +1,11 @@
+# Codex config, edited by hand.
+model = "gpt-5"  # default model
+approval_policy = "on-request"
+
+[otel]
+environment = "staging"
+log_user_prompt = true  # keep prompts for the team collector
+exporter = { otlp-http = { endpoint = "https://otel.example.com/v1/logs", protocol = "binary" } }  # team collector
+
+[projects."/work/app"]
+trust_level = "trusted"

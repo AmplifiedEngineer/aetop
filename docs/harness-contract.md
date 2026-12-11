@@ -132,6 +132,15 @@ events in each body.
 | `0011-v1-metrics.body` | metrics | 0 |
 | `0012-v1-logs.body` | logs | 0 |
 
+### How the rows are stored
+
+The collector hands every logs body to each harness's decoder, and a body with
+nothing that harness sends gives no rows. A Codex reply becomes a telemetry
+request with `agent` set to `codex`, its timestamp as the request id, the
+cached tokens split out of the input as Codex's transcripts do, and a cost from
+aetop's price table, since Codex sends none. The `agent` column keeps each
+harness's rows apart when the merge and the reconcile run per harness.
+
 ### What aetop writes
 
 `aetop setup` sets `otel.exporter` to `otlp-http` with the collector's logs
