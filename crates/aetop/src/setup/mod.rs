@@ -9,6 +9,9 @@ mod json_edit;
 pub mod manifest;
 mod toml_edit;
 
+#[cfg(test)]
+pub(crate) mod testing;
+
 use serde_json::Value;
 
 use consent::Consent;

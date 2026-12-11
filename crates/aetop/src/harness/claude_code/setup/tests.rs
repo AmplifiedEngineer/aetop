@@ -4,7 +4,6 @@
 //! Every test runs in a scratch home with scripted answers. None reads or
 //! writes a real `~/.claude`, `~/.codex` or `~/.config`.
 
-use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,11 +13,10 @@ use serde_json::{json, Value};
 use super::*;
 use crate::collector::{self, State};
 use crate::run::Paths;
-use crate::setup::consent::{Consent, PromptReader};
+use crate::setup::consent::Consent;
 use crate::setup::manifest::Setup;
+use crate::setup::testing::{put, scratch_home, Fixed, Script};
 use crate::setup::{HarnessSetup, SetupContext};
-use crate::util::scratch_dir;
-use crate::util::time::Clock;
 
 const CLAUDE: &str = include_str!("../../../../tests/fixtures/setup/claude-settings.json");
 const SETTINGS_REL: &str = ".claude/settings.json";
@@ -27,52 +25,6 @@ const AETOP_TOKEN: &str = "aetop-test-token";
 const AETOP_ENDPOINT: &str = "http://127.0.0.1:47411";
 const AETOP_HEADERS: &str = "authorization=Bearer aetop-test-token";
 const TOKEN_FETCH: &str = "limits.claude.tokenFetch";
-
-struct Fixed;
-
-impl Clock for Fixed {
-    fn now_secs(&self) -> i64 {
-        1_765_000_000
-    }
-}
-
-/// Scripted answers. A question with no answer left fails the test.
-#[derive(Default)]
-struct Script {
-    answers: VecDeque<String>,
-    asked: Vec<String>,
-}
-
-impl Script {
-    fn new(answers: &[&str]) -> Self {
-        Self {
-            answers: answers.iter().map(|a| (*a).to_string()).collect(),
-            asked: Vec::new(),
-        }
-    }
-}
-
-impl PromptReader for Script {
-    fn read_answer(&mut self, question: &str) -> String {
-        self.asked.push(question.to_string());
-        self.answers
-            .pop_front()
-            .unwrap_or_else(|| panic!("no answer left for: {question}"))
-    }
-}
-
-fn scratch_home(tag: &str) -> PathBuf {
-    let home = scratch_dir(tag);
-    fs::create_dir_all(&home).expect("create the scratch home");
-    home
-}
-
-fn put(home: &Path, rel: &str, text: &str) -> PathBuf {
-    let path = home.join(rel);
-    fs::create_dir_all(path.parent().expect("a parent")).expect("create the folder");
-    fs::write(&path, text).expect("write the file");
-    path
-}
 
 /// The settings fixture without its telemetry endpoint, as on a machine where
 /// no collector was set up.
