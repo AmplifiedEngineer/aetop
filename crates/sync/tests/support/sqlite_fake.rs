@@ -8,9 +8,9 @@
 
 use std::cell::RefCell;
 
+use aetop_sync::store::types::{Value as Sql, ValueRef};
+use aetop_sync::store::{params_from_iter, Connection};
 use aetop_sync::transport::{Statement, StatementResult, Transport, TransportError, Value};
-use aetop_store::types::{Value as Sql, ValueRef};
-use aetop_store::{params_from_iter, Connection};
 
 pub(crate) struct SqliteFake {
     conn: Connection,

@@ -5,21 +5,24 @@
 mod local;
 #[path = "support/sqlite_fake.rs"]
 mod sqlite_fake;
+#[allow(dead_code)]
+mod support;
 
 use std::cell::{Cell, RefCell};
 use std::net::TcpListener;
 
-use local::{ACCOUNT, BRANCH, MACHINE, REPO, SESSION};
+use aetop_sync::local_schema::{MAX_USAGE_DB_SCHEMA_VERSION, MIN_USAGE_DB_SCHEMA_VERSION};
 use aetop_sync::push::{
     backoff_seconds, push, PushError, PushSettings, SYNC_BATCH_ROWS, SYNC_RESEND_WINDOW_SECONDS,
 };
 use aetop_sync::remote::ensure_schema;
+use aetop_sync::store::Connection;
 use aetop_sync::tables::usage_events;
 use aetop_sync::token::resolve_token;
 use aetop_sync::transport::{
     HttpTransport, Statement, StatementResult, Transport, TransportError, Value,
 };
-use aetop_store::Connection;
+use local::{ACCOUNT, BRANCH, MACHINE, REPO, SESSION};
 use sqlite_fake::SqliteFake;
 
 const NOW: i64 = 1_800_000_000;
@@ -273,9 +276,13 @@ fn an_unreachable_remote_keeps_the_watermark_and_records_an_error_without_the_to
         .unwrap()
         .port();
     let token = resolve_token(Some(SECRET_TOKEN), "UNUSED", &|_| None).unwrap();
-    let dead = HttpTransport::new(&format!("http://127.0.0.1:{port}"), token)
-        .unwrap()
-        .with_sleeper(|_| {});
+    let dead = HttpTransport::new(
+        support::loopback_agent(),
+        &format!("http://127.0.0.1:{port}"),
+        token,
+    )
+    .unwrap()
+    .with_sleeper(|_| {});
     // Act
     let result = run(&local, &dead, NOW);
     // Assert
@@ -391,7 +398,10 @@ fn a_local_column_missing_from_the_allowlist_stays_local() {
 
 #[test]
 fn a_usage_db_newer_or_older_than_sync_understands_stops_with_no_remote_requests() {
-    for (version, expected) in [(6, "update aetop-sync"), (4, "run any aetop command")] {
+    for (version, expected) in [
+        (MAX_USAGE_DB_SCHEMA_VERSION + 1, "update aetop"),
+        (MIN_USAGE_DB_SCHEMA_VERSION - 1, "run any aetop command"),
+    ] {
         // Arrange
         let (local, fake) = (local::open(), SqliteFake::new());
         local::insert(&local, "e1", OLD, 10);

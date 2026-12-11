@@ -1,0 +1,396 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! `aetop sync`: runs the `aetop-sync` commands on this machine's usage data,
+//! with the settings kept in `config.json` under `sync.*`. Sync stays off
+//! until `sync.remote` is set, and no transport is built before then.
+
+use crate::config;
+use crate::http::{self, Redirects, SchemePolicy};
+use crate::run::Paths;
+use aetop_sync::cli::{run, Context, EXIT_OK};
+use aetop_sync::session::TransportFactory;
+use aetop_sync::settings::{Settings, SettingsStore};
+use aetop_sync::transport::{HttpTransport, Transport};
+use serde_json::Value;
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+const REMOTE_KEY: &str = "sync.remote";
+const ACCOUNTS_KEY: &str = "sync.accounts";
+const TOKEN_ENV_KEY: &str = "sync.tokenEnv";
+const RESET_WATERMARK_KEY: &str = "sync.resetWatermark";
+const PLAIN_HTTP: &str = "http://";
+
+/// The streams a command reads and writes.
+pub(crate) struct Io<'a> {
+    pub(crate) input: &'a mut dyn BufRead,
+    pub(crate) out: &'a mut dyn Write,
+    pub(crate) err: &'a mut dyn Write,
+}
+
+/// Runs `aetop sync <args>` against the real remote. The answer goes to
+/// stdout as it is produced, so a question is shown before it is read; a
+/// failure comes back as the text for stderr.
+pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, String> {
+    let transports = |remote: &str, token| {
+        let transport =
+            HttpTransport::new(agent_for(remote), remote, token).map_err(|e| e.to_string())?;
+        Ok(Box::new(transport) as Box<dyn Transport>)
+    };
+    let mut err = Vec::new();
+    let io = Io {
+        input: &mut std::io::stdin().lock(),
+        out: &mut std::io::stdout(),
+        err: &mut err,
+    };
+    match run_with(paths, args, &transports, io) {
+        EXIT_OK => Ok(String::new()),
+        _ => Err(String::from_utf8_lossy(&err).trim_end().to_string()),
+    }
+}
+
+/// The agent for `remote`. Plain http is allowed only because the transport
+/// refuses an http remote that is not on this machine before any request.
+fn agent_for(remote: &str) -> ureq::Agent {
+    let policy = if remote.starts_with(PLAIN_HTTP) {
+        SchemePolicy::LoopbackHttp
+    } else {
+        SchemePolicy::HttpsOnly
+    };
+    http::build_agent(
+        policy,
+        http::proxy_from_process_env(),
+        Redirects::Off,
+        http::OVERALL_TIMEOUT,
+    )
+}
+
+/// [`run_from_command_line`] with the transport and the streams given. The
+/// exit code is the command's own.
+pub(crate) fn run_with(
+    paths: &Paths,
+    args: &[String],
+    transports: &TransportFactory<'_>,
+    io: Io<'_>,
+) -> u8 {
+    let settings = ConfigSettings { home: &paths.home };
+    let env = |name: &str| std::env::var(name).ok();
+    let mut ctx = Context {
+        data_dir: paths.db.parent().unwrap_or(Path::new(".")).to_path_buf(),
+        settings: &settings,
+        transports,
+        env: &env,
+        now: &crate::util::time::now_secs,
+        input: io.input,
+        out: io.out,
+        err: io.err,
+    };
+    run(args, &mut ctx)
+}
+
+/// The sync settings, read from and written to `config.json`.
+struct ConfigSettings<'a> {
+    home: &'a Path,
+}
+
+impl ConfigSettings<'_> {
+    fn stored(&self, key: &str) -> Result<Option<Value>, String> {
+        config::stored_strict(self.home, key).map(|value| value.filter(|v| !v.is_null()))
+    }
+
+    fn text(&self, key: &str) -> Result<Option<String>, String> {
+        self.stored(key)?
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("{key} in config.json must be text"))
+            })
+            .transpose()
+            .map(|text| text.filter(|t| !t.is_empty()))
+    }
+}
+
+impl SettingsStore for ConfigSettings<'_> {
+    fn load(&self) -> Result<Settings, String> {
+        let defaults = Settings::default();
+        let accounts = match self.stored(ACCOUNTS_KEY)? {
+            None => defaults.accounts,
+            Some(value) => serde_json::from_value(value)
+                .map_err(|_| format!("{ACCOUNTS_KEY} in config.json must be a list of text"))?,
+        };
+        let reset_watermark = match self.stored(RESET_WATERMARK_KEY)? {
+            None => defaults.reset_watermark,
+            Some(value) => value.as_bool().ok_or_else(|| {
+                format!("{RESET_WATERMARK_KEY} in config.json must be true or false")
+            })?,
+        };
+        Ok(Settings {
+            remote: self.text(REMOTE_KEY)?,
+            accounts,
+            token_env: self.text(TOKEN_ENV_KEY)?.unwrap_or(defaults.token_env),
+            reset_watermark,
+        })
+    }
+
+    /// The remote is written last when it is set and removed first when it is
+    /// cleared, so a write that stops half way never leaves sync on with
+    /// settings the person did not give.
+    fn save(&self, settings: &Settings) -> Result<(), String> {
+        let write = |key: &str, value: Value| config::write_key(self.home, key, &value);
+        if settings.remote.is_none() {
+            config::remove_key(self.home, REMOTE_KEY)?;
+        }
+        write(ACCOUNTS_KEY, Value::from(settings.accounts.clone()))?;
+        write(TOKEN_ENV_KEY, Value::from(settings.token_env.clone()))?;
+        write(RESET_WATERMARK_KEY, Value::from(settings.reset_watermark))?;
+        match &settings.remote {
+            Some(remote) => write(REMOTE_KEY, Value::from(remote.clone())),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::Paths;
+    use aetop_sync::session::TransportFactory;
+    use std::cell::Cell;
+    use std::io::Cursor;
+
+    const REMOTE: &str = "https://db.example.com";
+
+    #[test]
+    fn a_remote_on_this_machine_over_plain_http_is_reached() {
+        // Arrange
+        let (url, seen) = crate::http::test_server::serve(200, "{}");
+        let remote = url.trim_end_matches("/prices.json");
+
+        // Act
+        let result = agent_for(remote).get(&url).call();
+
+        // Assert
+        assert!(result.is_ok(), "{result:?}");
+        assert!(seen.recv().is_ok());
+    }
+
+    #[test]
+    fn an_https_remote_gets_an_agent_that_refuses_plain_http() {
+        // Arrange
+        let (url, seen) = crate::http::test_server::serve(200, "{}");
+
+        // Act
+        let result = agent_for(REMOTE).get(&url).call();
+
+        // Assert
+        assert!(result.is_err());
+        assert!(seen.try_recv().is_err());
+    }
+
+    struct Outcome {
+        code: u8,
+        stdout: String,
+        stderr: String,
+    }
+
+    /// A home with nothing in it, so `sync.remote` is unset.
+    fn paths(tag: &str) -> Paths {
+        let home = crate::util::scratch_dir(tag);
+        std::fs::create_dir_all(&home).unwrap();
+        Paths::from_home(&home)
+    }
+
+    /// Runs `aetop sync <args>` with a factory that counts its calls and never
+    /// builds a transport.
+    fn sync(paths: &Paths, args: &[&str], built: &Cell<usize>) -> Outcome {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+        let transports: &TransportFactory<'_> = &|_, _| {
+            built.set(built.get() + 1);
+            Err("the test builds no transport".to_string())
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut input = Cursor::new(Vec::new());
+        let io = Io {
+            input: &mut input,
+            out: &mut out,
+            err: &mut err,
+        };
+        let code = run_with(paths, &args, transports, io);
+        Outcome {
+            code,
+            stdout: String::from_utf8(out).unwrap(),
+            stderr: String::from_utf8(err).unwrap(),
+        }
+    }
+
+    fn stored(paths: &Paths, key: &str) -> Option<serde_json::Value> {
+        crate::config::stored_strict(&paths.home, key).unwrap()
+    }
+
+    #[test]
+    fn with_no_remote_push_pull_and_run_say_sync_is_off_and_build_no_transport() {
+        for command in ["push", "pull", "run"] {
+            // Arrange
+            let paths = paths("sync-off");
+            let built = Cell::new(0);
+
+            // Act
+            let outcome = sync(&paths, &[command], &built);
+
+            // Assert
+            assert_eq!(outcome.code, 0, "{command}: {}", outcome.stderr);
+            assert_eq!(outcome.stdout.lines().count(), 1, "{command}");
+            assert!(outcome.stdout.contains("sync is off"), "{command}");
+            assert_eq!(built.get(), 0, "{command}");
+        }
+    }
+
+    #[test]
+    fn enable_with_a_remote_then_disable_leaves_the_remote_unset_in_config_json() {
+        // Arrange
+        let paths = paths("sync-enable-disable");
+        let built = Cell::new(0);
+
+        // Act
+        let enabled = sync(
+            &paths,
+            &["enable", "--remote", REMOTE, "--account", "a", "--yes"],
+            &built,
+        );
+        let remote_when_on = stored(&paths, "sync.remote");
+        let disabled = sync(&paths, &["disable"], &built);
+
+        // Assert
+        assert_eq!(enabled.code, 0, "{}", enabled.stderr);
+        assert_eq!(remote_when_on, Some(serde_json::Value::from(REMOTE)));
+        assert_eq!(disabled.code, 0, "{}", disabled.stderr);
+        assert_eq!(stored(&paths, "sync.remote"), None);
+        assert_eq!(
+            stored(&paths, "sync.accounts"),
+            Some(serde_json::json!(["a"]))
+        );
+        assert_eq!(built.get(), 0);
+    }
+
+    #[test]
+    fn status_prints_the_remote_host_when_on_and_off_when_not() {
+        // Arrange
+        let paths = paths("sync-status");
+        let built = Cell::new(0);
+        let off = sync(&paths, &["status"], &built);
+        sync(&paths, &["enable", "--remote", REMOTE, "--yes"], &built);
+
+        // Act
+        let on = sync(&paths, &["status"], &built);
+
+        // Assert
+        assert!(off.stdout.contains("sync: off"), "{}", off.stdout);
+        assert!(on.stdout.contains("sync: on"), "{}", on.stdout);
+        assert!(on.stdout.contains("db.example.com"), "{}", on.stdout);
+        assert_eq!(built.get(), 0);
+    }
+
+    #[test]
+    fn a_config_file_that_cannot_be_read_is_never_overwritten_by_enable() {
+        // Arrange
+        let paths = paths("sync-corrupt");
+        let file = crate::config::root(&paths.home).join("config.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"{ not json").unwrap();
+        let built = Cell::new(0);
+
+        // Act
+        let outcome = sync(&paths, &["enable", "--remote", REMOTE, "--yes"], &built);
+
+        // Assert
+        assert_eq!(outcome.code, 1);
+        assert!(outcome.stderr.contains("config.json"), "{}", outcome.stderr);
+        assert_eq!(std::fs::read(&file).unwrap(), b"{ not json");
+    }
+
+    /// The sync crate cannot see aetop's database code, so these tests keep
+    /// what it assumes about the database true.
+    mod database_contract {
+        use super::*;
+        use aetop_sync::local_schema::{self, MAX_USAGE_DB_SCHEMA_VERSION};
+        use aetop_sync::session::USAGE_DB_FILE;
+
+        const SYNC_TABLES: [&str; 7] = [
+            "usage_events",
+            "usage_events_remote",
+            "account_aliases",
+            "sync_state",
+            "sync_watermarks",
+            "sync_cursors",
+            "machine",
+        ];
+
+        fn open(tag: &str) -> (Paths, crate::util::store::Connection) {
+            let paths = paths(tag);
+            let conn = crate::db::open_db(&paths.db).unwrap();
+            (paths, conn)
+        }
+
+        fn names(conn: &crate::util::store::Connection, sql: &str) -> Vec<String> {
+            let mut statement = conn.prepare(sql).unwrap();
+            let rows = statement.query_map([], |row| row.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        }
+
+        #[test]
+        fn sync_understands_the_layout_aetop_writes() {
+            // Arrange
+            let (_, conn) = open("sync-layout");
+
+            // Act
+            let checked = local_schema::check(&conn);
+
+            // Assert
+            assert_eq!(MAX_USAGE_DB_SCHEMA_VERSION, crate::db::SCHEMA_VERSION);
+            assert_eq!(checked, Ok(()));
+        }
+
+        #[test]
+        fn every_table_sync_touches_exists() {
+            // Arrange
+            let (_, conn) = open("sync-tables");
+
+            // Act
+            let tables = names(&conn, "SELECT name FROM sqlite_master WHERE type = 'table'");
+
+            // Assert
+            for table in SYNC_TABLES {
+                assert!(tables.iter().any(|t| t == table), "{table}");
+            }
+        }
+
+        #[test]
+        fn every_column_sync_sends_exists_in_usage_events() {
+            // Arrange
+            let (_, conn) = open("sync-columns");
+            let columns = names(&conn, "SELECT name FROM pragma_table_info('usage_events')");
+
+            // Act
+            let sent = aetop_sync::tables::usage_events().columns;
+
+            // Assert
+            for column in sent {
+                assert!(columns.iter().any(|c| c == column.name), "{}", column.name);
+            }
+        }
+
+        #[test]
+        fn sync_opens_the_usage_db_aetop_writes() {
+            // Arrange
+            let paths = paths("sync-file");
+
+            // Act
+            let name = paths.db.file_name().and_then(|n| n.to_str());
+
+            // Assert
+            assert_eq!(name, Some(USAGE_DB_FILE));
+        }
+    }
+}

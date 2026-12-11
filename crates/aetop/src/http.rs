@@ -11,7 +11,7 @@ use ureq::{Agent, Proxy};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(20);
-const OVERALL_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const OVERALL_TIMEOUT: Duration = Duration::from_secs(30);
 const HTTPS_PREFIX: &str = "https://";
 const LOOPBACK_HTTP_PREFIX: &str = "http://127.0.0.1";
 

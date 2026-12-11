@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A local `usage.db` stand-in. The two sync tables are a documented copy of the
-//! contract aetop creates; aetop-sync only reads and writes them.
+//! contract aetop creates; the sync crate only reads and writes them.
 
 // Each test binary uses a different part of these helpers.
 #![allow(dead_code)]
 
-use aetop_store::{params, Connection};
+use aetop_sync::store::{params, Connection};
 
 const LOCAL_SQL: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

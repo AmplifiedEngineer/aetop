@@ -784,11 +784,10 @@ pub(crate) mod tests {
     }
 
     /// Runs a collector on a fake clock with the fixed source, waits for it to
-    /// come up, then moves the clock by `advance` seconds. Returns whether a
-    /// reading reached the table within a short wait.
-    fn polled_after(tag: &str, advance: i64) -> bool {
+    /// answer requests, then moves the clock by `advance` seconds. Returns
+    /// whether a reading reached the table within `wait`.
+    fn polled_after(tag: &str, advance: i64, wait: Duration) -> bool {
         const START: i64 = 1_800_000_000;
-        const WAIT: Duration = Duration::from_secs(3);
         let p = paths(tag);
         let clock = crate::util::time::FakeClock::at(START);
         let stop = Arc::new(AtomicBool::new(false));
@@ -814,9 +813,16 @@ pub(crate) mod tests {
         assert!(crate::util::within(Duration::from_secs(10), || {
             read_state(&state_path(&p)).is_some_and(|s| s.pid != 0)
         }));
+        let port = read_state(&state_path(&p)).unwrap().port;
+        // The poller schedules its first step from the clock when it starts,
+        // which is after the state is written. A collector that answers is
+        // past that point, so moving the clock now cannot be missed.
+        assert!(crate::util::within(Duration::from_secs(10), || {
+            probe(port) == Probe::Collector
+        }));
         clock.advance(advance);
         let reader = crate::db::open_db(&p.db).unwrap();
-        let stored = crate::util::within(WAIT, || {
+        let stored = crate::util::within(wait, || {
             !crate::limits::store::fresh_rows(
                 &reader,
                 crate::harness::claude_code::ID,
@@ -825,16 +831,21 @@ pub(crate) mod tests {
             .unwrap()
             .is_empty()
         });
-        let port = read_state(&state_path(&p)).unwrap().port;
         halt(&stop, port);
         thread.join().unwrap().unwrap();
         stored
     }
 
+    /// How long a poll that must happen may take. It returns as soon as the
+    /// reading is stored, so the bound only matters on a loaded machine.
+    const POLL_BOUND: Duration = Duration::from_secs(10);
+    /// How long to watch for a poll that must not happen.
+    const QUIET_WAIT: Duration = Duration::from_secs(3);
+
     #[test]
     fn a_collector_polls_limits_while_it_has_heard_from_a_client() {
         // Arrange and Act
-        let stored = polled_after("collector-poll-active", 1);
+        let stored = polled_after("collector-poll-active", 1, POLL_BOUND);
 
         // Assert
         assert!(stored);
@@ -843,7 +854,7 @@ pub(crate) mod tests {
     #[test]
     fn a_collector_does_not_poll_once_nobody_has_been_heard_for_ten_minutes() {
         // Arrange and Act
-        let stored = polled_after("collector-poll-quiet", 11 * 60);
+        let stored = polled_after("collector-poll-quiet", 11 * 60, QUIET_WAIT);
 
         // Assert
         assert!(!stored);

@@ -251,8 +251,36 @@ pub(crate) fn stored_strict(home: &Path, key: &str) -> Result<Option<Value>, Str
 pub(crate) fn write_key(home: &Path, key: &str, value: &Value) -> Result<(), String> {
     let mut doc = load_doc(home)?.unwrap_or_else(|| Value::Object(Default::default()));
     insert(&mut doc, key, value.clone());
+    write_doc(home, &doc)
+}
+
+/// Removes the dotted `key`, leaving the objects around it. A missing file or
+/// key is already what the caller wants.
+pub(crate) fn remove_key(home: &Path, key: &str) -> Result<(), String> {
+    let Some(mut doc) = load_doc(home)? else {
+        return Ok(());
+    };
+    let (parents, leaf) = key.rsplit_once('.').unwrap_or(("", key));
+    let holder = if parents.is_empty() {
+        Some(&mut doc)
+    } else {
+        parents
+            .split('.')
+            .try_fold(&mut doc, |node, part| node.get_mut(part))
+    };
+    let removed = holder
+        .and_then(Value::as_object_mut)
+        .is_some_and(|map| map.remove(leaf).is_some());
+    if removed {
+        write_doc(home, &doc)
+    } else {
+        Ok(())
+    }
+}
+
+fn write_doc(home: &Path, doc: &Value) -> Result<(), String> {
     let path = config_path(home);
-    let text = serde_json::to_string_pretty(&doc)
+    let text = serde_json::to_string_pretty(doc)
         .map_err(|e| format!("cannot encode {}: {e}", path.display()))?;
     crate::util::atomic::ensure_private_dir(&root(home))
         .and_then(|()| crate::util::atomic::write_atomic_private(&path, text + "\n"))

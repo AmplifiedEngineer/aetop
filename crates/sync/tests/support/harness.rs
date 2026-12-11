@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Two things for the command tests: a machine (a temp data folder with a real
-//! `usage.db`) and a remote (a fake HTTP server in front of a SQLite database).
+//! `usage.db`, in-memory settings and a counting transport factory) and a
+//! remote (a fake HTTP server in front of a SQLite database).
 
 // Each test binary uses a different part of these helpers.
 #![allow(dead_code)]
 
+use std::cell::Cell;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -14,17 +16,17 @@ use std::sync::{Arc, Mutex};
 
 use aetop_sync::cli::{run, Context};
 use aetop_sync::settings::Settings;
-use aetop_sync::transport::{Statement, Transport, Value};
-use aetop_store::Connection;
+use aetop_sync::store::Connection;
+use aetop_sync::transport::{HttpTransport, Statement, Transport, Value};
 use serde_json::{json, Value as Json};
 
 use crate::local;
 use crate::sqlite_fake::SqliteFake;
-use crate::support::{FakeServer, Reply};
+use crate::support::{loopback_agent, FakeServer, MemorySettings, Reply};
 
 pub(crate) const NOW: i64 = 1_800_000_000;
 pub(crate) const SENTINEL: &str = "sentinel-token-5d2e";
-pub(crate) const TOKEN_ENV: &str = "PBSYNC_TOKEN";
+pub(crate) const TOKEN_ENV: &str = "AETOP_SYNC_TOKEN";
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) struct Outcome {
@@ -33,10 +35,12 @@ pub(crate) struct Outcome {
     pub(crate) stderr: String,
 }
 
-/// A temp data folder holding `usage.db` and `sync.json`.
+/// A temp data folder holding `usage.db`, with its settings kept in memory.
 pub(crate) struct Machine {
     pub(crate) dir: PathBuf,
     pub(crate) id: String,
+    settings: MemorySettings,
+    transports_built: Cell<usize>,
 }
 
 impl Drop for Machine {
@@ -57,6 +61,8 @@ impl Machine {
         let machine = Self {
             dir,
             id: id.to_string(),
+            settings: MemorySettings::new(),
+            transports_built: Cell::new(0),
         };
         machine
             .db()
@@ -75,23 +81,25 @@ impl Machine {
         }
     }
 
-    pub(crate) fn enable(&self, url: &str, accounts: &[&str]) {
-        Settings {
-            enabled: true,
-            url: Some(url.to_string()),
+    pub(crate) fn enable(&self, remote: &str, accounts: &[&str]) {
+        self.settings.set(Settings {
+            remote: Some(remote.to_string()),
             accounts: accounts.iter().map(|a| (*a).to_string()).collect(),
             ..Settings::default()
-        }
-        .save(&self.dir)
-        .unwrap();
+        });
     }
 
     pub(crate) fn settings(&self) -> Settings {
-        Settings::load(&self.dir).unwrap()
+        self.settings.get()
     }
 
-    pub(crate) fn sync_json(&self) -> String {
-        std::fs::read_to_string(self.dir.join("sync.json")).unwrap_or_default()
+    pub(crate) fn set_settings(&self, settings: Settings) {
+        self.settings.set(settings);
+    }
+
+    /// How many times a command asked for a transport.
+    pub(crate) fn transports_built(&self) -> usize {
+        self.transports_built.get()
     }
 
     pub(crate) fn pb(&self, args: &[&str]) -> Outcome {
@@ -105,22 +113,6 @@ impl Machine {
         stdin: &str,
         token: Option<&str>,
     ) -> Outcome {
-        self.pb_on(args, now, stdin, token, false)
-    }
-
-    /// Like `pb`, with stderr reported as a terminal or not.
-    pub(crate) fn pb_terminal(&self, args: &[&str], is_terminal: bool) -> Outcome {
-        self.pb_on(args, NOW, "", Some(SENTINEL), is_terminal)
-    }
-
-    fn pb_on(
-        &self,
-        args: &[&str],
-        now: i64,
-        stdin: &str,
-        token: Option<&str>,
-        is_terminal: bool,
-    ) -> Outcome {
         let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         let env = |name: &str| {
             (name == TOKEN_ENV)
@@ -130,11 +122,19 @@ impl Machine {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut input = Cursor::new(stdin.as_bytes().to_vec());
         let clock = move || now;
+        let transports = |remote: &str, token| {
+            self.transports_built.set(self.transports_built.get() + 1);
+            let transport = HttpTransport::new(loopback_agent(), remote, token)
+                .map_err(|error| error.to_string())?
+                .with_sleeper(|_| {});
+            Ok(Box::new(transport) as Box<dyn Transport>)
+        };
         let mut ctx = Context {
             data_dir: self.dir.clone(),
+            settings: &self.settings,
+            transports: &transports,
             env: &env,
             now: &clock,
-            is_terminal: &move || is_terminal,
             input: &mut input,
             out: &mut out,
             err: &mut err,
@@ -145,7 +145,7 @@ impl Machine {
             stdout: String::from_utf8(out).unwrap(),
             stderr: String::from_utf8(err).unwrap(),
         };
-        for text in [&outcome.stdout, &outcome.stderr, &self.sync_json()] {
+        for text in [&outcome.stdout, &outcome.stderr] {
             assert!(!text.contains(SENTINEL), "the token leaked: {text}");
         }
         outcome

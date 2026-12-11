@@ -6,15 +6,25 @@ version = 4
 name = "aetop"
 version = "0.1.0"
 dependencies = [
+ "aetop-sync",
  "clap",
  "jiff",
  "ratatui",
- "rusqlite",
  "rustix",
  "serde",
  "serde_json",
  "sha2",
  "toml_edit",
+ "ureq",
+]
+
+[[package]]
+name = "aetop-sync"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde_json",
+ "sha2",
  "ureq",
 ]
 

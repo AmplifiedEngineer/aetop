@@ -186,6 +186,7 @@ pub fn run(
         }
         Some(UsageCommand::Account { command, .. }) => super::account_cmd::run(paths, &command),
         Some(UsageCommand::Machine { name }) => super::machine::run(paths, name.as_deref()),
+        Some(UsageCommand::Sync { args }) => super::sync_cmd::run_from_command_line(paths, &args),
         Some(UsageCommand::Prune { dry_run }) => super::collector::run_prune(paths, dry_run),
         Some(UsageCommand::Status { json }) => {
             let status =

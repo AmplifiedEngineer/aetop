@@ -104,8 +104,8 @@ pub const SHARED_TABLES: [TableDef; 1] = [USAGE_EVENTS];
 mod tests {
     use super::*;
 
-    // The columns of usage_events in crates/telemetry/src/db.rs, plus machine.
-    // A copy, because aetop-sync does not depend on the telemetry crate.
+    // The columns of usage_events in crates/aetop/src/db.rs, plus machine.
+    // A copy, because this crate cannot depend on aetop. An aetop test checks each listed column exists there.
     const LOCAL_COLUMNS: [&str; 16] = [
         "event_id",
         "timestamp",

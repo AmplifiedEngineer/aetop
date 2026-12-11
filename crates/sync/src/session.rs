@@ -7,30 +7,32 @@
 use std::path::Path;
 use std::time::Duration;
 
-use aetop_store::{Connection, OpenFlags, OptionalExtension};
+use crate::store::{Connection, OpenFlags, OptionalExtension};
+use crate::token::{resolve_token, Token};
+use crate::transport::Transport;
 
-use crate::settings::Settings;
-use crate::token::resolve_token;
-use crate::transport::HttpTransport;
-
-const USAGE_DB_FILE: &str = "usage.db";
+pub const USAGE_DB_FILE: &str = "usage.db";
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 const READ_MACHINE_SQL: &str = "SELECT machine_id FROM machine WHERE id = 1";
-const NO_URL: &str = "sync has no url: run `aetop sync enable --url URL`";
+pub const NO_REMOTE: &str = "sync has no remote: run `aetop sync enable --remote URL`";
 pub const NO_MACHINE: &str =
     "usage.db has no machine id yet: run any aetop command, then try again";
-pub const NO_USAGE_DB: &str =
-    "usage.db does not exist yet: run any aetop command, then try again";
+pub const NO_USAGE_DB: &str = "usage.db does not exist yet: run any aetop command, then try again";
+
+/// Builds the transport for a remote. The caller owns it, so a test can count
+/// the calls and production can share one HTTP agent.
+pub type TransportFactory<'a> = dyn Fn(&str, Token) -> Result<Box<dyn Transport>, String> + 'a;
 
 /// The transport for the configured remote. The token comes from the
 /// environment variable the settings name, and no error text carries it.
 pub fn connect(
-    settings: &Settings,
+    remote: &str,
+    token_env: &str,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<HttpTransport, String> {
-    let token = resolve_token(None, &settings.token_env, env).map_err(|error| error.to_string())?;
-    let url = settings.url.as_deref().ok_or(NO_URL)?;
-    HttpTransport::new(url, token).map_err(|error| error.to_string())
+    transports: &TransportFactory<'_>,
+) -> Result<Box<dyn Transport>, String> {
+    let token = resolve_token(None, token_env, env).map_err(|error| error.to_string())?;
+    transports(remote, token)
 }
 
 /// The `usage.db` in the data folder, or none when it does not exist. It is
@@ -40,7 +42,7 @@ pub fn open_local(data_dir: &Path) -> Result<Option<Connection>, String> {
     if !path.exists() {
         return Ok(None);
     }
-    let local_error = |error: aetop_store::Error| format!("the local database failed: {error}");
+    let local_error = |error: crate::store::Error| format!("the local database failed: {error}");
     let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(local_error)?;
     conn.busy_timeout(BUSY_WAIT).map_err(local_error)?;

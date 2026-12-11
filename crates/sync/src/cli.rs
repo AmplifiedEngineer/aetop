@@ -1,20 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `aetop-sync` command line. `enable`, `disable` and `status` manage the
+//! The `aetop sync` command line. `enable`, `disable` and `status` manage the
 //! settings and make no network call; the others live in their own modules.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use aetop_store::schema::stored_version;
-use aetop_store::types::Value as Sql;
-use aetop_store::{params_from_iter, Connection, OpenFlags, OptionalExtension};
+use crate::store::schema::stored_version;
+use crate::store::types::Value as Sql;
+use crate::store::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 
-use crate::config_cmd;
 use crate::purge;
 use crate::remote::REMOTE_SCHEMA_VERSION;
-use crate::settings::Settings;
+use crate::session::TransportFactory;
+use crate::session::USAGE_DB_FILE;
+use crate::settings::{Settings, SettingsStore};
 use crate::sync_cmd::{self, Kind};
 use crate::tables::usage_events;
 use crate::token::{resolve_token, DEFAULT_TOKEN_ENV};
@@ -24,8 +25,6 @@ pub const EXIT_OK: u8 = 0;
 pub const EXIT_FAILED: u8 = 1;
 pub const EXIT_USAGE: u8 = 2;
 
-const USAGE_DB_FILE: &str = "usage.db";
-const USAGE_DB_NAME: &str = "usage.db";
 const NOT_STARTED: &str = "not started";
 const KEY_LAST_SUCCESS: &str = "last_success";
 const KEY_LAST_ERROR: &str = "last_error";
@@ -36,30 +35,30 @@ const READ_STATE_SQL: &str = "SELECT value FROM sync_state WHERE key = ?1";
 const READ_MARK_SQL: &str = "SELECT rowid_mark FROM sync_watermarks WHERE table_name = ?1";
 
 const TOP_USAGE: &str =
-    "usage: aetop sync <enable | disable | status | push | pull | run | config | purge> [--help]
-       aetop-sync --version";
+    "usage: aetop sync <enable | disable | status | push | pull | run | purge> [--help]";
 const ENABLE_USAGE: &str =
-    "usage: aetop sync enable --url URL [--account KEY]... [--token-env NAME] [--yes]\n\
-  --url URL         the Turso database URL (https or libsql; http only for localhost)\n\
+    "usage: aetop sync enable --remote URL [--account KEY]... [--token-env NAME] [--yes]\n\
+  --remote URL      the Turso database URL (https or libsql)\n\
   --account KEY     a local account key to sync, repeatable; with none, nothing syncs\n\
-  --token-env NAME  the environment variable that holds the token (default PBSYNC_TOKEN)\n\
+  --token-env NAME  the environment variable that holds the token (default AETOP_SYNC_TOKEN)\n\
   --yes             skip the confirmation question";
 const DISABLE_USAGE: &str =
     "usage: aetop sync disable\nTurns sync off. Local data and the account list are kept.";
 const STATUS_USAGE: &str =
     "usage: aetop sync status\nShows whether sync is on, and its local state. Makes no network call.";
-const OLD_SYNC_NOTICE: &str =
-    "aetop-sync sync is renamed, use: aetop sync run (the old name is removed in 1.0.0)";
-const MISSING_URL: &str =
-    "missing --url: run `aetop sync enable --url https://YOUR-DB.turso.io`";
+const MISSING_REMOTE: &str =
+    "missing --remote: run `aetop sync enable --remote https://YOUR-DB.turso.io`";
 
-/// Everything a command touches, injected so tests need no real home or clock.
+/// Everything a command touches, injected so tests need no real home, clock or
+/// network.
 pub struct Context<'a> {
+    /// The folder that holds `usage.db`.
     pub data_dir: PathBuf,
+    pub settings: &'a dyn SettingsStore,
+    /// Called only when a command talks to the remote.
+    pub transports: &'a TransportFactory<'a>,
     pub env: &'a dyn Fn(&str) -> Option<String>,
     pub now: &'a dyn Fn() -> i64,
-    /// Whether stderr is a terminal, which decides if a renamed verb says so.
-    pub is_terminal: &'a dyn Fn() -> bool,
     pub input: &'a mut dyn BufRead,
     pub out: &'a mut dyn Write,
     pub err: &'a mut dyn Write,
@@ -71,7 +70,7 @@ impl Context<'_> {
     }
 
     pub(crate) fn fail(&mut self, code: u8, line: &str) -> u8 {
-        let _ = writeln!(self.err, "error: {line}");
+        let _ = writeln!(self.err, "{line}");
         code
     }
 }
@@ -81,10 +80,6 @@ pub fn run(args: &[String], ctx: &mut Context) -> u8 {
         return ctx.fail(EXIT_USAGE, TOP_USAGE);
     };
     match command.as_str() {
-        "--version" if rest.is_empty() => {
-            ctx.say(&format!("aetop-sync {}", env!("CARGO_PKG_VERSION")));
-            EXIT_OK
-        }
         "--help" | "-h" if rest.is_empty() => {
             ctx.say(TOP_USAGE);
             EXIT_OK
@@ -95,13 +90,6 @@ pub fn run(args: &[String], ctx: &mut Context) -> u8 {
         "push" => sync_cmd::run(Kind::Push, rest, ctx),
         "pull" => sync_cmd::run(Kind::Pull, rest, ctx),
         "run" => sync_cmd::run(Kind::Both, rest, ctx),
-        "sync" => {
-            if (ctx.is_terminal)() {
-                let _ = writeln!(ctx.err, "{OLD_SYNC_NOTICE}");
-            }
-            sync_cmd::run(Kind::Both, rest, ctx)
-        }
-        "config" => config_cmd::run(rest, ctx),
         "purge" => purge::run(rest, ctx),
         other => ctx.fail(EXIT_USAGE, &format!("unknown command {other}\n{TOP_USAGE}")),
     }
@@ -119,7 +107,7 @@ fn no_flags(args: &[String], usage: &str, ctx: &mut Context, run: fn(&mut Contex
 }
 
 struct EnableArgs {
-    url: String,
+    remote: String,
     accounts: Vec<String>,
     token_env: String,
     yes: bool,
@@ -127,7 +115,7 @@ struct EnableArgs {
 
 /// `Ok(None)` means `--help` was asked for.
 fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
-    let mut url = None;
+    let mut remote = None;
     let mut accounts: Vec<String> = Vec::new();
     let mut token_env = DEFAULT_TOKEN_ENV.to_string();
     let mut yes = false;
@@ -142,7 +130,7 @@ fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
         match arg.as_str() {
             "--help" => return Ok(None),
             "--yes" => yes = true,
-            "--url" => url = Some(value("--url")?),
+            "--remote" => remote = Some(value("--remote")?),
             "--token-env" => token_env = value("--token-env")?,
             "--account" => {
                 let account = value("--account")?;
@@ -153,9 +141,9 @@ fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
-    let url = url.ok_or_else(|| MISSING_URL.to_string())?;
+    let remote = remote.ok_or_else(|| MISSING_REMOTE.to_string())?;
     Ok(Some(EnableArgs {
-        url,
+        remote,
         accounts,
         token_env,
         yes,
@@ -171,10 +159,10 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         }
         Err(message) => return ctx.fail(EXIT_USAGE, &format!("{message}\n{ENABLE_USAGE}")),
     };
-    if let Err(error) = validate_url(&args.url) {
+    if let Err(error) = validate_url(&args.remote) {
         return ctx.fail(EXIT_USAGE, &error.to_string());
     }
-    let previous = match Settings::load(&ctx.data_dir) {
+    let previous = match ctx.settings.load() {
         Ok(settings) => settings,
         Err(error) => return ctx.fail(EXIT_FAILED, &error.to_string()),
     };
@@ -185,20 +173,16 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
     }
     let accounts_changed = sorted(&previous.accounts) != sorted(&args.accounts);
     let settings = Settings {
-        enabled: true,
-        url: Some(args.url),
+        remote: Some(args.remote),
         reset_watermark: previous.reset_watermark || accounts_changed,
         accounts: args.accounts,
         token_env: args.token_env,
-        enabled_at: Some((ctx.now)()),
-        consented: true,
-        ..previous
     };
-    if let Err(error) = settings.save(&ctx.data_dir) {
-        return ctx.fail(EXIT_FAILED, &error.to_string());
+    if let Err(error) = ctx.settings.save(&settings) {
+        return ctx.fail(EXIT_FAILED, &error);
     }
     ctx.say(&format!(
-        "Sync is on. Set {} to your database token; aetop-sync never stores it.",
+        "Sync is on. Set {} to your database token; aetop never stores it.",
         settings.token_env
     ));
     EXIT_OK
@@ -213,8 +197,8 @@ fn sorted(accounts: &[String]) -> Vec<&String> {
 fn show_consent(ctx: &mut Context, args: &EnableArgs) {
     let columns: Vec<&str> = usage_events().columns.iter().map(|c| c.name).collect();
     ctx.say(&format!(
-        "aetop-sync will send these usage_events columns to {}:\n  {}",
-        host_of(&args.url),
+        "aetop will send these usage_events columns to {}:\n  {}",
+        host_of(&args.remote),
         columns.join(", ")
     ));
     ctx.say("account and repo leave as salted 128-bit hashes.");
@@ -238,14 +222,13 @@ fn confirmed(ctx: &mut Context) -> bool {
 }
 
 fn disable(ctx: &mut Context) -> u8 {
-    let mut settings = match Settings::load(&ctx.data_dir) {
+    let mut settings = match ctx.settings.load() {
         Ok(settings) => settings,
-        Err(error) => return ctx.fail(EXIT_FAILED, &error.to_string()),
+        Err(error) => return ctx.fail(EXIT_FAILED, &error),
     };
-    if settings.enabled {
-        settings.enabled = false;
-        if let Err(error) = settings.save(&ctx.data_dir) {
-            return ctx.fail(EXIT_FAILED, &error.to_string());
+    if settings.remote.take().is_some() {
+        if let Err(error) = ctx.settings.save(&settings) {
+            return ctx.fail(EXIT_FAILED, &error);
         }
     }
     ctx.say("Sync is off. Local data and the account list are kept.");
@@ -253,17 +236,21 @@ fn disable(ctx: &mut Context) -> u8 {
 }
 
 fn status(ctx: &mut Context) -> u8 {
-    let settings = match Settings::load(&ctx.data_dir) {
+    let settings = match ctx.settings.load() {
         Ok(settings) => settings,
-        Err(error) => return ctx.fail(EXIT_FAILED, &error.to_string()),
+        Err(error) => return ctx.fail(EXIT_FAILED, &error),
     };
     ctx.say(&format!(
         "sync: {}",
-        if settings.enabled { "enabled" } else { "off" }
+        if settings.remote.is_some() {
+            "on"
+        } else {
+            "off"
+        }
     ));
     ctx.say(&format!(
-        "url host: {}",
-        settings.url.as_deref().map_or("none", host_of)
+        "remote host: {}",
+        settings.remote.as_deref().map_or("none", host_of)
     ));
     ctx.say(&format!(
         "accounts ({}): {}",
@@ -382,11 +369,11 @@ fn pending_rows(conn: &Connection, settings: &Settings) -> Result<i64, String> {
 /// The remote version is only known after a push, so skew shows up there as a
 /// named error; here the two versions are listed side by side.
 fn schema_line(conn: &Connection) -> Result<String, String> {
-    let local = stored_version(conn, USAGE_DB_NAME).map_err(|e| e.to_string())?;
+    let local = stored_version(conn, USAGE_DB_FILE).map_err(|e| e.to_string())?;
     Ok(match local {
         None => format!("schema: {NOT_STARTED}"),
         Some(v) => format!(
-            "schema: {USAGE_DB_NAME} version {v}, sync format version {REMOTE_SCHEMA_VERSION}"
+            "schema: {USAGE_DB_FILE} version {v}, sync format version {REMOTE_SCHEMA_VERSION}"
         ),
     })
 }

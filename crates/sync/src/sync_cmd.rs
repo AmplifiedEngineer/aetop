@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `aetop-sync` commands that talk to the remote: `push`, `pull` and `run`.
+//! The `aetop sync` commands that talk to the remote: `push`, `pull` and `run`.
 
-use aetop_store::{params, Connection};
+use crate::store::{params, Connection};
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use crate::config_cmd;
 use crate::local_schema;
 use crate::privacy::random_salt;
 use crate::pull::{pull, PullSettings};
@@ -15,10 +14,11 @@ use crate::push::{
 };
 use crate::remote::{ensure_salt, ensure_schema, KEY_SALT};
 use crate::session::{connect, machine_id, open_local, NO_MACHINE, NO_USAGE_DB};
-use crate::settings::{require_enabled, Settings};
+use crate::settings::Settings;
 use crate::tables::SHARED_TABLES;
-use crate::transport::HttpTransport;
+use crate::transport::Transport;
 
+const SYNC_OFF: &str = "sync is off: run `aetop sync enable --remote URL` to turn it on";
 const KEY_LAST_ATTEMPT: &str = "last_attempt";
 const BACKING_OFF: &str = "backing off after recent failures: use --force to try now";
 const SALT_MISMATCH: &str =
@@ -32,7 +32,7 @@ const PULL_USAGE: &str = "usage: aetop sync pull [--force]\n\
   Copies the usage rows the other machines sent.\n\
   --force  run even while backing off after failures";
 const SYNC_USAGE: &str = "usage: aetop sync run [--force]\n\
-  Runs push, then pull, then the shared config push and pull.\n\
+  Runs push, then pull.\n\
   --force  run even while backing off after failures";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,11 +84,14 @@ pub fn run(kind: Kind, args: &[String], ctx: &mut Context) -> u8 {
 }
 
 /// The steps, in order: gate, token, local database, backoff, machine id,
-/// shared salt, then the push and the pull.
+/// shared salt, then the push and the pull. A command with no remote set stops
+/// at the gate, before any transport is built.
 fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String> {
-    let mut settings = Settings::load(&ctx.data_dir).map_err(|e| e.to_string())?;
-    require_enabled(&settings).map_err(|e| e.to_string())?;
-    let transport = connect(&settings, ctx.env)?;
+    let mut settings = ctx.settings.load()?;
+    let Some(remote) = settings.remote.clone() else {
+        return Ok(SYNC_OFF.to_string());
+    };
+    let transport = connect(&remote, &settings.token_env, ctx.env, ctx.transports)?;
     let local = open_local(&ctx.data_dir)?.ok_or(NO_USAGE_DB)?;
     local_schema::check(&local).map_err(|e| e.to_string())?;
     let now = (ctx.now)();
@@ -97,10 +100,10 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
     }
     write_state(&local, KEY_LAST_ATTEMPT, &now.to_string()).map_err(|e| e.to_string())?;
     let machine = machine_id(&local)?.ok_or(NO_MACHINE)?;
-    let salt = shared_salt(&local, &transport, now)?;
+    let salt = shared_salt(&local, &*transport, now)?;
     let mut totals = Totals::default();
     if kind != Kind::Pull {
-        totals.pushed = push_tables(&local, &transport, &mut settings, ctx, &machine, &salt)?;
+        totals.pushed = push_tables(&local, &*transport, &mut settings, ctx, &machine, &salt)?;
     }
     if kind != Kind::Push {
         let pull_settings = PullSettings {
@@ -108,14 +111,11 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
             salt,
         };
         for table in &SHARED_TABLES {
-            let stats = pull(&local, &transport, table, &pull_settings, ctx.now)
+            let stats = pull(&local, &*transport, table, &pull_settings, ctx.now)
                 .map_err(|e| e.to_string())?;
             totals.pulled += stats.rows_written;
             totals.overlaps += stats.overlaps;
         }
-    }
-    if kind == Kind::Both {
-        config_cmd::sync_config(&transport, &machine, ctx);
     }
     Ok(format!(
         "pushed {} rows, pulled {} rows, {} overlaps",
@@ -136,7 +136,7 @@ fn backing_off(local: &Connection, now: i64) -> Result<bool, String> {
 
 /// Creates the remote tables and returns the shared salt. The local copy must
 /// match it: a mismatch means the remote was purged and another salt took over.
-fn shared_salt(local: &Connection, transport: &HttpTransport, now: i64) -> Result<String, String> {
+fn shared_salt(local: &Connection, transport: &dyn Transport, now: i64) -> Result<String, String> {
     let failed = |error: &dyn std::fmt::Display| {
         let _ = record_failure(local, error);
         error.to_string()
@@ -157,7 +157,7 @@ fn shared_salt(local: &Connection, transport: &HttpTransport, now: i64) -> Resul
 /// cleared only after the push succeeded.
 fn push_tables(
     local: &Connection,
-    transport: &HttpTransport,
+    transport: &dyn Transport,
     settings: &mut Settings,
     ctx: &Context,
     machine: &str,
@@ -183,7 +183,7 @@ fn push_tables(
     }
     if settings.reset_watermark {
         settings.reset_watermark = false;
-        settings.save(&ctx.data_dir).map_err(|e| e.to_string())?;
+        ctx.settings.save(settings)?;
     }
     Ok(sent)
 }
