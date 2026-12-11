@@ -1,0 +1,293 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one HTTP client of the program: a `ureq` agent with named timeouts, a
+//! scheme policy and an injected proxy setting.
+
+use std::collections::HashMap;
+use std::time::Duration;
+use ureq::tls::{RootCerts, TlsConfig};
+use ureq::{Agent, Proxy};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
+const OVERALL_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTPS_PREFIX: &str = "https://";
+const LOOPBACK_HTTP_PREFIX: &str = "http://127.0.0.1";
+
+/// Which URLs the client may fetch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemePolicy {
+    /// Production: https only, for the request and for every redirect.
+    HttpsOnly,
+    /// Tests: https, and plain http to 127.0.0.1 so a local server can stand in.
+    LoopbackHttp,
+}
+
+/// The proxy to send requests through, as plain data so a test can pass one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProxySetting {
+    pub url: String,
+    pub no_proxy: Vec<String>,
+}
+
+const HTTPS_PROXY_VARS: [&str; 2] = ["HTTPS_PROXY", "https_proxy"];
+const NO_PROXY_VARS: [&str; 2] = ["NO_PROXY", "no_proxy"];
+
+/// The first non-empty value among `names`, in order.
+fn first_set<'a>(vars: &'a HashMap<String, String>, names: &[&str]) -> Option<&'a String> {
+    names
+        .iter()
+        .find_map(|name| vars.get(*name).filter(|v| !v.is_empty()))
+}
+
+/// Reads the proxy from `HTTPS_PROXY` and `NO_PROXY` in `vars`, falling back
+/// to the lower case names as curl does. An unset or empty proxy means none.
+pub fn proxy_from_env(vars: &HashMap<String, String>) -> Option<ProxySetting> {
+    let url = first_set(vars, &HTTPS_PROXY_VARS)?;
+    let no_proxy = first_set(vars, &NO_PROXY_VARS)
+        .map(|list| {
+            list.split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(ProxySetting {
+        url: url.clone(),
+        no_proxy,
+    })
+}
+
+/// The proxy setting of the running process, read once by the caller.
+pub fn proxy_from_process_env() -> Option<ProxySetting> {
+    proxy_from_env(&std::env::vars().collect())
+}
+
+impl ProxySetting {
+    fn to_ureq(&self) -> Result<Proxy, ureq::Error> {
+        let parsed = Proxy::new(&self.url)?;
+        let mut builder = Proxy::builder(parsed.protocol())
+            .host(parsed.host())
+            .port(parsed.port());
+        if let Some(user) = parsed.username() {
+            builder = builder.username(user);
+        }
+        if let Some(password) = parsed.password() {
+            builder = builder.password(password);
+        }
+        for entry in &self.no_proxy {
+            builder = builder.no_proxy(entry);
+        }
+        builder.build()
+    }
+}
+
+pub struct Client {
+    agent: Agent,
+    policy: SchemePolicy,
+}
+
+impl Client {
+    pub fn new(policy: SchemePolicy, proxy: Option<ProxySetting>) -> Client {
+        // The platform verifier trusts what the system trusts, so a proxy
+        // that intercepts TLS with a company root works as it does for curl.
+        let tls = TlsConfig::builder()
+            .root_certs(RootCerts::PlatformVerifier)
+            .build();
+        // A proxy that does not parse is dropped: the request then goes direct
+        // rather than the refresh failing for a bad environment value.
+        let proxy = proxy.and_then(|setting| setting.to_ureq().ok());
+        let config = Agent::config_builder()
+            .proxy(proxy)
+            .https_only(policy == SchemePolicy::HttpsOnly)
+            .tls_config(tls)
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            .timeout_recv_response(Some(READ_TIMEOUT))
+            .timeout_recv_body(Some(READ_TIMEOUT))
+            .timeout_global(Some(OVERALL_TIMEOUT))
+            .build();
+        Client {
+            agent: Agent::new_with_config(config),
+            policy,
+        }
+    }
+
+    fn allows(&self, url: &str) -> bool {
+        url.starts_with(HTTPS_PREFIX)
+            || (self.policy == SchemePolicy::LoopbackHttp
+                && url
+                    .strip_prefix(LOOPBACK_HTTP_PREFIX)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])))
+    }
+
+    /// Fetches `url` as text, refusing a body longer than `max_bytes`. A
+    /// status of 400 or more is an error.
+    pub fn get_text(&self, url: &str, max_bytes: u64) -> Result<String, String> {
+        if !self.allows(url) {
+            return Err(format!("the scheme policy does not allow {url}"));
+        }
+        self.agent
+            .get(url)
+            .call()
+            .map_err(|e| format!("request to {url} failed: {e}"))?
+            .body_mut()
+            .with_config()
+            .limit(max_bytes)
+            .read_to_string()
+            .map_err(|e| format!("cannot read the answer from {url}: {e}"))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_server {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc::{channel, Receiver};
+
+    /// Serves one canned answer on a free loopback port. The receiver yields
+    /// the request head the server saw.
+    pub(crate) fn serve(status: u16, body: &str) -> (String, Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/prices.json", listener.local_addr().unwrap());
+        let (sender, seen) = channel();
+        let body = body.to_string();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                head.push(byte[0]);
+            }
+            let _ = sender.send(String::from_utf8_lossy(&head).into_owned());
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        });
+        (url, seen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_server::serve;
+    use super::*;
+    use std::collections::HashMap;
+
+    const LIMIT: u64 = 1_000_000;
+
+    #[test]
+    fn the_production_policy_rejects_an_http_url_without_connecting() {
+        // Arrange
+        let (url, seen) = serve(200, "ok");
+        let client = Client::new(SchemePolicy::HttpsOnly, None);
+
+        // Act
+        let result = client.get_text(&url, LIMIT);
+
+        // Assert
+        assert!(result.is_err());
+        assert!(seen.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_client_given_a_proxy_sends_the_request_through_it() {
+        // Arrange
+        let (proxy_url, seen) = serve(502, "");
+        let proxy = ProxySetting {
+            url: proxy_url.trim_end_matches("/prices.json").to_string(),
+            no_proxy: Vec::new(),
+        };
+        let client = Client::new(SchemePolicy::LoopbackHttp, Some(proxy));
+
+        // Act
+        let result = client.get_text("http://127.0.0.1:9/prices.json", LIMIT);
+
+        // Assert
+        assert!(result.is_err());
+        let head = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(head.starts_with("CONNECT 127.0.0.1:9 "), "{head}");
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn https_proxy_and_no_proxy_values_map_to_the_proxy_setting() {
+        // Arrange
+        let vars = env(&[
+            ("HTTPS_PROXY", "http://proxy.corp:3128"),
+            ("NO_PROXY", "localhost, .corp.example"),
+        ]);
+
+        // Act
+        let setting = proxy_from_env(&vars);
+
+        // Assert
+        assert_eq!(
+            setting,
+            Some(ProxySetting {
+                url: "http://proxy.corp:3128".to_string(),
+                no_proxy: vec!["localhost".to_string(), ".corp.example".to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn lower_case_names_are_read_when_the_upper_case_ones_are_unset() {
+        // Arrange
+        let vars = env(&[
+            ("https_proxy", "http://proxy.corp:3128"),
+            ("no_proxy", "localhost"),
+        ]);
+
+        // Act
+        let setting = proxy_from_env(&vars);
+
+        // Assert
+        assert_eq!(
+            setting,
+            Some(ProxySetting {
+                url: "http://proxy.corp:3128".to_string(),
+                no_proxy: vec!["localhost".to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn the_upper_case_name_wins_over_the_lower_case_one() {
+        // Arrange
+        let vars = env(&[
+            ("HTTPS_PROXY", "http://upper:3128"),
+            ("https_proxy", "http://lower:3128"),
+        ]);
+
+        // Act
+        let setting = proxy_from_env(&vars);
+
+        // Assert
+        assert_eq!(
+            setting.map(|s| s.url),
+            Some("http://upper:3128".to_string())
+        );
+    }
+
+    #[test]
+    fn no_proxy_setting_means_no_proxy() {
+        // Arrange
+        let vars = env(&[("NO_PROXY", "localhost"), ("HTTPS_PROXY", "")]);
+
+        // Act
+        let setting = proxy_from_env(&vars);
+
+        // Assert
+        assert_eq!(setting, None);
+    }
+}
