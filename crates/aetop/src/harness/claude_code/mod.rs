@@ -8,6 +8,7 @@ pub mod source;
 pub mod telemetry_env;
 
 use super::{Harness, JoinKey};
+use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::UsageSource;
@@ -31,5 +32,9 @@ impl Harness for ClaudeCode {
 
     fn setup(&self) -> Box<dyn HarnessSetup> {
         Box::new(setup::ClaudeCodeSetup)
+    }
+
+    fn limits(&self, _paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
+        Vec::new()
     }
 }
