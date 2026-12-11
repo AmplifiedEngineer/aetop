@@ -1,0 +1,15 @@
+{
+  "method": "POST",
+  "path": "/v1/traces",
+  "contentType": "application/json",
+  "bodyDecompressed": false,
+  "bodyBytes": 1138828,
+  "headers": {
+    "content-type": "application/json",
+    "user-agent": "OTel-OTLP-Exporter-Rust/0.31.0",
+    "accept": "*/*",
+    "accept-encoding": "zstd,gzip",
+    "host": "127.0.0.1:4318",
+    "content-length": "1138828"
+  }
+}
