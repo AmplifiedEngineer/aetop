@@ -1,0 +1,544 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+#
+# The aetop release. Pushing a tag vX.Y.Z runs it:
+#
+#   test      build and test the tagged commit on Linux and macOS;
+#   draft     check the tag against the version in Cargo.toml and against the
+#             default branch, and open a draft release for the tag;
+#   build     build the five targets, attest each archive and upload it to
+#             the draft;
+#   publish   check every archive against its attestation, write and attest
+#             SHA256SUMS, then publish the release as the latest;
+#   verify    download the published release the way a user does, check the
+#             checksums and attestations, and run install.sh from it;
+#   homebrew  ask the Homebrew tap to follow the release, and wait until
+#             its aetop formula carries it.
+# A published release is never built or uploaded again, and a tag is never
+# moved. A bad release is marked as a pre-release and the fix ships as the
+# next patch tag (docs/releasing.md).
+#
+# Five targets, built on the host that matches them:
+#   aarch64-apple-darwin        macos-latest, native
+#   x86_64-apple-darwin         macos-latest, cross
+#   x86_64-unknown-linux-musl   ubuntu-latest, native musl-gcc and rust-lld
+#   aarch64-unknown-linux-musl  ubuntu-24.04-arm, native musl-gcc and rust-lld
+#   x86_64-pc-windows-msvc      windows-latest
+# Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary
+# (aetop.exe on Windows).
+#
+# rusqlite's `bundled` feature compiles SQLite's C source and needs a real C
+# compiler, which is why both musl legs install musl-tools and still link
+# with rust-lld. Neither leg cross-compiles C code. `codesign --force` covers
+# the native macOS binary, which the linker already signs, and the cross-built
+# one, which comes out unsigned.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BIN: aetop
+  # Must list the targets of the build matrix below.
+  TARGETS: >-
+    aarch64-apple-darwin
+    x86_64-apple-darwin
+    x86_64-unknown-linux-musl
+    aarch64-unknown-linux-musl
+    x86_64-pc-windows-msvc
+  TAP: amplifiedengineer/homebrew-tap
+  TAP_FORMULA: Formula/aetop.rb
+  TAP_WORKFLOW: release.yml
+
+jobs:
+  # The ci workflow gates the default branch, but a tag can point at any commit.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            crates.io:443
+            github.com:443
+            index.crates.io:443
+            static.crates.io:443
+            static.rust-lang.org:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: cargo test
+        run: cargo test --locked --workspace
+
+  draft:
+    name: draft
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # opens the draft release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag against Cargo.toml and the default branch
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [ "$cargo_version" != "$version" ]; then
+            echo "::error::$TAG does not match the version $cargo_version in Cargo.toml. Nothing is released." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::$TAG is not on $DEFAULT_BRANCH. Nothing is released." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Open the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] \
+              || { echo "::error::$TAG is already published. It is never built again." >&2; exit 1; }
+            exit 0
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            linker: rust-lld
+            cc: musl-gcc
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            linker: rust-lld
+            cc: musl-gcc
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: .exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: write # uploads the archive to the draft release
+      id-token: write # OIDC token for signing the build attestation
+      attestations: write # stores the build attestation
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        # Linux-only action; it skips itself elsewhere.
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            archive.ubuntu.com:443
+            azure.archive.ubuntu.com:80
+            crates.io:443
+            fulcio.githubapp.com:443
+            fulcio.sigstore.dev:443
+            github.com:443
+            index.crates.io:443
+            objects.githubusercontent.com:443
+            ports.ubuntu.com:80
+            rekor.sigstore.dev:443
+            release-assets.githubusercontent.com:443
+            security.ubuntu.com:443
+            static.crates.io:443
+            static.rust-lang.org:443
+            timestamp.githubapp.com:443
+            tuf-repo-cdn.sigstore.dev:443
+            tuf-repo.github.com:443
+            uploads.github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Add the target
+        # bash on every OS: Windows runs pwsh by default, where $TARGET is empty.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
+
+      - name: Install the musl C compiler
+        if: matrix.cc == 'musl-gcc'
+        run: sudo apt-get update -qq && sudo apt-get install -y musl-tools
+
+      - name: Build
+        shell: bash
+        env:
+          RELEASE_LINKER: ${{ matrix.linker }}
+          RELEASE_CC: ${{ matrix.cc }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if [ -n "${RELEASE_LINKER:-}" ]; then
+            tu="$(echo "$TARGET" | tr 'a-z-' 'A-Z_')"
+            export "CARGO_TARGET_${tu}_LINKER=${RELEASE_LINKER}"
+          fi
+          if [ -n "${RELEASE_CC:-}" ]; then
+            tc="$(echo "$TARGET" | tr '-' '_')"
+            export "CC_${tc}=${RELEASE_CC}"
+          fi
+          cargo build --release --locked -p "$BIN" --bin "$BIN" --target "$TARGET"
+
+      - name: Ad-hoc sign the macOS binary
+        if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          codesign --sign - --force "target/$TARGET/release/$BIN"
+          codesign -dvv "target/$TARGET/release/$BIN" 2>&1 | grep -q 'Signature=adhoc'
+
+      - name: Confirm the linux binary is static
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          file -b "target/$TARGET/release/$BIN" | grep -qE 'static-pie linked|statically linked'
+
+      - name: Name the archive
+        shell: bash
+        env:
+          VERSION: ${{ needs.draft.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          set -euo pipefail
+          dir="target/$TARGET/release"
+          # The binary must run and report the version before anything is
+          # uploaded. The x86_64 macOS binary is cross built and cannot run on
+          # the arm64 runner.
+          if [ "$TARGET" != x86_64-apple-darwin ]; then
+            out="$("$dir/$BIN$EXT" --version)"
+            [ "$out" = "$BIN $VERSION" ] \
+              || { echo "::error::$BIN --version says '$out', not '$BIN $VERSION'." >&2; exit 1; }
+          fi
+          mkdir -p dist
+          # bsdtar on macOS adds a ._name AppleDouble entry for a file with
+          # extended attributes, which the installer refuses. Keep it out.
+          export COPYFILE_DISABLE=1
+          mac_flag=""
+          if [ "$RUNNER_OS" = macOS ]; then mac_flag="--no-mac-metadata"; fi
+          archive="dist/$BIN-$VERSION-$TARGET.tar.gz"
+          # shellcheck disable=SC2086 # an empty flag must vanish
+          tar $mac_flag -czf "$archive" -C "$dir" "$BIN$EXT"
+          [ "$(tar -tzf "$archive")" = "$BIN$EXT" ] \
+            || { echo "::error::$archive does not hold $BIN$EXT alone." >&2; exit 1; }
+          cd dist
+          if command -v shasum >/dev/null 2>&1; then shasum -a 256 ./*; else sha256sum ./*; fi
+
+      # The attestation covers the bytes this leg built. Publish checks each
+      # draft asset against it, so an asset changed in the draft is caught.
+      - name: Attest the archive
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Upload the archive to the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] \
+            || { echo "::error::$TAG is not a draft. Nothing is uploaded." >&2; exit 1; }
+          gh release upload "$TAG" dist/* --clobber
+
+  # SHA256SUMS, attestation and publish. The sums list every archive of the
+  # release, and the release turns public only after they are attached.
+  publish:
+    name: publish
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # writes SHA256SUMS and publishes the release
+      id-token: write # OIDC token for signing the sums attestation
+      attestations: write # stores the sums attestation
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            fulcio.githubapp.com:443
+            fulcio.sigstore.dev:443
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            rekor.sigstore.dev:443
+            timestamp.githubapp.com:443
+            tmaproduction.blob.core.windows.net:443
+            tuf-repo-cdn.sigstore.dev:443
+            tuf-repo.github.com:443
+            uploads.github.com:443
+
+      - name: Build SHA256SUMS from the draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.draft.outputs.version }}
+          SOURCE_REF: refs/tags/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] \
+            || { echo "::error::$TAG is not a draft. Nothing is published." >&2; exit 1; }
+          mkdir -p dist && cd dist
+          gh release download "$TAG" --pattern "$BIN-$VERSION-*" --clobber
+          read -ra targets <<<"$TARGETS"
+          expected="${#targets[@]}"
+          for t in "${targets[@]}"; do
+            [ -f "$BIN-$VERSION-$t.tar.gz" ] \
+              || { echo "::error::$BIN-$VERSION-$t.tar.gz is missing. Refusing to publish a partial release." >&2; exit 1; }
+          done
+          count="$(find . -type f | wc -l | tr -d ' ')"
+          if [ "$count" -ne "$expected" ]; then
+            echo "::error::expected $expected archives, found $count. Refusing to publish a partial release." >&2
+            find . -type f
+            exit 1
+          fi
+          # Each archive must carry the attestation its build leg made. A
+          # fetch failure, a missing attestation and a mismatch each get their
+          # own message.
+          for f in "$BIN"-*; do
+            if ! err="$(gh attestation verify "$f" --repo "$GH_REPO" --source-ref "$SOURCE_REF" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" 2>&1 >/dev/null)"; then
+              echo "$err" >&2
+              # gh may wrap "no attestations found" in a fetch error, so it is
+              # matched first.
+              if grep -qi 'no attestations found' <<<"$err"; then
+                echo "::error::$f has no attestation. Nothing is published." >&2
+              elif grep -qiE 'failed to fetch|HTTP [0-9]{3}|dial tcp|no such host|i/o timeout|connection (refused|reset)|deadline exceeded' <<<"$err"; then
+                echo "::error::could not fetch the attestation of $f, so it was not checked. Nothing is published." >&2
+              else
+                echo "::error::$f does not match the attestation of its build. Nothing is published." >&2
+              fi
+              exit 1
+            fi
+          done
+          sha256sum "$BIN"-* > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber
+
+      - name: Attest SHA256SUMS
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/SHA256SUMS
+
+      - name: Publish the release as the latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --latest
+          echo "Published: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Downloads the published release the way users do and installs it.
+  verify:
+    name: verify (${{ matrix.os }})
+    needs: [draft, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read # gh attestation verify reads the attestations
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            tmaproduction.blob.core.windows.net:443
+            tuf-repo.github.com:443
+            tuf-repo-cdn.sigstore.dev:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the checksums and the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SOURCE_REF: refs/tags/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ] \
+            || { echo "::error::$TAG is still a draft." >&2; exit 1; }
+          [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ] \
+            || echo "::warning::$TAG is not the latest release."
+          mkdir -p "$RUNNER_TEMP/check" && cd "$RUNNER_TEMP/check"
+          gh release download "$TAG"
+          if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c SHA256SUMS; else sha256sum -c SHA256SUMS; fi
+          for f in "$BIN"-* SHA256SUMS; do
+            gh attestation verify "$f" --repo "$GH_REPO" --source-ref "$SOURCE_REF" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" >/dev/null
+          done
+          echo "Checked $(wc -l < SHA256SUMS | tr -d ' ') archives and their attestations on ${RUNNER_OS}." >> "$GITHUB_STEP_SUMMARY"
+
+      # install.sh names the upstream repository. A fork has its own release,
+      # so the copy is pointed at it, which changes nothing upstream.
+      - name: Install the release into a temporary folder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.draft.outputs.version }}
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/install.sh"
+          sed "s|^readonly RELEASE_REPO=.*|readonly RELEASE_REPO=\"$GH_REPO\"|" install.sh > "$installer"
+          grep -qxF "readonly RELEASE_REPO=\"$GH_REPO\"" "$installer" \
+            || { echo "::error::install.sh has no RELEASE_REPO line to point at $GH_REPO." >&2; exit 1; }
+          prefix="$RUNNER_TEMP/prefix"
+          AETOP_REF="$TAG" AETOP_BIN_DIR="$prefix" AETOP_REQUIRE_ATTESTATION=1 bash "$installer"
+          out="$("$prefix/$BIN" --version)"
+          [ "$out" = "$BIN $VERSION" ] \
+            || { echo "::error::the installed $BIN says '$out', not '$BIN $VERSION'." >&2; exit 1; }
+          echo "install.sh installed $out on ${RUNNER_OS}." >> "$GITHUB_STEP_SUMMARY"
+
+  # Asks the Homebrew tap to follow the release, then waits until its aetop
+  # formula points at it. The tap writes the formula itself from SHA256SUMS
+  # (docs/releasing.md). A leaf job: a red result fails the run and leaves the
+  # release published. Without the app secrets it stops with a notice. A
+  # private repository is skipped, because the tap cannot read its releases.
+  homebrew:
+    name: homebrew
+    # Holds the GitHub App credentials. Protection rules for them live on this environment.
+    environment: cicd
+    needs: verify
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
+      # Read through env, so the values never appear in the script.
+      - name: Check for the app credentials
+        id: bot
+        env:
+          BOT_APP_CLIENT_ID: ${{ secrets.BOT_APP_CLIENT_ID }}
+          BOT_APP_PRIVATE_KEY: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -n "$BOT_APP_CLIENT_ID" ] && [ -n "$BOT_APP_PRIVATE_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::BOT_APP_CLIENT_ID or BOT_APP_PRIVATE_KEY is not set, so the tap is not asked to follow $TAG."
+          {
+            echo "## Homebrew skipped"
+            echo
+            echo "The app secrets are not set. Run the \`$TAP_WORKFLOW\` workflow of $TAP by hand, then check that $TAP_FORMULA carries $TAG."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        if: steps.bot.outputs.configured == 'true'
+        id: app
+        with:
+          client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          owner: amplifiedengineer
+          repositories: homebrew-tap
+          permission-actions: write # starts the tap workflow
+          permission-contents: read # reads the formula
+
+      - name: Start the tap workflow and wait for the formula
+        if: steps.bot.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ github.ref_name }}
+          POLL_SECONDS: "60"
+          POLL_ATTEMPTS: "45"
+        run: |
+          set -euo pipefail
+          gh workflow run "$TAP_WORKFLOW" --repo "$TAP" --ref main
+          for _ in $(seq 1 "$POLL_ATTEMPTS"); do
+            formula="$(gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$TAP/contents/$TAP_FORMULA?ref=main" 2>/dev/null || true)"
+            if grep -qF "/releases/download/$TAG/" <<<"$formula"; then
+              echo "$TAP_FORMULA carries $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "$POLL_SECONDS"
+          done
+          echo "::error::$TAP_FORMULA does not carry $TAG after $POLL_ATTEMPTS checks. The release is published. See $TAP for the bump pull request." >&2
+          exit 1
