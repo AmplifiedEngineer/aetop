@@ -21,5 +21,10 @@ clippy-no-panic:
 test:
     cargo test --locked --workspace
 
+# Every relative link and anchor in the docs resolves. Reads files only.
+docs-check:
+    node scripts/check-docs.mjs
+    node --test scripts/check-docs.test.mjs
+
 # Everything the ci workflow runs.
-check: lint test
+check: lint test docs-check
