@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `usage.*` settings: the keys, their defaults and the values they accept.
+//! The settings: the keys, their defaults and the values they accept.
 //! This module is the source of truth for them. They live in this tool's own
 //! `~/.config/ae/aetop/config.json`, a nested JSON object, and `save_app` is
 //! the one write.
@@ -9,7 +9,7 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Every `usage.*` key.
+/// Every setting key.
 pub const KEYS: &[&str] = &[
     "usage.theme",
     "usage.maskAccount",
@@ -21,7 +21,13 @@ pub const KEYS: &[&str] = &[
     "usage.budget.weeklyUsd",
     "usage.ui.layout",
     "usage.ui.state",
+    IDLE_MINUTES_KEY,
 ];
+
+/// Minutes of silence after which the collector stops. 0 means never.
+const IDLE_MINUTES_KEY: &str = "collector.idleMinutes";
+const DEFAULT_IDLE_MINUTES: u64 = 30;
+const SECS_PER_MINUTE: u64 = 60;
 
 /// The built-in default of `key`, `None` for a key that is not a usage key.
 pub fn default_value(key: &str) -> Option<Value> {
@@ -33,6 +39,7 @@ pub fn default_value(key: &str) -> Option<Value> {
         "usage.telemetry" | "usage.priceRefresh" => Value::from("auto"),
         "usage.budget.monthlyUsd" | "usage.budget.weeklyUsd" => Value::from(0),
         "usage.ui.layout" | "usage.ui.state" => Value::from(""),
+        IDLE_MINUTES_KEY => Value::from(DEFAULT_IDLE_MINUTES),
         _ => return None,
     })
 }
@@ -71,11 +78,22 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
         },
         "usage.maskAccount" if !value.is_boolean() => Err("expected true or false".into()),
         "usage.maskAccount" => Ok(()),
+        IDLE_MINUTES_KEY if value.as_u64().is_some() => Ok(()),
+        IDLE_MINUTES_KEY => Err("expected a whole number of minutes, 0 or more".into()),
         _ => match value.as_f64() {
             Some(n) if n >= 0.0 => Ok(()),
             _ => Err("expected a number of zero or more".into()),
         },
     }
+}
+
+/// How long the collector may sit with no heartbeat or telemetry batch, in
+/// seconds, from `collector.idleMinutes`. 0 means never.
+pub fn collector_idle_seconds(home: &Path) -> u64 {
+    let minutes = resolve(home, IDLE_MINUTES_KEY)
+        .and_then(|v| v.as_u64())
+        .unwrap_or(DEFAULT_IDLE_MINUTES);
+    minutes.saturating_mul(SECS_PER_MINUTE)
 }
 
 /// The file holding every setting, as one nested JSON object.
@@ -143,8 +161,8 @@ pub fn stored_raw(home: &Path, key: &str) -> Option<Value> {
     stored(home, key, &mut |m| crate::say::notice_once(m))
 }
 
-/// The value of a usage key for the user at `home`: the stored value when it
-/// is valid, else the default. `None` for a key that is not a usage key.
+/// The value of a key for the user at `home`: the stored value when it
+/// is valid, else the default. `None` for a key that is not a setting.
 pub fn resolve(home: &Path, key: &str) -> Option<Value> {
     resolve_reporting(home, key, &mut |m| crate::say::notice_once(m))
 }
@@ -383,5 +401,40 @@ mod tests {
         // Assert
         assert_eq!(during, Some(Value::from("dark")));
         assert_eq!(after, Some(Value::from("light")));
+    }
+
+    #[test]
+    fn the_collector_idles_out_after_thirty_minutes_unless_the_setting_says_otherwise() {
+        // Arrange
+        let h = home("cfg-idle");
+
+        // Act
+        let by_default = collector_idle_seconds(&h);
+        save_app(&h, "collector.idleMinutes", &Value::from(5)).unwrap();
+        let set = collector_idle_seconds(&h);
+        save_app(&h, "collector.idleMinutes", &Value::from(0)).unwrap();
+        let never = collector_idle_seconds(&h);
+
+        // Assert
+        assert_eq!(by_default, 1800);
+        assert_eq!(set, 300);
+        assert_eq!(never, 0);
+    }
+
+    #[test]
+    fn an_idle_setting_that_is_not_a_whole_number_of_minutes_is_refused_or_ignored() {
+        // Arrange
+        let h = home("cfg-idle-bad");
+
+        // Act
+        let refused: Vec<_> = [Value::from("soon"), Value::from(-1), Value::from(1.5)]
+            .iter()
+            .map(|v| save_app(&h, "collector.idleMinutes", v).is_err())
+            .collect();
+        put_unchecked(&h, "collector.idleMinutes", Value::from(1.5));
+
+        // Assert
+        assert_eq!(refused, [true, true, true]);
+        assert_eq!(collector_idle_seconds(&h), 1800);
     }
 }

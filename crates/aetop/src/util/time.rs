@@ -16,6 +16,51 @@ pub fn now_secs() -> i64 {
     i64::try_from(secs).unwrap_or(i64::MAX)
 }
 
+/// Where the program reads the time, so a test can move it by hand.
+pub trait Clock: Send + Sync {
+    fn now_secs(&self) -> i64;
+}
+
+/// The shared handle the collector and its threads read the time through.
+pub type SharedClock = std::sync::Arc<dyn Clock>;
+
+/// The wall clock.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_secs(&self) -> i64 {
+        now_secs()
+    }
+}
+
+/// A clock a test sets and moves by hand.
+#[cfg(test)]
+pub(crate) struct FakeClock(std::sync::atomic::AtomicI64);
+
+#[cfg(test)]
+impl FakeClock {
+    pub(crate) fn at(secs: i64) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self(std::sync::atomic::AtomicI64::new(secs)))
+    }
+
+    pub(crate) fn advance(&self, secs: i64) {
+        self.0.fetch_add(secs, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+impl Clock for FakeClock {
+    fn now_secs(&self) -> i64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A clock that never moves, for a test that only needs some timestamp.
+#[cfg(test)]
+pub(crate) fn fixed(secs: i64) -> SharedClock {
+    FakeClock::at(secs)
+}
+
 /// `secs` since the unix epoch as `YYYY-MM-DDTHH:MM:SSZ` (UTC), for logs a
 /// person reads. A negative value reads as the epoch.
 pub fn iso_utc(secs: i64) -> String {

@@ -26,6 +26,7 @@ pub mod data;
 pub mod db;
 pub mod entry;
 pub mod harness;
+pub mod heartbeat;
 pub mod http;
 pub mod ingest;
 pub mod limits;

@@ -155,7 +155,8 @@ pub fn run(
         Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            super::collector::run_collect(paths, port, idle_seconds, &stop)
+            let idle = super::collector::idle_seconds(&paths.home, idle_seconds);
+            super::collector::run_collect(paths, port, idle, &stop)
         }
         Some(UsageCommand::Account { command, .. }) => super::account_cmd::run(paths, &command),
         Some(UsageCommand::Machine { name }) => super::machine::run(paths, name.as_deref()),

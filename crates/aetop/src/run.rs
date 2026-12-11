@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 /// Where Claude Code's and Codex's data and the usage store live for one home.
 #[derive(Clone)]
 pub struct Paths {
+    /// The home folder everything else is under.
+    pub home: PathBuf,
     pub claude_projects: PathBuf,
     pub claude_json: PathBuf,
     pub codex_sessions: PathBuf,
@@ -30,6 +32,7 @@ pub struct Paths {
 impl Paths {
     pub fn from_home(home: &Path) -> Self {
         Self {
+            home: home.to_path_buf(),
             claude_projects: home.join(".claude").join("projects"),
             claude_json: home.join(".claude.json"),
             codex_sessions: home.join(".codex").join("sessions"),
