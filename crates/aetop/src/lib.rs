@@ -27,6 +27,7 @@ pub mod daemon;
 pub mod data;
 pub mod db;
 pub mod entry;
+pub mod http;
 pub mod ingest;
 pub mod limits;
 pub mod limits_history;

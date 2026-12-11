@@ -6,25 +6,20 @@
 //! folder and the next run prices from whichever copy is newer, that one or
 //! the snapshot built into the program. A failed download changes nothing, so
 //! aetop works offline. `usage.priceRefresh` set to `off` stops the download.
-//!
-//! The download shells out to `curl`, like this crate does for `git`: the
-//! crate carries no HTTP client (a test pins that), and one request a day does
-//! not justify a TLS stack.
 
+use crate::http::{self, Client, SchemePolicy};
 use crate::price_table::{self, PriceTable};
 use crate::util::atomic::{ensure_private_dir, write_atomic_private};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 /// The setting that turns the download off.
 pub const SETTING: &str = "usage.priceRefresh";
 const SETTING_OFF: &str = "off";
 
 const SECONDS_PER_DAY: i64 = 86_400;
-const FETCH_TIMEOUT_SECONDS: &str = "20";
 /// The full list is about 4 MB; refuse anything far past that.
-const MAX_DOWNLOAD_BYTES: &str = "20000000";
+const MAX_DOWNLOAD_BYTES: u64 = 20_000_000;
 const STAMP_EXTENSION: &str = "stamp";
 
 /// Whether the setting allows the download.
@@ -49,43 +44,22 @@ pub fn due(cache: &Path, now: i64) -> bool {
         .is_none_or(|last| now - last >= SECONDS_PER_DAY)
 }
 
-/// The `curl` arguments. Both `--proto` and `--proto-redir` allow only https,
-/// so neither the first request nor a redirect can fall back to plain HTTP.
-fn curl_args() -> [&'static str; 13] {
-    [
-        "--silent",
-        "--show-error",
-        "--fail",
-        "--location",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--max-time",
-        FETCH_TIMEOUT_SECONDS,
-        "--max-filesize",
-        MAX_DOWNLOAD_BYTES,
-        price_table::SOURCE_URL,
-    ]
+/// Downloads the full list from `url` over `client`.
+pub fn fetch_prices(client: &Client, url: &str) -> Result<String, String> {
+    client.get_text(url, MAX_DOWNLOAD_BYTES)
 }
 
-/// Downloads the full list with `curl`.
-pub fn curl_fetch() -> Result<String, String> {
-    let out = Command::new("curl")
-        .args(curl_args())
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("curl failed with {}", out.status));
-    }
-    String::from_utf8(out.stdout).map_err(|_| "the price list is not text".to_string())
+/// The epoch of the copy in `cache`, 0 when there is none or it is unreadable.
+fn cached_epoch(cache: &Path) -> i64 {
+    std::fs::read_to_string(cache)
+        .ok()
+        .and_then(|text| PriceTable::parse(&text).ok())
+        .map_or(0, |table| table.snapshot_epoch)
 }
 
 /// Runs one refresh when it is due: records the attempt, fetches, and writes a
-/// trimmed copy to `cache` when the answer is a believable price list.
-/// Returns whether the cache was replaced.
+/// trimmed copy to `cache` when the answer is a believable price list and
+/// newer than the copy already there. Returns whether the cache was replaced.
 pub fn refresh(
     cache: &Path,
     now: i64,
@@ -102,6 +76,9 @@ pub fn refresh(
     if !PriceTable::parse(&trimmed)?.is_plausible() {
         return Err("the downloaded price list has too few models".to_string());
     }
+    if now <= cached_epoch(cache) {
+        return Ok(false);
+    }
     write_atomic_private(cache, trimmed)
         .map_err(|e| format!("cannot write the price cache: {e}"))?;
     Ok(true)
@@ -116,7 +93,9 @@ pub fn spawn(home: &Path, cache: &Path) {
     }
     let cache = cache.to_path_buf();
     std::thread::spawn(move || {
-        let _ = refresh(&cache, crate::util::time::now_secs(), curl_fetch);
+        let client = Client::new(SchemePolicy::HttpsOnly, http::proxy_from_process_env());
+        let fetch = || fetch_prices(&client, price_table::SOURCE_URL);
+        let _ = refresh(&cache, crate::util::time::now_secs(), fetch);
     });
 }
 
@@ -204,16 +183,71 @@ mod tests {
         assert!(!due(&cache, NOW + 2 * SECONDS_PER_DAY));
     }
 
-    #[test]
-    fn curl_allows_only_https_for_the_request_and_for_redirects() {
-        let args = curl_args();
+    fn cached(epoch: i64, models: usize) -> String {
+        price_table::trim(&list(models), epoch).unwrap()
+    }
 
-        for flag in ["--proto", "--proto-redir"] {
-            let at = args.iter().position(|a| *a == flag).unwrap();
-            assert_eq!(args[at + 1], "=https", "{flag}");
-        }
-        assert_eq!(args.last().copied(), Some(price_table::SOURCE_URL));
+    fn local_client() -> Client {
+        Client::new(SchemePolicy::LoopbackHttp, None)
+    }
+
+    #[test]
+    fn the_price_list_source_is_https() {
         assert!(price_table::SOURCE_URL.starts_with("https://"));
+    }
+
+    #[test]
+    fn a_served_list_replaces_an_older_cache() {
+        // Arrange
+        let dir = scratch_dir("price-newer");
+        let cache = dir.join("prices.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&cache, cached(NOW - 1, 12)).unwrap();
+        let (url, _) = crate::http::test_server::serve(200, &list(13));
+
+        // Act
+        let result = refresh(&cache, NOW, || fetch_prices(&local_client(), &url));
+
+        // Assert
+        assert_eq!(result, Ok(true));
+        let table = PriceTable::parse(&std::fs::read_to_string(&cache).unwrap()).unwrap();
+        assert_eq!((table.len(), table.snapshot_epoch), (13, NOW));
+    }
+
+    #[test]
+    fn a_served_list_does_not_replace_a_newer_cache() {
+        // Arrange
+        let dir = scratch_dir("price-older");
+        let cache = dir.join("prices.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = cached(NOW + 1, 12);
+        std::fs::write(&cache, &before).unwrap();
+        let (url, _) = crate::http::test_server::serve(200, &list(13));
+
+        // Act
+        let result = refresh(&cache, NOW, || fetch_prices(&local_client(), &url));
+
+        // Assert
+        assert_eq!(result, Ok(false));
+        assert_eq!(std::fs::read_to_string(&cache).unwrap(), before);
+    }
+
+    #[test]
+    fn a_server_error_keeps_the_cache() {
+        // Arrange
+        let dir = scratch_dir("price-500");
+        let cache = dir.join("prices.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = cached(NOW - 1, 12);
+        std::fs::write(&cache, &before).unwrap();
+        let (url, _) = crate::http::test_server::serve(500, "boom");
+
+        // Act
+        let result = refresh(&cache, NOW, || fetch_prices(&local_client(), &url));
+
+        // Assert
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&cache).unwrap(), before);
     }
 
     #[test]
