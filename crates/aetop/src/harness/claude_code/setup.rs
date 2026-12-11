@@ -19,7 +19,6 @@ use crate::setup::{HarnessSetup, SetupContext};
 const SETTINGS_FILE: &str = "~/.claude/settings.json";
 const ENV_KEY: &str = "env";
 const HOOKS_KEY: &str = "hooks";
-const TOKEN_FETCH_KEY: &str = "limits.claude.tokenFetch";
 const TOKEN_QUESTION: &str = "Fetch your Claude Code limits with your login token? aetop reads it from the Keychain at each call, never stores it, and sends it only to Anthropic.";
 
 /// A Claude Code hook event and the `aetop hook` argument it runs.
@@ -128,11 +127,11 @@ fn hook_group(command: &str) -> Value {
 /// is already stored. This is the only place the question is asked.
 fn ask_token_fetch(ctx: &mut SetupContext<'_, '_>) -> Result<(), String> {
     let home = ctx.setup.home().to_path_buf();
-    if config::stored_strict(&home, TOKEN_FETCH_KEY)?.is_some() {
+    if config::stored_strict(&home, config::TOKEN_FETCH_KEY)?.is_some() {
         return Ok(());
     }
     let answer = ctx.consent.ask(TOKEN_QUESTION, true).unwrap_or(true);
-    config::write_key(&home, TOKEN_FETCH_KEY, &json!(answer))
+    config::write_key(&home, config::TOKEN_FETCH_KEY, &json!(answer))
 }
 
 #[cfg(test)]
