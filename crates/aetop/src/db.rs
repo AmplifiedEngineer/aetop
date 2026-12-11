@@ -17,9 +17,10 @@ use std::time::Duration;
 
 /// The usage database layout this build writes (2 added the `machine` column,
 /// 3 the one-row `machine` table, 4 the `session_account_spans` table, 5 the
-/// sync tables and the `usage_events_all` view, 6 the `request_id` column). A database without the row
-/// counts as version 0 and is stamped on open.
-pub const SCHEMA_VERSION: i64 = 6;
+/// sync tables and the `usage_events_all` view, 6 the `request_id` column, 7 the
+/// `session_state` table). A database without the row counts as version 0 and
+/// is stamped on open.
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS usage_events (
@@ -160,6 +161,11 @@ fn open_prepared(path: &Path) -> Result<Connection, String> {
     let sync_sql = super::sync_tables::schema_sql();
     retry_busy(|| conn.execute_batch(&sync_sql), BUSY_TIMEOUT)
         .map_err(|e| format!("failed to create the sync tables: {e}"))?;
+    retry_busy(
+        || conn.execute_batch(super::session_state::SCHEMA_SQL),
+        BUSY_TIMEOUT,
+    )
+    .map_err(|e| format!("failed to create the session state table: {e}"))?;
     Ok(conn)
 }
 
@@ -806,7 +812,7 @@ mod tests {
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
-        assert_eq!(SCHEMA_VERSION, 6);
+        assert_eq!(SCHEMA_VERSION, 7);
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE name LIKE 'sync_%' OR name IN ('usage_events_remote', 'account_aliases', 'usage_events_all') ORDER BY name")
             .unwrap()
@@ -826,6 +832,47 @@ mod tests {
             ]
         );
         assert_eq!(load_account_events(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_version_6_database_gains_the_session_state_table_and_is_stamped_7() {
+        // Arrange: a database as version 6 left it, without the table.
+        let path = scratch_dir("usage-schema-v6").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS session_state;
+             UPDATE meta SET value = '6' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let conn = open_db(&path).unwrap();
+
+        // Assert
+        conn.execute(
+            "INSERT INTO session_state (session_id, harness, state, updated_at)
+             VALUES ('s1', 'claude-code', 'working', 5)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(stored_schema_version(&path), Some("7".to_string()));
+    }
+
+    #[test]
+    fn a_session_state_row_must_name_a_known_state() {
+        // Arrange
+        let conn = open_db(&scratch_dir("usage-session-state-check").join("usage.db")).unwrap();
+
+        // Act
+        let refused = conn.execute(
+            "INSERT INTO session_state (session_id, harness, state, updated_at)
+             VALUES ('s1', 'claude-code', 'sleeping', 5)",
+            [],
+        );
+
+        // Assert
+        assert!(refused.is_err());
     }
 
     #[test]
@@ -977,6 +1024,7 @@ mod tests {
                 "session_accounts",
                 "session_reconcile",
                 "session_sources",
+                "session_state",
                 "sync_cursors",
                 "sync_state",
                 "sync_watermarks",

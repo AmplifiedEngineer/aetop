@@ -123,6 +123,11 @@ pub fn run(
     if let Some(UsageCommand::Config { command }) = &sub {
         return super::config_cmd::run(&crate::util::paths::home_dir(), command);
     }
+    // A hook never prints and never fails, so it runs before anything that could.
+    if let Some(UsageCommand::Hook { event }) = &sub {
+        super::hook::run_from_command_line(paths, event);
+        return Ok(String::new());
+    }
     // The doctor only reads files, so it runs before the data file is created.
     if let Some(UsageCommand::Doctor { raw }) = sub {
         let usage_dir = paths
@@ -149,9 +154,12 @@ pub fn run(
     super::pricing::install(&paths.price_cache);
     match sub {
         // Answered above, before the data file is created.
-        Some(UsageCommand::Doctor { .. } | UsageCommand::Stop | UsageCommand::Config { .. }) => {
-            Ok(String::new())
-        }
+        Some(
+            UsageCommand::Doctor { .. }
+            | UsageCommand::Stop
+            | UsageCommand::Config { .. }
+            | UsageCommand::Hook { .. },
+        ) => Ok(String::new()),
         Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

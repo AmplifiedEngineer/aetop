@@ -1,0 +1,417 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! `aetop hook <event>`: what a harness runs at a session event. It makes
+//! sure a collector runs, tells it the harness is in use and records the
+//! session's state. It never waits on the collector and never reports a
+//! failure, because a hook that fails or hangs would hurt the session it
+//! only watches.
+
+use crate::collector::{read_state, state_path};
+use crate::daemon::{self, EnsureOpts};
+use crate::harness::{claude_code, codex};
+use crate::heartbeat::{self, Heartbeat, HEARTBEAT_TIMEOUT};
+use crate::run::Paths;
+use crate::session_state::{self, Status};
+use crate::util::time::{SharedClock, SystemClock};
+use std::io::Read;
+use std::time::Duration;
+
+/// When set to `1`, a probe such as the `/usage` run is calling, and the hook
+/// must not count it as a session.
+pub const PROBE_VAR: &str = "AETOP_PROBE";
+const PROBE_ON: &str = "1";
+/// The most of the hook JSON that is read.
+const MAX_STDIN_BYTES: u64 = 1024 * 1024;
+
+/// The events a harness reports. Codex calls its `notify` program once per
+/// finished turn, so `turn` is Codex's event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event {
+    Start,
+    Stop,
+    Waiting,
+    Turn,
+}
+
+impl Event {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "start" => Some(Self::Start),
+            "stop" => Some(Self::Stop),
+            "waiting" => Some(Self::Waiting),
+            "turn" => Some(Self::Turn),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Waiting => "waiting",
+            Self::Turn => "turn",
+        }
+    }
+
+    fn status(self) -> Status {
+        match self {
+            Self::Start | Self::Turn => Status::Working,
+            Self::Waiting => Status::Waiting,
+            Self::Stop => Status::Stopped,
+        }
+    }
+
+    fn harness(self) -> &'static str {
+        match self {
+            Self::Turn => codex::ID,
+            Self::Start | Self::Stop | Self::Waiting => claude_code::ID,
+        }
+    }
+}
+
+/// Starts a collector when none runs, and does not wait for it to come up.
+pub trait CollectorStarter {
+    fn start(&self, paths: &Paths);
+}
+
+/// Starts the real collector through the one lock and spawn stamp every
+/// aetop command shares.
+pub struct RealStarter;
+
+impl CollectorStarter for RealStarter {
+    fn start(&self, paths: &Paths) {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let _ = daemon::ensure(
+            paths,
+            &exe,
+            EnsureOpts {
+                wait: Duration::ZERO,
+                probe: false,
+                stop_budget: Duration::ZERO,
+                may_kill: false,
+            },
+        );
+    }
+}
+
+pub struct Hook<'a> {
+    paths: &'a Paths,
+    clock: SharedClock,
+    starter: &'a dyn CollectorStarter,
+    heartbeat_timeout: Duration,
+    probing: bool,
+}
+
+impl<'a> Hook<'a> {
+    pub fn new(
+        paths: &'a Paths,
+        clock: SharedClock,
+        starter: &'a dyn CollectorStarter,
+        heartbeat_timeout: Duration,
+        probing: bool,
+    ) -> Self {
+        Self {
+            paths,
+            clock,
+            starter,
+            heartbeat_timeout,
+            probing,
+        }
+    }
+
+    /// The steps for one event: ensure the collector, post the heartbeat, then
+    /// record the session state. A step that fails is skipped, and nothing is
+    /// printed or returned.
+    pub fn run(&self, event: &str, stdin: &mut dyn Read) {
+        let Some(event) = Event::parse(event).filter(|_| !self.probing) else {
+            return;
+        };
+        let session_id = read_session_id(stdin);
+        self.starter.start(self.paths);
+        self.post_heartbeat(event, session_id.as_deref());
+        if let Some(session_id) = session_id {
+            self.record_state(event, &session_id);
+        }
+    }
+
+    fn post_heartbeat(&self, event: Event, session_id: Option<&str>) {
+        let Some(collector) = read_state(&state_path(self.paths)).filter(|s| s.port != 0) else {
+            return;
+        };
+        let beat = Heartbeat {
+            harness: event.harness().to_string(),
+            session_id: session_id.map(str::to_string),
+            event: Some(event.name().to_string()),
+        };
+        let _ = heartbeat::post(&collector, &beat, self.heartbeat_timeout);
+    }
+
+    /// Writes only to a database that exists: the collector creates it.
+    fn record_state(&self, event: Event, session_id: &str) {
+        let Ok(conn) = crate::db::open_existing_db(&self.paths.db) else {
+            return;
+        };
+        let _ = session_state::upsert(
+            &conn,
+            session_id,
+            event.harness(),
+            event.status(),
+            self.clock.now_secs(),
+        );
+    }
+}
+
+/// The `session_id` of the hook JSON, `None` when the input is not that JSON.
+fn read_session_id(stdin: &mut dyn Read) -> Option<String> {
+    let mut text = String::new();
+    stdin.take(MAX_STDIN_BYTES).read_to_string(&mut text).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.get("session_id")?
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+/// The hook as `aetop hook <event>` runs it: the real clock, collector and
+/// stdin.
+pub fn run_from_command_line(paths: &Paths, event: &str) {
+    let probing = std::env::var(PROBE_VAR).is_ok_and(|v| v == PROBE_ON);
+    Hook::new(
+        paths,
+        std::sync::Arc::new(SystemClock),
+        &RealStarter,
+        HEARTBEAT_TIMEOUT,
+        probing,
+    )
+    .run(event, &mut std::io::stdin().lock());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collector::{state_path, State};
+    use crate::heartbeat::test_endpoint::Recorder;
+    use crate::run::Paths;
+    use crate::util::store::Connection;
+    use crate::util::time::{FakeClock, SharedClock};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    const NOW: i64 = 1_000_000;
+    const TIMEOUT: Duration = Duration::from_secs(2);
+    const SESSION: &str = r#"{"session_id":"s1","cwd":"/work"}"#;
+    const MINUTE: i64 = 60;
+
+    /// Counts collector starts instead of making any.
+    #[derive(Default)]
+    struct CountingStarter(AtomicUsize);
+
+    impl CountingStarter {
+        fn starts(&self) -> usize {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    impl CollectorStarter for CountingStarter {
+        fn start(&self, _paths: &Paths) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A scratch home with a collector.json that names a recording endpoint.
+    struct Fixture {
+        paths: Paths,
+        clock: Arc<FakeClock>,
+        endpoint: Recorder,
+        starter: CountingStarter,
+    }
+
+    impl Fixture {
+        fn new(tag: &str) -> Self {
+            let home = crate::util::scratch_dir(tag);
+            std::fs::create_dir_all(crate::config::root(&home)).unwrap();
+            let paths = Paths::from_home(&home);
+            let endpoint = Recorder::start();
+            let state = State {
+                pid: 1,
+                port: endpoint.port,
+                token: "tok".into(),
+                ..State::default()
+            };
+            std::fs::write(state_path(&paths), serde_json::to_string(&state).unwrap()).unwrap();
+            Self {
+                paths,
+                clock: FakeClock::at(NOW),
+                endpoint,
+                starter: CountingStarter::default(),
+            }
+        }
+
+        fn with_usage_db(self) -> Self {
+            drop(crate::db::open_db(&self.paths.db).unwrap());
+            self
+        }
+
+        fn run_with(&self, event: &str, stdin: &str, probing: bool) {
+            let clock: SharedClock = self.clock.clone();
+            Hook::new(&self.paths, clock, &self.starter, TIMEOUT, probing)
+                .run(event, &mut stdin.as_bytes());
+        }
+
+        fn run(&self, event: &str, stdin: &str) {
+            self.run_with(event, stdin, false);
+        }
+
+        fn rows(&self) -> Vec<(String, String, String, i64)> {
+            if !self.paths.db.is_file() {
+                return Vec::new();
+            }
+            let conn = Connection::open(&self.paths.db).unwrap();
+            conn.prepare("SELECT session_id, harness, state, updated_at FROM session_state")
+                .and_then(|mut stmt| {
+                    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+    }
+
+    #[test]
+    fn each_event_posts_one_heartbeat_and_records_the_session_state() {
+        let cases = [
+            ("start", "claude-code", "working"),
+            ("turn", "codex", "working"),
+            ("waiting", "claude-code", "waiting"),
+            ("stop", "claude-code", "stopped"),
+        ];
+        for (event, harness, state) in cases {
+            // Arrange
+            let f = Fixture::new("hook-events").with_usage_db();
+
+            // Act
+            f.run(event, SESSION);
+
+            // Assert
+            let beats = f.endpoint.requests();
+            assert_eq!(beats.len(), 1, "{event}");
+            let expected =
+                format!(r#"{{"harness":"{harness}","session_id":"s1","event":"{event}"}}"#);
+            assert!(beats[0].ends_with(&expected), "{event}: {}", beats[0]);
+            assert_eq!(
+                f.rows(),
+                [("s1".into(), harness.into(), state.into(), NOW)],
+                "{event}"
+            );
+            assert_eq!(f.starter.starts(), 1, "{event}");
+        }
+    }
+
+    #[test]
+    fn a_later_event_of_the_same_session_replaces_its_row() {
+        // Arrange
+        let f = Fixture::new("hook-upsert").with_usage_db();
+        f.run("start", SESSION);
+        f.clock.advance(5 * MINUTE);
+
+        // Act
+        f.run("stop", SESSION);
+
+        // Assert
+        assert_eq!(
+            f.rows(),
+            [(
+                "s1".into(),
+                "claude-code".into(),
+                "stopped".into(),
+                NOW + 300
+            )]
+        );
+    }
+
+    #[test]
+    fn malformed_stdin_still_beats_but_writes_no_row() {
+        // Arrange
+        let f = Fixture::new("hook-malformed").with_usage_db();
+
+        // Act
+        f.run("stop", "this is not json");
+
+        // Assert
+        let beats = f.endpoint.requests();
+        assert_eq!(beats.len(), 1);
+        assert!(
+            beats[0].ends_with(r#"{"harness":"claude-code","event":"stop"}"#),
+            "{}",
+            beats[0]
+        );
+        assert!(f.rows().is_empty());
+    }
+
+    #[test]
+    fn an_unreachable_collector_does_not_stop_the_state_from_being_recorded() {
+        // Arrange
+        let f = Fixture::new("hook-unreachable").with_usage_db();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let state = State {
+            pid: 1,
+            port,
+            token: "tok".into(),
+            ..State::default()
+        };
+        std::fs::write(state_path(&f.paths), serde_json::to_string(&state).unwrap()).unwrap();
+
+        // Act
+        f.run("waiting", SESSION);
+
+        // Assert
+        assert!(f.endpoint.requests().is_empty());
+        assert_eq!(f.rows().len(), 1);
+    }
+
+    #[test]
+    fn a_probe_run_does_nothing() {
+        // Arrange
+        let f = Fixture::new("hook-probe").with_usage_db();
+
+        // Act
+        f.run_with("start", SESSION, true);
+
+        // Assert
+        assert_eq!(f.starter.starts(), 0);
+        assert!(f.endpoint.requests().is_empty());
+        assert!(f.rows().is_empty());
+    }
+
+    #[test]
+    fn an_event_the_hook_does_not_know_does_nothing() {
+        // Arrange
+        let f = Fixture::new("hook-unknown").with_usage_db();
+
+        // Act
+        f.run("bogus", SESSION);
+
+        // Assert
+        assert_eq!(f.starter.starts(), 0);
+        assert!(f.endpoint.requests().is_empty());
+        assert!(f.rows().is_empty());
+    }
+
+    #[test]
+    fn without_a_database_the_state_is_skipped_and_no_file_is_made() {
+        // Arrange
+        let f = Fixture::new("hook-no-db");
+
+        // Act
+        f.run("start", SESSION);
+
+        // Assert
+        assert_eq!(f.starter.starts(), 1);
+        assert!(!f.paths.db.exists());
+    }
+}
