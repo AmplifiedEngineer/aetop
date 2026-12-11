@@ -15,9 +15,7 @@ pub mod aggregate;
 pub mod api;
 pub mod backfill;
 pub mod burnup;
-pub mod claude_code;
 pub mod cli;
-pub mod codex;
 pub mod collector;
 pub mod command;
 pub mod config;
@@ -27,6 +25,7 @@ pub mod daemon;
 pub mod data;
 pub mod db;
 pub mod entry;
+pub mod harness;
 pub mod http;
 pub mod ingest;
 pub mod limits;
@@ -188,4 +187,17 @@ pub trait UsageSource {
     /// Events with `timestamp >= watermark` (epoch seconds). The boundary is
     /// inclusive: a re-read of the boundary second is absorbed by dedup.
     fn events_since(&self, watermark: i64) -> Result<Events, String>;
+    /// This source as a `FileBatches`, when it can read its history a few files
+    /// at a time. The first read of a large history uses it to commit as it goes.
+    fn file_batches(&self) -> Option<&dyn FileBatches> {
+        None
+    }
+}
+
+/// A source whose history is a list of files, readable in any slice of it.
+pub trait FileBatches {
+    /// Every file of the history, in a stable order.
+    fn batch_files(&self) -> Vec<std::path::PathBuf>;
+    /// The events of `files`, with no lower time bound.
+    fn read_batch(&self, files: &[std::path::PathBuf]) -> Events;
 }

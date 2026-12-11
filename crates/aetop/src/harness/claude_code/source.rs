@@ -9,8 +9,8 @@
 //! content block), each repeating the same `usage`. Events are therefore
 //! deduped by `message.id` (usage) and `tool_use.id` (tools), not by line.
 
-use super::repo::RepoResolver;
-use super::{Events, ToolInvocationEvent, ToolKind, UsageEvent, UsageSource};
+use crate::repo::RepoResolver;
+use crate::{Events, FileBatches, ToolInvocationEvent, ToolKind, UsageEvent, UsageSource};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
@@ -29,11 +29,25 @@ impl ClaudeCodeSource {
 
 impl UsageSource for ClaudeCodeSource {
     fn name(&self) -> &str {
-        "claude-code"
+        super::ID
     }
 
     fn events_since(&self, watermark: i64) -> Result<Events, String> {
         Ok(self.events_since_with(watermark, worker_count()))
+    }
+
+    fn file_batches(&self) -> Option<&dyn FileBatches> {
+        Some(self)
+    }
+}
+
+impl FileBatches for ClaudeCodeSource {
+    fn batch_files(&self) -> Vec<PathBuf> {
+        self.files()
+    }
+
+    fn read_batch(&self, files: &[PathBuf]) -> Events {
+        self.events_from_files(files, 0, worker_count())
     }
 }
 
