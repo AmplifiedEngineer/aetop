@@ -69,6 +69,10 @@ impl JsonDoc {
 }
 
 impl Document for JsonDoc {
+    fn is_blank(&self) -> bool {
+        self.root.as_object().is_some_and(Map::is_empty)
+    }
+
     fn get(&self, path: &[String]) -> Result<Option<Value>, String> {
         Ok(lookup(&self.root, path).cloned())
     }
