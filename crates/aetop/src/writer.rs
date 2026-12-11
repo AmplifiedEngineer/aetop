@@ -15,6 +15,7 @@ use super::telemetry_db::{
     insert_error, insert_metric, insert_request, insert_tool, prune, Retention, TelemetryMetric,
 };
 use crate::util::store::Connection;
+use crate::util::time::SharedClock;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};
@@ -52,7 +53,7 @@ pub struct Job {
 pub fn spawn(
     conn: Connection,
     retention: Option<Retention>,
-    now: fn() -> i64,
+    now: SharedClock,
     stop: Arc<AtomicBool>,
 ) -> (SyncSender<Job>, JoinHandle<()>) {
     let (tx, rx) = std::sync::mpsc::sync_channel(CHANNEL_BOUND);
@@ -69,7 +70,7 @@ fn start(
     rx: Receiver<Job>,
     conn: Connection,
     retention: Option<Retention>,
-    now: fn() -> i64,
+    now: SharedClock,
     stop: Arc<AtomicBool>,
     commits: Arc<AtomicUsize>,
     prune_every: Duration,
@@ -86,7 +87,7 @@ fn run(
     rx: &Receiver<Job>,
     conn: &Connection,
     retention: Option<Retention>,
-    now: fn() -> i64,
+    now: SharedClock,
     commits: &AtomicUsize,
     prune_every: Duration,
 ) {
@@ -100,7 +101,7 @@ fn run(
             Err(RecvTimeoutError::Timeout) => {
                 next_prune = Instant::now() + prune_every;
                 if let Some(r) = retention {
-                    let _ = prune(conn, now(), r, false);
+                    let _ = prune(conn, now.now_secs(), r, false);
                 }
                 continue;
             }
@@ -162,6 +163,7 @@ mod tests {
     use super::*;
     use crate::telemetry_db::{count_requests, migrate_up, Retention};
     use crate::util::scratch_dir;
+    use crate::util::time::fixed;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::sync_channel;
     use std::sync::Arc;
@@ -265,7 +267,7 @@ mod tests {
             rx,
             conn,
             None,
-            || 1,
+            fixed(1),
             Arc::clone(&p.stop),
             Arc::clone(&p.commits),
             FAR,
@@ -317,7 +319,7 @@ mod tests {
             rx,
             conn,
             None,
-            || 1,
+            fixed(1),
             Arc::clone(&p.stop),
             Arc::clone(&p.commits),
             FAR,
@@ -347,7 +349,7 @@ mod tests {
             rx,
             conn,
             None,
-            || 1,
+            fixed(1),
             Arc::clone(&p.stop),
             Arc::clone(&p.commits),
             FAR,
@@ -368,7 +370,7 @@ mod tests {
             rx,
             conn,
             None,
-            || 1,
+            fixed(1),
             Arc::clone(&p.stop),
             Arc::clone(&p.commits),
             FAR,
@@ -407,7 +409,7 @@ mod tests {
             rx,
             conn,
             keep_one,
-            || 1,
+            fixed(1),
             Arc::clone(&p.stop),
             Arc::clone(&p.commits),
             Duration::from_millis(100),

@@ -148,6 +148,7 @@ pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> 
     crate::price_refresh::spawn(&crate::util::paths::home_dir(), &paths.price_cache);
     // Nothing may write to stderr while the screen is drawn.
     crate::say::hold();
+    let _pulse = crate::heartbeat::start_dashboard_pulse(paths);
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, paths, range, account_key);
     ratatui::restore();
