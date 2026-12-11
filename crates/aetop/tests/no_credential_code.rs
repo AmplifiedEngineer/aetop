@@ -65,7 +65,7 @@ fn no_product_source_names_the_anthropic_api_host() {
 }
 
 #[test]
-fn the_telemetry_crate_has_no_http_client_and_the_cli_adds_none_beyond_ureq() {
+fn the_aetop_crate_has_no_http_client() {
     let clients = [
         "ureq",
         "reqwest",
@@ -79,17 +79,10 @@ fn the_telemetry_crate_has_no_http_client_and_the_cli_adds_none_beyond_ureq() {
     let manifest = |krate: &str| {
         fs::read_to_string(crates_dir().join(krate).join("Cargo.toml")).expect("manifest")
     };
-    let telemetry = dependency_names(&manifest("telemetry"));
-    let cli = dependency_names(&manifest("cli"));
+    let aetop = dependency_names(&manifest("aetop"));
 
     for client in clients {
-        assert!(
-            !telemetry.iter().any(|n| n == client),
-            "telemetry: {client}"
-        );
-        if client != "ureq" {
-            assert!(!cli.iter().any(|n| n == client), "cli: {client}");
-        }
+        assert!(!aetop.iter().any(|n| n == client), "aetop: {client}");
     }
 }
 

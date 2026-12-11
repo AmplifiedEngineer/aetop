@@ -5,8 +5,8 @@
 //! cache holds a monthly dollar limit and no windows. The doctor says what the
 //! statusline budget line will show and why, and `--raw` adds the numbers.
 
-use playbook_telemetry::limits::LimitPeriod;
-use playbook_telemetry::plan::report;
+use aetop::limits::LimitPeriod;
+use aetop::plan::report;
 use std::path::PathBuf;
 
 /// `fetchedAtMs` of the fixture, in seconds.
@@ -130,7 +130,7 @@ fn a_fresh_statusline_snapshot_with_dollars_is_named_as_the_source() {
         now + HOUR,
         now + 10 * DAY
     );
-    playbook_telemetry::limits_source::remember(&home.0, &input, now);
+    aetop::limits_source::remember(&home.0, &input, now);
     let text = home.report(&[], HOUR, true);
     assert!(
         text.contains("  monthly: from the statusline reading (fresh)"),
@@ -160,17 +160,17 @@ fn doctor_says_pbtop_keeps_the_claude_limit_when_your_budget_is_lower_and_where_
 #[test]
 fn a_budget_alone_with_local_spend_names_the_usage_database_as_the_source() {
     let home = Home::new("local", "{}");
-    let conn = playbook_telemetry::db::open_db(&home.0.join("usage.db")).unwrap();
-    let event = playbook_telemetry::UsageEvent {
+    let conn = aetop::db::open_db(&home.0.join("usage.db")).unwrap();
+    let event = aetop::UsageEvent {
         event_id: "e1".to_string(),
         timestamp: FETCHED,
         account: "a".to_string(),
         agent: "claude-code".to_string(),
         model: "claude-opus-4-1".to_string(),
         input_tokens: 1_000_000,
-        ..playbook_telemetry::UsageEvent::default()
+        ..aetop::UsageEvent::default()
     };
-    playbook_telemetry::db::upsert_usage_event(&conn, &event).unwrap();
+    aetop::db::upsert_usage_event(&conn, &event).unwrap();
     let text = home.report(&OWN, HOUR, false);
     for line in [
         "  monthly: from the usage database of this machine only (local)",

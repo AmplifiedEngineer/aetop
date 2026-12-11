@@ -34,7 +34,7 @@ fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> 
 }
 
 fn reason_of(home: &PathBuf) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_pbtop"))
+    let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--json")
         .env("HOME", home)
         .env_remove("PLAYBOOK_TELEMETRY_TZ")
@@ -87,9 +87,9 @@ fn each_reason_word_comes_out_of_the_binary_with_exit_zero() {
 fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
     let t = now();
     let home = home("429", Some(format!("{{{MAX_5X}}}")), None);
-    let conn = playbook_telemetry::db::open_db(&playbook_telemetry::data::usage_db(&home))
+    let conn = aetop::db::open_db(&aetop::data::usage_db(&home))
         .expect("open the store");
-    let err = playbook_telemetry::telemetry_db::TelemetryError {
+    let err = aetop::telemetry_db::TelemetryError {
         session_id: "s1".into(),
         sequence: 1,
         timestamp: t - 60,
@@ -97,7 +97,7 @@ fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
         attempt: 1,
         ..Default::default()
     };
-    playbook_telemetry::telemetry_db::insert_error(&conn, &err).expect("store the 429");
+    aetop::telemetry_db::insert_error(&conn, &err).expect("store the 429");
     drop(conn);
 
     assert_eq!(reason_of(&home), "rate-limited-seen");

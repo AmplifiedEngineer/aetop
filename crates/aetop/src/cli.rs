@@ -20,7 +20,7 @@ use clap::Parser;
 /// Example: `pbtop --range today`. With playbook installed, `playbook usage`
 /// runs the same code.
 #[derive(Parser, Debug)]
-#[command(name = "pbtop", bin_name = "pbtop", version)]
+#[command(name = "aetop", bin_name = "aetop", version)]
 struct Cli {
     #[command(subcommand)]
     sub: Option<UsageCommand>,

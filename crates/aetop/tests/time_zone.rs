@@ -4,10 +4,10 @@
 //! The time zone end to end. This file is its own process, so setting the
 //! process wide zone here cannot disturb any other test.
 
-use playbook_telemetry::aggregate::{group_usage, Dimension};
-use playbook_telemetry::query::Range;
-use playbook_telemetry::tz::{self, Zone};
-use playbook_telemetry::UsageEvent;
+use aetop::aggregate::{group_usage, Dimension};
+use aetop::query::Range;
+use aetop::tz::{self, Zone};
+use aetop::UsageEvent;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -55,7 +55,7 @@ fn binary(args: &[&str], zone_env: Option<&str>) -> Output {
     let home: PathBuf =
         std::env::temp_dir().join(format!("pt-tz-{}-{}", std::process::id(), args.join("")));
     std::fs::create_dir_all(&home).expect("create a home");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pbtop"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_aetop"));
     cmd.args(args)
         .env("HOME", &home)
         .env_remove("CLAUDE_CONFIG_DIR")
