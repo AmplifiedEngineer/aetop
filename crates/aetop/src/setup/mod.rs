@@ -4,6 +4,7 @@
 //! What `aetop setup` changes in a harness's own files, and the manifest that
 //! lets `aetop uninstall` put each change back.
 
+pub mod cmd;
 pub mod consent;
 mod json_edit;
 pub mod manifest;
@@ -41,6 +42,8 @@ pub(crate) trait Document {
     fn set(&mut self, path: &[String], value: &Value) -> Result<(), String>;
     /// Removes the key at `path` and any table that this leaves empty.
     fn remove(&mut self, path: &[String]);
+    /// Whether nothing is left in the file.
+    fn is_blank(&self) -> bool;
     /// The file text, in the layout the harness writes.
     fn render(&self) -> String;
 }

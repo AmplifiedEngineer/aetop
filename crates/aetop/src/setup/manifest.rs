@@ -53,6 +53,14 @@ pub struct Entry {
     pub change: Change,
     pub owner: Owner,
     pub state: State,
+    /// Set on the first entry of a file that did not exist before setup, so
+    /// uninstall can delete it again once nothing else is left in it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub created_file: bool,
+}
+
+fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 /// What one entry changed. `file` is the path below the home folder, written
@@ -261,6 +269,7 @@ impl Setup {
             },
             owner: Owner::Aetop,
             state: State::Applied,
+            created_file: false,
         });
         self.save()
     }
@@ -276,6 +285,23 @@ impl Setup {
             .filter_map(|entry| match restore_entry(&self.home, entry) {
                 Ok(line) => line,
                 Err(message) => Some(message),
+            })
+            .collect()
+    }
+
+    /// Deletes each file setup created, and its folder when that is left
+    /// empty, unless something besides setup's own changes is in it now.
+    /// Run after [`Self::restore_all`]. Returns the lines to show the user.
+    pub fn remove_created_files(&self) -> Vec<String> {
+        self.manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.created_file)
+            .filter_map(|entry| match &entry.change {
+                Change::Value { file, format, .. } | Change::ArrayElement { file, format, .. } => {
+                    remove_if_blank(&self.home, file, *format).err()
+                }
+                Change::Unrestorable { .. } => None,
             })
             .collect()
     }
@@ -316,6 +342,7 @@ impl Setup {
             },
             owner: kept.map_or(owner, |e| e.owner),
             state: State::Pending,
+            created_file: false,
         };
         let new_text = Some(doc.render()).filter(|rendered| *rendered != text);
         self.stage(known, entry, (&target.file, &path), new_text)
@@ -361,6 +388,7 @@ impl Setup {
             },
             owner: kept.map_or(owner, |e| e.owner),
             state: State::Pending,
+            created_file: false,
         };
         let new_text = (!present).then(|| doc.render());
         self.stage(known, entry, (&target.file, &path), new_text)
@@ -399,11 +427,18 @@ impl Setup {
         }
         let index = match known {
             Some(i) => {
-                self.manifest.entries[i] = entry;
+                let created_file = self.manifest.entries[i].created_file;
+                self.manifest.entries[i] = Entry {
+                    created_file,
+                    ..entry
+                };
                 i
             }
             None => {
-                self.manifest.entries.push(entry);
+                self.manifest.entries.push(Entry {
+                    created_file: first_edit && !path.exists(),
+                    ..entry
+                });
                 self.manifest.entries.len() - 1
             }
         };
@@ -511,6 +546,28 @@ fn write_target(path: &Path, file: &str, text: &str) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(failed)?;
     }
     write_atomic_private(path, text).map_err(failed)
+}
+
+/// Deletes the file when nothing is left in it, then its folder when that is
+/// empty too. A file the user has since added to stays.
+fn remove_if_blank(home: &Path, file: &str, format: Format) -> Result<(), String> {
+    let path = resolve(home, file)?;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("failed to read {file}: {e}")),
+    };
+    if !open_document(format, &text, file)?.is_blank() {
+        return Err(format!(
+            "left {file} in place: it holds changes made after setup"
+        ));
+    }
+    fs::remove_file(&path).map_err(|e| format!("failed to delete {file}: {e}"))?;
+    if let Some(dir) = path.parent() {
+        // A folder that still holds anything is not ours to remove.
+        let _ = fs::remove_dir(dir);
+    }
+    Ok(())
 }
 
 /// Puts one entry back. A key goes back to `prior` only while it still holds

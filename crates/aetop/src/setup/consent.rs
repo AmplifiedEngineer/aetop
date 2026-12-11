@@ -31,6 +31,15 @@ fn parse_answer(typed: &str, suggested: bool) -> bool {
 }
 
 impl Consent<'_> {
+    /// The line typed in answer to `question`. `None` under `--yes`, which
+    /// takes each question's default.
+    pub fn pick(&mut self, question: &str) -> Option<String> {
+        match self {
+            Consent::Yes => None,
+            Consent::Ask(reader) => Some(reader.read_answer(question)),
+        }
+    }
+
     /// The answer to `question`, `suggested` when it is left empty. `None`
     /// under `--yes`, because what `--yes` means differs per question and the
     /// caller decides.

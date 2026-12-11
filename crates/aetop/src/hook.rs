@@ -21,6 +21,9 @@ use std::time::Duration;
 /// must not count it as a session.
 pub const PROBE_VAR: &str = "AETOP_PROBE";
 const PROBE_ON: &str = "1";
+/// The key that names the session in Claude Code's hook JSON, then in Codex's
+/// notify JSON.
+const SESSION_KEYS: [&str; 2] = ["session_id", "thread-id"];
 /// The most of the hook JSON that is read.
 const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
@@ -125,11 +128,11 @@ impl<'a> Hook<'a> {
     /// The steps for one event: ensure the collector, post the heartbeat, then
     /// record the session state. A step that fails is skipped, and nothing is
     /// printed or returned.
-    pub fn run(&self, event: &str, stdin: &mut dyn Read) {
+    pub fn run(&self, event: &str, args: &[String], stdin: &mut dyn Read) {
         let Some(event) = Event::parse(event).filter(|_| !self.probing) else {
             return;
         };
-        let session_id = read_session_id(stdin);
+        let session_id = session_id(args, stdin);
         self.starter.start(self.paths);
         self.post_heartbeat(event, session_id.as_deref());
         if let Some(session_id) = session_id {
@@ -163,20 +166,31 @@ impl<'a> Hook<'a> {
     }
 }
 
-/// The `session_id` of the hook JSON, `None` when the input is not that JSON.
-fn read_session_id(stdin: &mut dyn Read) -> Option<String> {
-    let mut text = String::new();
-    stdin.take(MAX_STDIN_BYTES).read_to_string(&mut text).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
-    json.get("session_id")?
-        .as_str()
+/// The session the hook was told about. Codex passes its notify JSON as the
+/// last argument, so that wins when it parses; Claude Code sends its hook JSON
+/// on stdin.
+fn session_id(args: &[String], stdin: &mut dyn Read) -> Option<String> {
+    let payload = args
+        .last()
+        .and_then(|arg| serde_json::from_str::<serde_json::Value>(arg).ok())
+        .filter(serde_json::Value::is_object)
+        .or_else(|| read_json(stdin))?;
+    SESSION_KEYS
+        .iter()
+        .find_map(|key| payload.get(key)?.as_str())
         .filter(|id| !id.is_empty())
         .map(str::to_string)
 }
 
+fn read_json(stdin: &mut dyn Read) -> Option<serde_json::Value> {
+    let mut text = String::new();
+    stdin.take(MAX_STDIN_BYTES).read_to_string(&mut text).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// The hook as `aetop hook <event>` runs it: the real clock, collector and
 /// stdin. A terminal is never read, because it has no end.
-pub fn run_from_command_line(paths: &Paths, event: &str) {
+pub fn run_from_command_line(paths: &Paths, event: &str, args: &[String]) {
     let probing = std::env::var(PROBE_VAR).is_ok_and(|v| v == PROBE_ON);
     Hook::new(
         paths,
@@ -185,7 +199,7 @@ pub fn run_from_command_line(paths: &Paths, event: &str) {
         HEARTBEAT_TIMEOUT,
         probing,
     )
-    .run(event, &mut stdin_source());
+    .run(event, args, &mut stdin_source());
 }
 
 /// Stdin as the hook reads it: empty when it is a terminal.
@@ -266,9 +280,17 @@ mod tests {
         }
 
         fn run_with(&self, event: &str, stdin: &str, probing: bool) {
+            self.run_with_args(event, &[], stdin, probing);
+        }
+
+        fn run_with_args(&self, event: &str, args: &[&str], stdin: &str, probing: bool) {
             let clock: SharedClock = self.clock.clone();
-            Hook::new(&self.paths, clock, &self.starter, TIMEOUT, probing)
-                .run(event, &mut stdin.as_bytes());
+            let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+            Hook::new(&self.paths, clock, &self.starter, TIMEOUT, probing).run(
+                event,
+                &args,
+                &mut stdin.as_bytes(),
+            );
         }
 
         fn run(&self, event: &str, stdin: &str) {
@@ -339,6 +361,62 @@ mod tests {
                 NOW + 300
             )]
         );
+    }
+
+    /// What Codex passes to its notify program as the last argument.
+    const CODEX_NOTIFY: &str = r#"{"type":"agent-turn-complete","thread-id":"t1","turn-id":"u1","cwd":"/work","input-messages":["hi"],"last-assistant-message":"done"}"#;
+
+    #[test]
+    fn codex_notify_json_in_the_last_argument_names_the_session() {
+        // Arrange
+        let f = Fixture::new("hook-codex-arg").with_usage_db();
+
+        // Act
+        f.run_with_args("turn", &[CODEX_NOTIFY], "", false);
+
+        // Assert
+        let beats = f.endpoint.requests();
+        assert_eq!(beats.len(), 1);
+        assert!(
+            beats[0].ends_with(r#"{"harness":"codex","session_id":"t1","event":"turn"}"#),
+            "{}",
+            beats[0]
+        );
+        assert_eq!(
+            f.rows(),
+            [("t1".into(), "codex".into(), "working".into(), NOW)]
+        );
+    }
+
+    #[test]
+    fn only_the_last_argument_is_read_and_it_wins_over_stdin() {
+        // Arrange
+        let f = Fixture::new("hook-last-arg").with_usage_db();
+
+        // Act
+        f.run_with_args(
+            "turn",
+            &[r#"{"thread-id":"first"}"#, CODEX_NOTIFY],
+            SESSION,
+            false,
+        );
+
+        // Assert
+        let sessions: Vec<String> = f.rows().into_iter().map(|row| row.0).collect();
+        assert_eq!(sessions, ["t1"]);
+    }
+
+    #[test]
+    fn a_last_argument_that_is_not_notify_json_leaves_the_session_to_stdin() {
+        // Arrange
+        let f = Fixture::new("hook-arg-not-json").with_usage_db();
+
+        // Act
+        f.run_with_args("start", &["--verbose"], SESSION, false);
+
+        // Assert
+        let sessions: Vec<String> = f.rows().into_iter().map(|row| row.0).collect();
+        assert_eq!(sessions, ["s1"]);
     }
 
     #[test]
