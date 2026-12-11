@@ -64,10 +64,12 @@ fn no_product_source_names_the_anthropic_api_host() {
     assert!(hits.is_empty(), "{hits:?}");
 }
 
+/// The one HTTP client the crate may depend on.
+const ALLOWED_CLIENT: &str = "ureq";
+
 #[test]
-fn the_aetop_crate_has_no_http_client() {
+fn the_aetop_crate_has_only_ureq_as_http_client() {
     let clients = [
-        "ureq",
         "reqwest",
         "hyper",
         "attohttpc",
@@ -84,6 +86,10 @@ fn the_aetop_crate_has_no_http_client() {
     for client in clients {
         assert!(!aetop.iter().any(|n| n == client), "aetop: {client}");
     }
+    assert!(
+        aetop.iter().any(|n| n == ALLOWED_CLIENT),
+        "aetop: {ALLOWED_CLIENT}"
+    );
 }
 
 #[test]
