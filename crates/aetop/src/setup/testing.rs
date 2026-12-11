@@ -9,6 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::consent::PromptReader;
+use crate::collector::{self, State};
+use crate::run::Paths;
 use crate::util::scratch_dir;
 use crate::util::time::Clock;
 
@@ -56,4 +58,17 @@ pub(crate) fn put(home: &Path, rel: &str, text: &str) -> PathBuf {
     fs::create_dir_all(path.parent().expect("a parent")).expect("create the folder");
     fs::write(&path, text).expect("write the file");
     path
+}
+
+/// Records the collector `port` and `token` in a scratch home, so a setup run
+/// never starts a port search or reads the real home.
+pub(crate) fn seed_collector_state(home: &Path, port: u16, token: &str) {
+    let state = State {
+        port,
+        token: token.to_string(),
+        ..State::default()
+    };
+    let path = collector::state_path(&Paths::from_home(home));
+    fs::create_dir_all(path.parent().expect("a parent")).expect("create the data folder");
+    fs::write(path, serde_json::to_vec(&state).expect("encode")).expect("write collector.json");
 }

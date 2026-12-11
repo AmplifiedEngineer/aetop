@@ -6,7 +6,9 @@
 pub mod limits;
 pub mod setup;
 pub mod source;
+pub mod telemetry;
 
+use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::limits::source::LimitsSource;
 use crate::run::Paths;
@@ -38,5 +40,9 @@ impl Harness for Codex {
         vec![Box::new(limits::RolloutLimits::new(
             paths.codex_sessions.clone(),
         ))]
+    }
+
+    fn telemetry(&self) -> Box<dyn TelemetryDecoder> {
+        Box::new(telemetry::CodexDecoder)
     }
 }

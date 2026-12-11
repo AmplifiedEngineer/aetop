@@ -113,7 +113,7 @@ fn harness_claude_touches_only_claude_code_files() {
 #[test]
 fn harness_codex_touches_only_codex_files() {
     // Arrange
-    let home = scratch_home("cmd-codex");
+    let home = home_with_state("cmd-codex");
 
     // Act
     let result = setup_yes(&home, Some(HarnessChoice::Codex));
@@ -202,7 +202,7 @@ fn yes_asks_nothing_and_sets_up_every_harness() {
 #[test]
 fn a_harness_flag_skips_the_pick() {
     // Arrange
-    let home = scratch_home("cmd-flag-no-pick");
+    let home = home_with_state("cmd-flag-no-pick");
     let mut script = Script::new(&[]);
 
     // Act
@@ -273,12 +273,11 @@ fn uninstall_deletes_a_file_that_setup_created_and_its_empty_folder() {
 #[test]
 fn uninstall_keeps_a_file_that_setup_created_when_the_user_added_to_it() {
     // Arrange
-    let home = scratch_home("cmd-created-then-edited");
+    let home = home_with_state("cmd-created-then-edited");
     setup_yes(&home, Some(HarnessChoice::Codex)).expect("setup");
     let path = home.join(CODEX_REL);
-    let mut text = fs::read_to_string(&path).expect("read");
-    text.push_str("model = \"gpt-5\"\n");
-    fs::write(&path, &text).expect("edit");
+    let text = fs::read_to_string(&path).expect("read");
+    fs::write(&path, format!("model = \"gpt-5\"\n{text}")).expect("edit");
 
     // Act
     let result = run_uninstall(&home, clock());

@@ -6,8 +6,10 @@
 pub mod limits;
 pub mod setup;
 pub mod source;
+pub mod telemetry;
 pub mod telemetry_env;
 
+use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::limits::source::LimitsSource;
 use crate::run::Paths;
@@ -39,5 +41,9 @@ impl Harness for ClaudeCode {
 
     fn limits(&self, paths: &Paths) -> Vec<Box<dyn LimitsSource>> {
         limits::sources(paths, Arc::new(ProcessRunner))
+    }
+
+    fn telemetry(&self) -> Box<dyn TelemetryDecoder> {
+        Box::new(telemetry::ClaudeCodeDecoder)
     }
 }

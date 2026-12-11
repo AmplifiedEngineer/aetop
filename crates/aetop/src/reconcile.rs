@@ -92,9 +92,9 @@ pub fn compare(telemetry: Totals, transcript: Totals) -> (State, String) {
 
 /// The verdict for a session with no join key: telemetry stands in for the
 /// transcript only when every turn has a request of its own.
-fn full_session(conn: &Connection, session: &str) -> Result<(State, String), String> {
+fn full_session(conn: &Connection, session: &str, agent: &str) -> Result<(State, String), String> {
     let turns = load_transcript_events_of_sessions(conn, &[session.to_string()])?;
-    let answered = pair_turns(&turns, &session_batches(conn, session)?)
+    let answered = pair_turns(&turns, &session_batches(conn, session, agent)?)
         .iter()
         .flatten()
         .count();
@@ -117,19 +117,16 @@ pub struct Verdict {
     pub note: String,
 }
 
-/// Telemetry has no agent column, so a session belongs to the harness whose
-/// transcripts hold it. A harness that joins on session and request also owns
-/// the sessions with no transcript yet, so its telemetry waits for them, and
-/// the sessions whose events carry no agent.
+/// The sessions a harness reconciles: those with telemetry rows of its agent.
+/// A harness with no join key also needs a transcript of its own, since
+/// without one there is no turn to answer.
 fn claims_session(join_key: JoinKey) -> &'static str {
     match join_key {
-        JoinKey::SessionRequest => {
-            "NOT EXISTS (SELECT 1 FROM usage_events u
-                         WHERE u.session_id = t.session_id AND u.agent NOT IN (?1, ''))"
-        }
+        JoinKey::SessionRequest => "t.agent = ?1",
         JoinKey::None => {
-            "EXISTS (SELECT 1 FROM usage_events u
-                     WHERE u.session_id = t.session_id AND u.agent = ?1)"
+            "t.agent = ?1
+             AND EXISTS (SELECT 1 FROM usage_events u
+                         WHERE u.session_id = t.session_id AND u.agent = ?1)"
         }
     }
 }
@@ -216,7 +213,7 @@ pub(crate) fn reconcile_harness(
         }
         let (state, note) = match join_key {
             JoinKey::SessionRequest => compare(telemetry, transcript),
-            JoinKey::None => full_session(conn, &session_id)?,
+            JoinKey::None => full_session(conn, &session_id, agent)?,
         };
         let source = if state == State::Complete {
             Source::Telemetry
@@ -322,6 +319,32 @@ mod tests {
         .unwrap();
     }
 
+    /// A telemetry request that Codex sent, as `telemetry` makes one.
+    fn codex_batch(
+        conn: &Connection,
+        id: &str,
+        session: &str,
+        ts: i64,
+        tokens: (u64, u64),
+        cost: f64,
+    ) {
+        insert_request(
+            conn,
+            &TelemetryRequest {
+                agent: crate::harness::codex::ID.into(),
+                session_id: session.into(),
+                request_id: id.into(),
+                timestamp: ts,
+                model: "claude-opus-4-1".into(),
+                input_tokens: tokens.0,
+                output_tokens: tokens.1,
+                cost_usd: cost,
+                ..TelemetryRequest::default()
+            },
+        )
+        .unwrap();
+    }
+
     fn codex_turn(conn: &Connection, id: &str, session: &str, ts: i64, input: u64, output: u64) {
         let event = UsageEvent {
             event_id: id.into(),
@@ -344,7 +367,7 @@ mod tests {
     fn without_a_join_key_telemetry_of_a_session_with_no_transcript_is_ignored() {
         // Arrange
         let conn = conn();
-        telemetry(&conn, "b1", "gone", 10, (1000, 0), 9.5);
+        codex_batch(&conn, "b1", "gone", 10, (1000, 0), 9.5);
 
         // Act
         let verdicts = reconcile_codex(&conn);
@@ -363,7 +386,7 @@ mod tests {
         let conn = conn();
         codex_turn(&conn, "t1", "s", 10, 1000, 0);
         codex_turn(&conn, "t2", "s", 20, 0, 500);
-        telemetry(&conn, "b1", "s", 10, (1000, 0), 9.5);
+        codex_batch(&conn, "b1", "s", 10, (1000, 0), 9.5);
 
         // Act
         let verdicts = reconcile_codex(&conn);
@@ -387,8 +410,8 @@ mod tests {
         let conn = conn();
         codex_turn(&conn, "t1", "s", 10, 1000, 0);
         codex_turn(&conn, "t2", "s", 20, 0, 500);
-        telemetry(&conn, "b1", "s", 10, (1000, 0), 9.5);
-        telemetry(&conn, "b2", "s", 20, (0, 500), 7.5);
+        codex_batch(&conn, "b1", "s", 10, (1000, 0), 9.5);
+        codex_batch(&conn, "b2", "s", 20, (0, 500), 7.5);
 
         // Act
         let verdicts = reconcile_codex(&conn);
@@ -399,6 +422,23 @@ mod tests {
             (State::Complete, Source::Telemetry)
         );
         assert_eq!(session_source(&conn, "s").unwrap(), Source::Telemetry);
+    }
+
+    #[test]
+    fn a_harness_reconciles_only_the_telemetry_rows_of_its_own_agent() {
+        // Arrange: Codex turns, and requests that Claude Code sent for the same ids.
+        let conn = conn();
+        codex_turn(&conn, "t1", "s", 10, 1000, 0);
+        codex_turn(&conn, "t2", "s", 20, 0, 500);
+        telemetry(&conn, "b1", "s", 10, (1000, 0), 9.5);
+        telemetry(&conn, "b2", "s", 20, (0, 500), 7.5);
+
+        // Act
+        let verdicts = reconcile_codex(&conn);
+
+        // Assert
+        assert!(verdicts.is_empty(), "{verdicts:?}");
+        assert_eq!(session_source(&conn, "s").unwrap(), Source::Transcript);
     }
 
     fn transcript_cost(conn: &Connection, session: &str) -> f64 {

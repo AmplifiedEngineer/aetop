@@ -13,13 +13,17 @@ use serde_json::json;
 use super::*;
 use crate::setup::consent::Consent;
 use crate::setup::manifest::Setup;
-use crate::setup::testing::{put, scratch_home, Fixed, Script};
+use crate::setup::testing::{put, scratch_home, seed_collector_state, Fixed, Script};
+
+mod otel;
 
 const CODEX: &str = include_str!("../../../../tests/fixtures/setup/codex-config.toml");
 const CODEX_WITH_NOTIFY: &str =
     include_str!("../../../../tests/fixtures/setup/codex-config-notify.toml");
 const CONFIG_REL: &str = ".codex/config.toml";
 const OUR_NOTIFY: &str = "notify = [\"aetop\", \"hook\", \"turn\"]";
+const COLLECTOR_PORT: u16 = 47_411;
+const COLLECTOR_TOKEN: &str = "aetop-test-token";
 
 fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, String> {
     let mut setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
@@ -46,10 +50,23 @@ fn entry_count(home: &Path) -> usize {
     manifest["entries"].as_array().expect("entries").len()
 }
 
-fn home_with(tag: &str, config: &str) -> PathBuf {
+/// A scratch home with aetop's collector state already recorded.
+fn home_with_state(tag: &str) -> PathBuf {
     let home = scratch_home(tag);
+    seed_collector_state(&home, COLLECTOR_PORT, COLLECTOR_TOKEN);
+    home
+}
+
+fn home_with(tag: &str, config: &str) -> PathBuf {
+    let home = home_with_state(tag);
     put(&home, CONFIG_REL, config);
     home
+}
+
+/// Whether the manifest has an entry for the `notify` key.
+fn records_notify(home: &Path) -> bool {
+    let text = fs::read_to_string(Setup::manifest_path(home)).unwrap_or_default();
+    text.contains("\"notify\"")
 }
 
 #[test]
@@ -107,8 +124,11 @@ fn an_existing_notify_is_skipped_on_a_no_or_an_empty_answer() {
         let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("setup");
 
         // Assert
-        assert_eq!(read_config(&home), CODEX_WITH_NOTIFY, "answer {typed:?}");
-        assert!(!Setup::manifest_path(&home).exists(), "answer {typed:?}");
+        assert!(
+            read_config(&home).contains("notify = [\"notify-send\""),
+            "answer {typed:?}"
+        );
+        assert!(!records_notify(&home), "answer {typed:?}");
         assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
         assert!(lines.is_empty(), "{lines:?}");
     }
@@ -123,8 +143,8 @@ fn under_yes_an_existing_notify_is_skipped_with_one_line_that_shows_no_value() {
     let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
 
     // Assert
-    assert_eq!(read_config(&home), CODEX_WITH_NOTIFY);
-    assert!(!Setup::manifest_path(&home).exists());
+    assert!(read_config(&home).contains("notify = [\"notify-send\""));
+    assert!(!records_notify(&home));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("notify"), "{lines:?}");
     assert!(!lines[0].contains("notify-send"), "{lines:?}");
@@ -173,7 +193,7 @@ fn a_config_that_does_not_parse_is_left_alone_with_one_line() {
 #[test]
 fn a_home_with_no_codex_config_gets_one_and_uninstall_empties_it() {
     // Arrange
-    let home = scratch_home("codex-no-file");
+    let home = home_with_state("codex-no-file");
 
     // Act
     run_setup_on(&home, &mut Consent::Yes).expect("setup");
@@ -181,7 +201,7 @@ fn a_home_with_no_codex_config_gets_one_and_uninstall_empties_it() {
     uninstall(&home);
 
     // Assert
-    assert_eq!(edited.trim(), OUR_NOTIFY);
+    assert!(edited.starts_with(OUR_NOTIFY), "{edited}");
     assert!(read_config(&home).trim().is_empty());
 }
 
