@@ -7,6 +7,7 @@
 pub mod claude_code;
 pub mod codex;
 
+use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::UsageSource;
@@ -29,6 +30,8 @@ pub trait Harness {
     fn join_key(&self) -> JoinKey;
     /// What `aetop setup` changes in this agent's own files.
     fn setup(&self) -> Box<dyn HarnessSetup>;
+    /// Where this agent's plan limits are read from, in the order to try.
+    fn limits(&self, paths: &Paths) -> Vec<Box<dyn LimitsSource>>;
 }
 
 /// Every harness, in the order they are ingested.

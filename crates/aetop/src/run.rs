@@ -213,6 +213,9 @@ pub fn limit_sources(
         .map_or_else(Vec::new, super::limits_history::load);
     sources.rate_limited = super::telemetry_db::rate_limited_at(conn, since, now.saturating_add(1))
         .unwrap_or_default();
+    // Only Claude Code's windows have a place in the budget view today.
+    sources.readings = super::limits::store::fresh_rows(conn, super::harness::claude_code::ID, now)
+        .unwrap_or_default();
     sources
 }
 
@@ -250,5 +253,37 @@ mod claude_dir_tests {
         assert_eq!(moved.db, base.db);
         let same = base.clone().with_claude_dir(None);
         assert_eq!(same.claude_projects, base.claude_projects);
+    }
+}
+
+#[cfg(test)]
+mod limit_reading_tests {
+    use super::*;
+    use crate::limits::store::{insert, LimitRow, Source, Window};
+
+    const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn the_dashboard_sources_carry_the_fresh_claude_code_readings() {
+        // Arrange
+        let paths = crate::util::scratch_paths("limit-readings");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+        let reading = |harness: &str, read_at: i64| LimitRow {
+            harness: harness.to_string(),
+            window: Window::FiveHour,
+            source: Source::Probe,
+            used_percent: 40.0,
+            resets_at: NOW + 3_600,
+            read_at,
+        };
+        insert(&conn, &reading("claude-code", NOW - 60)).unwrap();
+        insert(&conn, &reading("claude-code", NOW - 3_600)).unwrap();
+        insert(&conn, &reading("codex", NOW - 30)).unwrap();
+
+        // Act
+        let sources = limit_sources(&paths, &conn, 0, NOW);
+
+        // Assert
+        assert_eq!(sources.readings, vec![reading("claude-code", NOW - 60)]);
     }
 }

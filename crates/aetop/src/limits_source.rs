@@ -14,6 +14,7 @@
 //! Manual limits come from the `usage.budget.*` config keys.
 
 use super::burnup::burnups_for;
+use super::limits::store::LimitRow;
 use super::limits::{Burn, CrossState, Crossing, Limit, LimitPeriod, Origin, State, Unit};
 use super::period::Period;
 use super::plan::Account;
@@ -440,6 +441,9 @@ pub struct Sources {
     /// oldest first. Set by the caller that draws burn-ups
     /// (`run::limit_sources`); empty until then.
     pub history: Vec<(LimitPeriod, i64, f64)>,
+    /// The fresh readings of the `limits` table for Claude Code. Set by the
+    /// caller that holds the connection (`run::limit_sources`).
+    pub readings: Vec<LimitRow>,
 }
 
 impl Sources {
@@ -467,6 +471,7 @@ impl Sources {
             },
             rate_limited: Vec::new(),
             history: Vec::new(),
+            readings: Vec::new(),
         }
     }
 
@@ -611,6 +616,35 @@ pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart)
                 end,
             });
         }
+    }
+    // A stored reading takes a window only from a reading that is older: the
+    // statusline and the cache keep their say while they are the newer.
+    for row in s.readings.iter().filter(|r| r.resets_at > now) {
+        let period = row.window.period();
+        let held = out
+            .iter()
+            .find(|l| l.period == period)
+            .map(|l| match l.origin {
+                Origin::Cached => s.account.cache.as_ref().map_or(i64::MIN, |c| c.fetched_at),
+                _ => s
+                    .snapshot
+                    .as_ref()
+                    .map_or(i64::MIN, |sn| sn.read_of(period)),
+            });
+        if held.is_some_and(|read| read >= row.read_at) {
+            continue;
+        }
+        out.retain(|l| l.period != period);
+        let (start, end) = period.ending_at(row.resets_at);
+        out.push(Limit {
+            unit: Unit::Percent,
+            period,
+            origin: Origin::Reported(row.source.label()),
+            used: row.used_percent,
+            limit: 100.0,
+            start,
+            end,
+        });
     }
     let choice = monthly(s, now);
     // The configured monthly budget is only for when nothing is detected.
@@ -1016,6 +1050,7 @@ pub fn describe(l: &Limit, now: i64) -> String {
         Origin::Measured => "measured from Claude Code",
         Origin::Manual => "manual limit",
         Origin::Cached => "cached by Claude Code",
+        Origin::Reported(source) => source,
     };
     let head = format!(
         "{} {}: {} of {} used ({source})",
@@ -1117,6 +1152,7 @@ pub fn summary_section(s: &Sources, events: &[UsageEvent], now: i64, week: WeekS
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::store;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -1469,6 +1505,99 @@ mod tests {
         );
     }
 
+    fn limit_row(window: store::Window, used: f64, read_at: i64, resets_at: i64) -> LimitRow {
+        LimitRow {
+            harness: "claude-code".to_string(),
+            window,
+            source: store::Source::Probe,
+            used_percent: used,
+            resets_at,
+            read_at,
+        }
+    }
+
+    #[test]
+    fn a_fresh_reading_is_a_limit_labelled_with_its_source() {
+        // Arrange
+        let s = Sources {
+            readings: vec![limit_row(
+                store::Window::FiveHour,
+                42.0,
+                NOW - 60,
+                NOW + 3_600,
+            )],
+            ..Sources::default()
+        };
+
+        // Act
+        let l = all_limits(&s, &[], NOW, WeekStart::Monday);
+
+        // Assert
+        assert_eq!(l.len(), 1);
+        assert_eq!(
+            (l[0].period, l[0].used, l[0].origin),
+            (LimitPeriod::FiveHour, 42.0, Origin::Reported("usage probe"))
+        );
+    }
+
+    #[test]
+    fn a_reading_replaces_an_older_statusline_window_but_not_a_newer_one() {
+        // Arrange
+        let statusline = |captured_at: i64| Snapshot {
+            captured_at,
+            five_hour: Some(Window {
+                used_percentage: 10.0,
+                resets_at: NOW + 3_600,
+            }),
+            ..Snapshot::default()
+        };
+        let readings = vec![limit_row(
+            store::Window::FiveHour,
+            42.0,
+            NOW - 60,
+            NOW + 3_600,
+        )];
+        let older = Sources {
+            snapshot: Some(statusline(NOW - 120)),
+            readings: readings.clone(),
+            ..Sources::default()
+        };
+        let newer = Sources {
+            snapshot: Some(statusline(NOW - 30)),
+            readings,
+            ..Sources::default()
+        };
+
+        // Act
+        let replaced = all_limits(&older, &[], NOW, WeekStart::Monday);
+        let kept = all_limits(&newer, &[], NOW, WeekStart::Monday);
+
+        // Assert
+        assert_eq!(
+            (replaced.len(), replaced[0].origin, replaced[0].used),
+            (1, Origin::Reported("usage probe"), 42.0)
+        );
+        assert_eq!(
+            (kept.len(), kept[0].origin, kept[0].used),
+            (1, Origin::Measured, 10.0)
+        );
+    }
+
+    #[test]
+    fn a_reading_of_a_window_that_has_reset_is_not_shown() {
+        // Arrange
+        let s = Sources {
+            readings: vec![limit_row(store::Window::SevenDay, 42.0, NOW - 60, NOW)],
+            ..Sources::default()
+        };
+
+        // Act
+        let l = all_limits(&s, &[], NOW, WeekStart::Monday);
+
+        // Assert
+        assert!(l.is_empty());
+    }
+
     #[test]
     fn a_cached_window_is_ignored_once_the_cache_is_stale() {
         let cached = Window {
@@ -1557,6 +1686,7 @@ mod tests {
             account: cache(600, spend(500.0, Some(120.0)), None),
             rate_limited: Vec::new(),
             history: Vec::new(),
+            readings: Vec::new(),
         };
 
         let l = all_limits(&s, &[], NOW, WeekStart::Monday);
