@@ -177,9 +177,17 @@ fn new_token() -> Result<String, String> {
 /// The listener for a first run: the first free port from `start`. One bind
 /// per candidate, so nothing can take the port between a check and the use.
 fn first_listener_from(start: u16) -> Result<std::net::TcpListener, String> {
-    (start..=u16::MAX)
-        .find_map(|port| bind(port).ok())
-        .ok_or_else(|| format!("no free port from {start} on 127.0.0.1"))
+    let mut last_error = None;
+    for port in start..=u16::MAX {
+        match bind(port) {
+            Ok(listener) => return Ok(listener),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(match last_error {
+        Some(e) => format!("no free port from {start} on 127.0.0.1, last error: {e}"),
+        None => format!("no free port from {start} on 127.0.0.1"),
+    })
 }
 
 fn first_port_from(start: u16) -> Result<u16, String> {
