@@ -31,7 +31,7 @@ pub struct ProxySetting {
     pub no_proxy: Vec<String>,
 }
 
-const HTTPS_PROXY_VARS: [&str; 2] = ["HTTPS_PROXY", "https_proxy"];
+const PROXY_VARS: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"];
 const NO_PROXY_VARS: [&str; 2] = ["NO_PROXY", "no_proxy"];
 
 /// The first non-empty value among `names`, in order.
@@ -42,9 +42,10 @@ fn first_set<'a>(vars: &'a HashMap<String, String>, names: &[&str]) -> Option<&'
 }
 
 /// Reads the proxy from `HTTPS_PROXY` and `NO_PROXY` in `vars`, falling back
-/// to the lower case names as curl does. An unset or empty proxy means none.
+/// to the lower case names and then `ALL_PROXY` as curl does. An unset or
+/// empty proxy means none.
 pub fn proxy_from_env(vars: &HashMap<String, String>) -> Option<ProxySetting> {
-    let url = first_set(vars, &HTTPS_PROXY_VARS)?;
+    let url = first_set(vars, &PROXY_VARS)?;
     let no_proxy = first_set(vars, &NO_PROXY_VARS)
         .map(|list| {
             list.split(',')
@@ -90,15 +91,21 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(policy: SchemePolicy, proxy: Option<ProxySetting>) -> Client {
+    /// Fails when a proxy is given but does not parse, so a bad setting never
+    /// sends a request around the proxy the user asked for.
+    pub fn new(policy: SchemePolicy, proxy: Option<ProxySetting>) -> Result<Client, String> {
         // The platform verifier trusts what the system trusts, so a proxy
         // that intercepts TLS with a company root works as it does for curl.
         let tls = TlsConfig::builder()
             .root_certs(RootCerts::PlatformVerifier)
             .build();
-        // A proxy that does not parse is dropped: the request then goes direct
-        // rather than the refresh failing for a bad environment value.
-        let proxy = proxy.and_then(|setting| setting.to_ureq().ok());
+        let proxy = proxy
+            .map(|setting| {
+                setting
+                    .to_ureq()
+                    .map_err(|e| format!("the proxy setting is not valid: {e}"))
+            })
+            .transpose()?;
         let config = Agent::config_builder()
             .proxy(proxy)
             .https_only(policy == SchemePolicy::HttpsOnly)
@@ -108,10 +115,10 @@ impl Client {
             .timeout_recv_body(Some(READ_TIMEOUT))
             .timeout_global(Some(OVERALL_TIMEOUT))
             .build();
-        Client {
+        Ok(Client {
             agent: Agent::new_with_config(config),
             policy,
-        }
+        })
     }
 
     fn allows(&self, url: &str) -> bool {
@@ -183,7 +190,7 @@ mod tests {
     fn the_production_policy_rejects_an_http_url_without_connecting() {
         // Arrange
         let (url, seen) = serve(200, "ok");
-        let client = Client::new(SchemePolicy::HttpsOnly, None);
+        let client = Client::new(SchemePolicy::HttpsOnly, None).unwrap();
 
         // Act
         let result = client.get_text(&url, LIMIT);
@@ -201,7 +208,7 @@ mod tests {
             url: proxy_url.trim_end_matches("/prices.json").to_string(),
             no_proxy: Vec::new(),
         };
-        let client = Client::new(SchemePolicy::LoopbackHttp, Some(proxy));
+        let client = Client::new(SchemePolicy::LoopbackHttp, Some(proxy)).unwrap();
 
         // Act
         let result = client.get_text("http://127.0.0.1:9/prices.json", LIMIT);
@@ -277,6 +284,75 @@ mod tests {
             setting.map(|s| s.url),
             Some("http://upper:3128".to_string())
         );
+    }
+
+    #[test]
+    fn all_proxy_is_used_after_the_https_names() {
+        // Arrange
+        let vars = env(&[("all_proxy", "http://all:3128")]);
+        let both = env(&[
+            ("all_proxy", "http://all:3128"),
+            ("https_proxy", "http://https:3128"),
+        ]);
+
+        // Act
+        let fallback = proxy_from_env(&vars);
+        let preferred = proxy_from_env(&both);
+
+        // Assert
+        assert_eq!(fallback.map(|s| s.url), Some("http://all:3128".to_string()));
+        assert_eq!(
+            preferred.map(|s| s.url),
+            Some("http://https:3128".to_string())
+        );
+    }
+
+    #[test]
+    fn a_proxy_that_does_not_parse_is_an_error() {
+        // Arrange
+        let proxy = ProxySetting {
+            url: "not a proxy url".to_string(),
+            no_proxy: Vec::new(),
+        };
+
+        // Act
+        let result = Client::new(SchemePolicy::HttpsOnly, Some(proxy));
+
+        // Assert
+        let error = result.err().unwrap();
+        assert!(error.contains("the proxy setting is not valid"), "{error}");
+    }
+
+    #[test]
+    fn a_body_over_the_limit_is_an_error() {
+        // Arrange
+        let (url, _) = serve(200, &"x".repeat(64));
+        let client = Client::new(SchemePolicy::LoopbackHttp, None).unwrap();
+
+        // Act
+        let result = client.get_text(&url, 16);
+
+        // Assert
+        let error = result.unwrap_err();
+        assert!(error.contains("cannot read the answer from"), "{error}");
+    }
+
+    #[test]
+    fn a_server_error_status_names_the_url() {
+        // Arrange
+        let (url, _) = serve(500, "boom");
+        let client = Client::new(SchemePolicy::LoopbackHttp, None).unwrap();
+
+        // Act
+        let result = client.get_text(&url, LIMIT);
+
+        // Assert
+        let error = result.unwrap_err();
+        assert!(
+            error.starts_with(&format!("request to {url} failed")),
+            "{error}"
+        );
+        assert!(error.contains("500"), "{error}");
     }
 
     #[test]
