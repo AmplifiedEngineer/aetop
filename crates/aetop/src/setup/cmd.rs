@@ -115,6 +115,9 @@ fn pick_harness(consent: &mut Consent<'_>) -> Result<HarnessChoice, String> {
         .map_err(|_| format!("{typed:?} is not a harness: choose claude, codex or all"))
 }
 
+const RESTORE_FAILED: &str = "aetop kept its manifest because the lines above could not be \
+undone: fix them and run aetop uninstall again";
+
 /// Puts back every change in the manifest, prints what stays as it is and
 /// deletes the manifest. The backups stay, as the way back when a line says
 /// a file could not be restored.
@@ -124,8 +127,11 @@ pub fn run_uninstall(home: &Path, clock: SharedClock) -> Result<String, String> 
         return Ok(NOTHING_TO_UNINSTALL.to_string());
     }
     let setup = Setup::open(home, clock)?;
-    let mut lines = setup.restore_all();
+    let (mut lines, failures) = setup.restore_reporting_failures();
     lines.extend(setup.remove_created_files());
+    if !failures.is_empty() {
+        return Err(format!("{}\n{RESTORE_FAILED}", failures.join("\n")));
+    }
     std::fs::remove_file(&manifest_path)
         .map_err(|e| format!("failed to delete {MANIFEST_NAME}: {e}"))?;
     lines.push(UNINSTALLED.to_string());
