@@ -8,6 +8,7 @@ pub mod claude_code;
 pub mod codex;
 
 use crate::run::Paths;
+use crate::setup::HarnessSetup;
 use crate::UsageSource;
 
 /// How a harness's telemetry rows find the transcript events they price.
@@ -26,6 +27,8 @@ pub trait Harness {
     /// The agent's session history under `paths`.
     fn transcripts(&self, paths: &Paths) -> Box<dyn UsageSource>;
     fn join_key(&self) -> JoinKey;
+    /// What `aetop setup` changes in this agent's own files.
+    fn setup(&self) -> Box<dyn HarnessSetup>;
 }
 
 /// Every harness, in the order they are ingested.

@@ -193,12 +193,16 @@ pub(crate) fn put_unchecked(home: &Path, key: &str, value: Value) {
     std::fs::write(config_path(home), doc.to_string()).unwrap();
 }
 
-/// Stores `value` for `key` in `config.json`, creating the file when it is
-/// missing. A file that cannot be read is left alone and the write fails, so
-/// a typo is never overwritten.
-pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<(), String> {
-    default_value(key).ok_or_else(|| format!("{key} is not a usage key"))?;
-    validate(key, value)?;
+/// The value stored at the dotted `key`, `None` when unset. Unlike
+/// [`stored_raw`], a file that cannot be read is an error, for a caller that
+/// must not guess.
+pub(crate) fn stored_strict(home: &Path, key: &str) -> Result<Option<Value>, String> {
+    Ok(load_doc(home)?.and_then(|doc| lookup(&doc, key).cloned()))
+}
+
+/// Writes `value` at the dotted `key`, creating the file when it is missing.
+/// A file that cannot be read is left alone and the write fails.
+pub(crate) fn write_key(home: &Path, key: &str, value: &Value) -> Result<(), String> {
     let mut doc = load_doc(home)?.unwrap_or_else(|| Value::Object(Default::default()));
     insert(&mut doc, key, value.clone());
     let path = config_path(home);
@@ -207,6 +211,15 @@ pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<(), String> {
     crate::util::atomic::ensure_private_dir(&root(home))
         .and_then(|()| crate::util::atomic::write_atomic_private(&path, text + "\n"))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Stores `value` for `key` in `config.json`, creating the file when it is
+/// missing. A file that cannot be read is left alone and the write fails, so
+/// a typo is never overwritten.
+pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<(), String> {
+    default_value(key).ok_or_else(|| format!("{key} is not a usage key"))?;
+    validate(key, value)?;
+    write_key(home, key, value)
 }
 
 #[cfg(test)]

@@ -3,10 +3,13 @@
 
 //! The Claude Code harness.
 
+pub mod setup;
 pub mod source;
+pub mod telemetry_env;
 
 use super::{Harness, JoinKey};
 use crate::run::Paths;
+use crate::setup::HarnessSetup;
 use crate::UsageSource;
 
 pub const ID: &str = "claude-code";
@@ -24,5 +27,9 @@ impl Harness for ClaudeCode {
 
     fn join_key(&self) -> JoinKey {
         JoinKey::SessionRequest
+    }
+
+    fn setup(&self) -> Box<dyn HarnessSetup> {
+        Box::new(setup::ClaudeCodeSetup)
     }
 }
