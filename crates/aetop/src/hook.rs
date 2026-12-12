@@ -384,7 +384,7 @@ mod tests {
         );
         assert_eq!(
             f.rows(),
-            [("t1".into(), "codex".into(), "working".into(), NOW)]
+            [("t1".into(), "codex".into(), "waiting".into(), NOW)]
         );
     }
 
