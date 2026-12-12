@@ -73,10 +73,7 @@ fn no_table_is_created_for_an_unlisted_definition() {
     // Assert
     let names =
         fake.query("SELECT name FROM sqlite_master WHERE name LIKE 'shared_%' ORDER BY name");
-    assert_eq!(
-        names,
-        [[text("shared_config_snapshots")], [text("shared_meta")]]
-    );
+    assert_eq!(names, [[text("shared_meta")]]);
 }
 
 #[test]
