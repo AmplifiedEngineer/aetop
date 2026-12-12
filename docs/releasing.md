@@ -23,6 +23,8 @@ the tag.
 5. `verify` downloads the published release on Linux and macOS, checks the
    checksums and attestations, runs `install.sh` into a temporary folder and
    runs `aetop --version`.
+   While the repository is private, `draft` is skipped, so nothing is drafted,
+   built or published and the jobs after it are skipped too.
 6. `homebrew` starts the tap workflow and waits until `Formula/aetop.rb`
    points at the release. It is skipped while the repository is private,
    because the tap cannot read a private repository's releases.

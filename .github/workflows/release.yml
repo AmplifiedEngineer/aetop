@@ -94,6 +94,7 @@ jobs:
   draft:
     name: draft
     needs: test
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
