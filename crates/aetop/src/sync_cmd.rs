@@ -36,8 +36,12 @@ pub(crate) struct Io<'a> {
 /// failure comes back as the text for stderr.
 pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, String> {
     let transports = |remote: &str, token| {
-        let transport =
-            HttpTransport::new(agent_for(remote), remote, token).map_err(|e| e.to_string())?;
+        let transport = HttpTransport::new(
+            agent_for(remote, http::proxy_from_process_env()),
+            remote,
+            token,
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Box::new(transport) as Box<dyn Transport>)
     };
     let mut err = Vec::new();
@@ -53,19 +57,15 @@ pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, S
 }
 
 /// The agent for `remote`. Plain http is allowed only because the transport
-/// refuses an http remote that is not on this machine before any request.
-fn agent_for(remote: &str) -> ureq::Agent {
-    let policy = if remote.starts_with(PLAIN_HTTP) {
-        SchemePolicy::LoopbackHttp
+/// refuses an http remote that is not on this machine before any request, and
+/// such a remote never goes through a proxy, so the token stays on this machine.
+fn agent_for(remote: &str, proxy: Option<http::ProxySetting>) -> ureq::Agent {
+    let (policy, proxy) = if remote.starts_with(PLAIN_HTTP) {
+        (SchemePolicy::LoopbackHttp, None)
     } else {
-        SchemePolicy::HttpsOnly
+        (SchemePolicy::HttpsOnly, proxy)
     };
-    http::build_agent(
-        policy,
-        http::proxy_from_process_env(),
-        Redirects::Off,
-        http::OVERALL_TIMEOUT,
-    )
+    http::build_agent(policy, proxy, Redirects::Off, http::OVERALL_TIMEOUT)
 }
 
 /// [`run_from_command_line`] with the transport and the streams given. The
@@ -184,7 +184,25 @@ mod tests {
         let remote = url.trim_end_matches("/prices.json");
 
         // Act
-        let result = agent_for(remote).get(&url).call();
+        let result = agent_for(remote, None).get(&url).call();
+
+        // Assert
+        assert!(result.is_ok(), "{result:?}");
+        assert!(seen.recv().is_ok());
+    }
+
+    #[test]
+    fn a_remote_on_this_machine_over_plain_http_ignores_the_proxy() {
+        // Arrange
+        let (url, seen) = crate::http::test_server::serve(200, "{}");
+        let remote = url.trim_end_matches("/prices.json");
+        let dead_proxy = http::ProxySetting {
+            url: "http://127.0.0.1:9".to_string(),
+            no_proxy: Vec::new(),
+        };
+
+        // Act
+        let result = agent_for(remote, Some(dead_proxy)).get(&url).call();
 
         // Assert
         assert!(result.is_ok(), "{result:?}");
@@ -197,7 +215,7 @@ mod tests {
         let (url, seen) = crate::http::test_server::serve(200, "{}");
 
         // Act
-        let result = agent_for(REMOTE).get(&url).call();
+        let result = agent_for(REMOTE, None).get(&url).call();
 
         // Assert
         assert!(result.is_err());
