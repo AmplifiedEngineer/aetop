@@ -14,7 +14,7 @@ use crate::heartbeat::{self, Heartbeat, HEARTBEAT_TIMEOUT};
 use crate::run::Paths;
 use crate::session_state::{self, Status};
 use crate::util::time::{SharedClock, SystemClock};
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::time::Duration;
 
 /// When set to `1`, a probe such as the `/usage` run is calling, and the hook
@@ -25,7 +25,7 @@ const PROBE_ON: &str = "1";
 const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
 /// The events a harness reports. Codex calls its `notify` program once per
-/// finished turn, so `turn` is Codex's event.
+/// finished turn, so `turn` is Codex's event and leaves the session waiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Event {
     Start,
@@ -56,8 +56,8 @@ impl Event {
 
     fn status(self) -> Status {
         match self {
-            Self::Start | Self::Turn => Status::Working,
-            Self::Waiting => Status::Waiting,
+            Self::Start => Status::Working,
+            Self::Waiting | Self::Turn => Status::Waiting,
             Self::Stop => Status::Stopped,
         }
     }
@@ -138,7 +138,9 @@ impl<'a> Hook<'a> {
     }
 
     fn post_heartbeat(&self, event: Event, session_id: Option<&str>) {
-        let Some(collector) = read_state(&state_path(self.paths)).filter(|s| s.port != 0) else {
+        let Some(collector) =
+            read_state(&state_path(self.paths)).filter(|s| s.pid != 0 && s.port != 0)
+        else {
             return;
         };
         let beat = Heartbeat {
@@ -151,11 +153,8 @@ impl<'a> Hook<'a> {
 
     /// Writes only to a database that exists: the collector creates it.
     fn record_state(&self, event: Event, session_id: &str) {
-        let Ok(conn) = crate::db::open_existing_db(&self.paths.db) else {
-            return;
-        };
-        let _ = session_state::upsert(
-            &conn,
+        let _ = session_state::record(
+            &self.paths.db,
             session_id,
             event.harness(),
             event.status(),
@@ -176,7 +175,7 @@ fn read_session_id(stdin: &mut dyn Read) -> Option<String> {
 }
 
 /// The hook as `aetop hook <event>` runs it: the real clock, collector and
-/// stdin.
+/// stdin. A terminal is never read, because it has no end.
 pub fn run_from_command_line(paths: &Paths, event: &str) {
     let probing = std::env::var(PROBE_VAR).is_ok_and(|v| v == PROBE_ON);
     Hook::new(
@@ -186,7 +185,17 @@ pub fn run_from_command_line(paths: &Paths, event: &str) {
         HEARTBEAT_TIMEOUT,
         probing,
     )
-    .run(event, &mut std::io::stdin().lock());
+    .run(event, &mut stdin_source());
+}
+
+/// Stdin as the hook reads it: empty when it is a terminal.
+fn stdin_source() -> Box<dyn Read> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        Box::new(std::io::empty())
+    } else {
+        Box::new(stdin)
+    }
 }
 
 #[cfg(test)]
@@ -284,7 +293,7 @@ mod tests {
     fn each_event_posts_one_heartbeat_and_records_the_session_state() {
         let cases = [
             ("start", "claude-code", "working"),
-            ("turn", "codex", "working"),
+            ("turn", "codex", "waiting"),
             ("waiting", "claude-code", "waiting"),
             ("stop", "claude-code", "stopped"),
         ];
@@ -413,5 +422,43 @@ mod tests {
         // Assert
         assert_eq!(f.starter.starts(), 1);
         assert!(!f.paths.db.exists());
+    }
+
+    #[test]
+    fn a_collector_that_has_exited_gets_no_heartbeat() {
+        // Arrange
+        let f = Fixture::new("hook-exited").with_usage_db();
+        let state = State {
+            pid: 0,
+            port: f.endpoint.port,
+            token: "tok".into(),
+            ..State::default()
+        };
+        std::fs::write(state_path(&f.paths), serde_json::to_string(&state).unwrap()).unwrap();
+
+        // Act
+        f.run("start", SESSION);
+
+        // Assert
+        assert!(f.endpoint.requests().is_empty());
+        assert_eq!(f.rows().len(), 1);
+    }
+
+    #[test]
+    fn a_locked_database_costs_the_hook_well_under_the_normal_busy_wait() {
+        // Arrange
+        const LIMIT: Duration = Duration::from_secs(2);
+        let f = Fixture::new("hook-locked").with_usage_db();
+        let holder = Connection::open(&f.paths.db).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let started = std::time::Instant::now();
+
+        // Act
+        f.run("start", SESSION);
+
+        // Assert
+        assert!(started.elapsed() < LIMIT, "{:?}", started.elapsed());
+        holder.execute_batch("ROLLBACK").unwrap();
+        assert!(f.rows().is_empty());
     }
 }
