@@ -39,10 +39,6 @@ pub const MAX_LIVE_CONNECTIONS: usize = 64;
 /// content type, only a body length (`Content-Length: 0` will do).
 pub const SHUTDOWN_PATH: &str = "/v1/aetop/shutdown";
 
-fn is_shutdown(path: &str) -> bool {
-    path == SHUTDOWN_PATH
-}
-
 /// How long the wake up connect may take; the listener is on this host.
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -229,7 +225,7 @@ fn precheck(
     };
     let path = path.split('?').next().unwrap_or("");
     let otlp = matches!(path, "/v1/logs" | "/v1/metrics" | "/v1/traces");
-    if !otlp && !is_shutdown(path) {
+    if !otlp && path != SHUTDOWN_PATH {
         return Err(HttpError(404, "not found"));
     }
     if method != "POST" {
@@ -588,7 +584,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
             .unwrap_or_else(PoisonError::into_inner)
             .allow(Instant::now());
         let verdict = precheck(token, m, p, h);
-        let shutdown = verdict.is_ok() && is_shutdown(p.split('?').next().unwrap_or(""));
+        let shutdown = verdict.is_ok() && p.split('?').next() == Some(SHUTDOWN_PATH);
         if allowed || shutdown {
             verdict
         } else {
@@ -606,7 +602,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
     // liveness probe from `cc` or `usage status`) or a rejected request does
     // not, so polling cannot hold it open.
     shared.touch();
-    if is_shutdown(&req.path) {
+    if req.path == SHUTDOWN_PATH {
         respond(&mut stream, 200, "{}");
         shared.halt();
         return;
