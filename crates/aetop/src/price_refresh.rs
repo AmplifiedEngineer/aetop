@@ -93,8 +93,10 @@ pub fn spawn(home: &Path, cache: &Path) {
     }
     let cache = cache.to_path_buf();
     std::thread::spawn(move || {
-        let client = Client::new(SchemePolicy::HttpsOnly, http::proxy_from_process_env());
-        let fetch = || fetch_prices(&client, price_table::SOURCE_URL);
+        let fetch = || {
+            let client = Client::new(SchemePolicy::HttpsOnly, http::proxy_from_process_env())?;
+            fetch_prices(&client, price_table::SOURCE_URL)
+        };
         let _ = refresh(&cache, crate::util::time::now_secs(), fetch);
     });
 }
@@ -188,7 +190,7 @@ mod tests {
     }
 
     fn local_client() -> Client {
-        Client::new(SchemePolicy::LoopbackHttp, None)
+        Client::new(SchemePolicy::LoopbackHttp, None).unwrap()
     }
 
     #[test]
