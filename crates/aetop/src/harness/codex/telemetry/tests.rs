@@ -180,3 +180,60 @@ fn a_body_that_is_not_otlp_json_is_an_error() {
     // Assert
     assert!(result.is_err());
 }
+
+#[test]
+fn cached_tokens_above_input_are_clamped_to_the_input() {
+    // Arrange
+    let input = completed(vec![
+        count("input_token_count", 10),
+        count("output_token_count", 4),
+        count("cached_token_count", 25),
+    ]);
+
+    // Act
+    let rows = decode(&input);
+
+    // Assert
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].input_tokens, 0);
+    assert_eq!(rows[0].cache_read_tokens, 10);
+    assert_eq!(rows[0].output_tokens, 4);
+}
+
+#[test]
+fn a_response_completed_without_a_timestamp_makes_no_row() {
+    // Arrange
+    let input = body(vec![
+        text("event.name", "codex.sse_event"),
+        text("event.kind", "response.completed"),
+        text("conversation.id", "session-1"),
+        text("model", "gpt-6-luna"),
+        count("input_token_count", 10),
+    ]);
+
+    // Act
+    let rows = decode(&input);
+
+    // Assert
+    assert!(rows.is_empty());
+}
+
+#[test]
+fn a_timestamp_that_does_not_parse_falls_back_to_now_and_stays_the_key() {
+    // Arrange
+    let input = body(vec![
+        text("event.name", "codex.sse_event"),
+        text("event.kind", "response.completed"),
+        text("conversation.id", "session-1"),
+        text("event.timestamp", "not-a-time"),
+        text("model", "gpt-6-luna"),
+    ]);
+
+    // Act
+    let rows = decode(&input);
+
+    // Assert
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].timestamp, NOW);
+    assert_eq!(rows[0].request_id, "not-a-time");
+}
