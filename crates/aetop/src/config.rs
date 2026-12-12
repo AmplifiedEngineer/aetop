@@ -36,6 +36,8 @@ const CLAUDE_COMMAND_KEY: &str = "limits.claude.command";
 /// Minutes between two reads of Claude Code's limits while it is in use.
 const CLAUDE_INTERVAL_KEY: &str = "limits.claude.intervalMinutes";
 const DEFAULT_CLAUDE_INTERVAL_MINUTES: u64 = 5;
+/// The longest read interval: three reads fit in the fresh window.
+const MAX_CLAUDE_INTERVAL_MINUTES: u64 = crate::limits::store::LIMITS_FRESH_MINUTES as u64 / 3;
 
 /// The built-in default of `key`, `None` for a key that is not a usage key.
 pub fn default_value(key: &str) -> Option<Value> {
@@ -88,8 +90,13 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
         },
         "usage.maskAccount" if !value.is_boolean() => Err("expected true or false".into()),
         "usage.maskAccount" => Ok(()),
-        CLAUDE_INTERVAL_KEY if value.as_u64().is_some_and(|minutes| minutes > 0) => Ok(()),
-        CLAUDE_INTERVAL_KEY => Err("expected a whole number of minutes, 1 or more".into()),
+        CLAUDE_INTERVAL_KEY => match value.as_u64() {
+            Some(minutes) if minutes > MAX_CLAUDE_INTERVAL_MINUTES => Err(format!(
+                "at most {MAX_CLAUDE_INTERVAL_MINUTES} minutes, so a reading is still fresh after one missed read"
+            )),
+            Some(minutes) if minutes > 0 => Ok(()),
+            _ => Err("expected a whole number of minutes, 1 or more".into()),
+        },
         CLAUDE_COMMAND_KEY if value.is_string() => Ok(()),
         CLAUDE_COMMAND_KEY => Err("expected the path of the claude program, or empty".into()),
         IDLE_MINUTES_KEY if value.as_u64().is_some() => Ok(()),
@@ -502,14 +509,20 @@ mod tests {
         let h = home("cfg-limits-interval-bad");
 
         // Act
-        let refused: Vec<_> = [Value::from("soon"), Value::from(0), Value::from(1.5)]
-            .iter()
-            .map(|v| save_app(&h, "limits.claude.intervalMinutes", v).is_err())
-            .collect();
+        let too_long = Value::from(MAX_CLAUDE_INTERVAL_MINUTES + 1);
+        let refused: Vec<_> = [
+            Value::from("soon"),
+            Value::from(0),
+            Value::from(1.5),
+            too_long,
+        ]
+        .iter()
+        .map(|v| save_app(&h, "limits.claude.intervalMinutes", v).is_err())
+        .collect();
         put_unchecked(&h, "limits.claude.intervalMinutes", Value::from(0));
 
         // Assert
-        assert_eq!(refused, [true, true, true]);
+        assert_eq!(refused, [true, true, true, true]);
         assert_eq!(claude_limits_interval_seconds(&h), 300);
     }
 }
