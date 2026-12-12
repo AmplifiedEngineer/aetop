@@ -88,7 +88,7 @@ pub fn run(kind: Kind, args: &[String], ctx: &mut Context) -> u8 {
 /// at the gate, before any transport is built.
 fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String> {
     let mut settings = ctx.settings.load()?;
-    let Some(remote) = settings.remote.clone() else {
+    let Some(remote) = settings.active_remote().map(str::to_string) else {
         return Ok(SYNC_OFF.to_string());
     };
     let transport = connect(&remote, &settings.token_env, ctx.env, ctx.transports)?;

@@ -136,8 +136,37 @@ fn a_failing_remote_keeps_local_state_turns_sync_off_and_exits_non_zero() {
         1
     );
     assert_eq!(count(&a, "SELECT COUNT(*) FROM usage_events_remote"), 1);
-    assert!(a.settings().remote.is_none());
+    assert!(!a.settings().enabled);
+    assert_eq!(a.settings().remote.as_deref(), Some(remote.url.as_str()));
     assert_eq!(rows_of(&remote, "machine-a"), 3);
+}
+
+#[test]
+fn purge_after_disable_still_reaches_the_remote() {
+    // Arrange
+    let (remote, a, _b) = two_synced_machines("purge-disabled");
+    assert_eq!(a.pb(&["disable"]).code, EXIT_OK);
+    // Act
+    let outcome = a.pb(&["purge"]);
+    // Assert
+    assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
+    assert_eq!(rows_of(&remote, "machine-a"), 0);
+    assert_eq!(rows_of(&remote, "machine-b"), 1);
+    assert!(a.settings().remote.is_none());
+}
+
+#[test]
+fn a_purge_retried_after_a_failed_remote_delete_reaches_the_remote() {
+    // Arrange
+    let (remote, a, _b) = two_synced_machines("purge-retry");
+    remote.refuse_everything();
+    assert_eq!(a.pb(&["purge"]).code, EXIT_FAILED);
+    remote.accept_again();
+    // Act
+    let retry = a.pb(&["purge"]);
+    // Assert
+    assert_eq!(retry.code, EXIT_OK, "{}", retry.stderr);
+    assert_eq!(rows_of(&remote, "machine-a"), 0);
 }
 
 #[test]

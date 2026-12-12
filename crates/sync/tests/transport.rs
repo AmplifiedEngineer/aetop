@@ -18,7 +18,7 @@ use support::{loopback_agent, FakeServer, Reply, ECHO_AUTH};
 const SECRET: &str = "s3cret-token-value";
 
 fn token() -> Token {
-    resolve_token(Some(SECRET), DEFAULT_TOKEN_ENV, &|_| None).unwrap()
+    resolve_token(DEFAULT_TOKEN_ENV, &|_| Some(SECRET.to_string())).unwrap()
 }
 
 fn statement(sql: &str, args: Vec<Value>) -> Statement {

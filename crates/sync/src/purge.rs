@@ -114,8 +114,8 @@ fn execute(args: &Args, ctx: &mut Context) -> Result<&'static str, String> {
     if args.all && !args.yes && !confirmed(ctx) {
         return Err(CANCELLED.to_string());
     }
-    let remote = settings.remote.take();
-    if remote.is_some() {
+    if settings.enabled {
+        settings.enabled = false;
         ctx.settings.save(&settings)?;
     }
     let machine = match &local {
@@ -128,13 +128,14 @@ fn execute(args: &Args, ctx: &mut Context) -> Result<&'static str, String> {
         (false, None, Some(machine)) => Scope::ThisMachine(machine),
         (false, Some(key), Some(machine)) => Scope::ThisMachineAccount(machine, key.clone()),
     };
-    let remote = remote.ok_or(NO_REMOTE)?;
+    let remote = settings.remote.take().ok_or(NO_REMOTE)?;
     let transport = connect(&remote, &settings.token_env, ctx.env, ctx.transports)?;
     delete_remote(&*transport, &scope, (ctx.now)())
         .map_err(|error| format!("{REMOTE_FAILED}: {error}; {KEPT}"))?;
     if let Some(local) = &local {
         clear_local(local)?;
     }
+    ctx.settings.save(&settings)?;
     Ok(DONE)
 }
 

@@ -3,7 +3,8 @@
 
 //! `aetop sync`: runs the `aetop-sync` commands on this machine's usage data,
 //! with the settings kept in `config.json` under `sync.*`. Sync stays off
-//! until `sync.remote` is set, and no transport is built before then.
+//! until `sync.remote` is set and `sync.enabled` is true, and no transport is
+//! built before then.
 
 use crate::config;
 use crate::http::{self, Redirects, SchemePolicy};
@@ -17,6 +18,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const REMOTE_KEY: &str = "sync.remote";
+const ENABLED_KEY: &str = "sync.enabled";
 const ACCOUNTS_KEY: &str = "sync.accounts";
 const TOKEN_ENV_KEY: &str = "sync.tokenEnv";
 const RESET_WATERMARK_KEY: &str = "sync.resetWatermark";
@@ -126,29 +128,42 @@ impl SettingsStore for ConfigSettings<'_> {
                 format!("{RESET_WATERMARK_KEY} in config.json must be true or false")
             })?,
         };
+        let remote = self.text(REMOTE_KEY)?;
+        let enabled = match self.stored(ENABLED_KEY)? {
+            None => remote.is_some(),
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| format!("{ENABLED_KEY} in config.json must be true or false"))?,
+        };
         Ok(Settings {
-            remote: self.text(REMOTE_KEY)?,
+            remote,
+            enabled,
             accounts,
             token_env: self.text(TOKEN_ENV_KEY)?.unwrap_or(defaults.token_env),
             reset_watermark,
         })
     }
 
-    /// The remote is written last when it is set and removed first when it is
-    /// cleared, so a write that stops half way never leaves sync on with
-    /// settings the person did not give.
+    /// Sync turns off first and on last, so a write that stops half way never
+    /// leaves sync on with settings the person did not give.
     fn save(&self, settings: &Settings) -> Result<(), String> {
         let write = |key: &str, value: Value| config::write_key(self.home, key, &value);
+        if !settings.enabled {
+            write(ENABLED_KEY, Value::from(false))?;
+        }
         if settings.remote.is_none() {
             config::remove_key(self.home, REMOTE_KEY)?;
         }
         write(ACCOUNTS_KEY, Value::from(settings.accounts.clone()))?;
         write(TOKEN_ENV_KEY, Value::from(settings.token_env.clone()))?;
         write(RESET_WATERMARK_KEY, Value::from(settings.reset_watermark))?;
-        match &settings.remote {
-            Some(remote) => write(REMOTE_KEY, Value::from(remote.clone())),
-            None => Ok(()),
+        if let Some(remote) = &settings.remote {
+            write(REMOTE_KEY, Value::from(remote.clone()))?;
         }
+        if settings.enabled {
+            write(ENABLED_KEY, Value::from(true))?;
+        }
+        Ok(())
     }
 }
 
@@ -248,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn enable_with_a_remote_then_disable_leaves_the_remote_unset_in_config_json() {
+    fn disable_turns_sync_off_and_keeps_the_remote_in_config_json() {
         // Arrange
         let paths = paths("sync-enable-disable");
         let built = Cell::new(0);
@@ -266,7 +281,14 @@ mod tests {
         assert_eq!(enabled.code, 0, "{}", enabled.stderr);
         assert_eq!(remote_when_on, Some(serde_json::Value::from(REMOTE)));
         assert_eq!(disabled.code, 0, "{}", disabled.stderr);
-        assert_eq!(stored(&paths, "sync.remote"), None);
+        assert_eq!(
+            stored(&paths, "sync.remote"),
+            Some(serde_json::Value::from(REMOTE))
+        );
+        assert_eq!(
+            stored(&paths, "sync.enabled"),
+            Some(serde_json::Value::from(false))
+        );
         assert_eq!(
             stored(&paths, "sync.accounts"),
             Some(serde_json::json!(["a"]))

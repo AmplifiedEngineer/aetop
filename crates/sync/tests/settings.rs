@@ -317,7 +317,8 @@ fn disable_keeps_the_allowlist_and_is_idempotent() {
     // Assert
     assert_eq!((first.code, second.code), (EXIT_OK, EXIT_OK));
     let settings = store.get();
-    assert_eq!(settings.remote, None);
+    assert_eq!(settings.remote.as_deref(), Some(URL));
+    assert!(!settings.enabled);
     assert_eq!(settings.accounts, ["a", "b"]);
 }
 
