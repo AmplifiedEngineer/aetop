@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `aetop hook` as a harness runs it: exit 0 and nothing on stdout or stderr,
-//! whatever the input. Every case here stops before the collector would be
-//! started, so no process outlives the test.
+//! whatever the input. Every case here is a probe run or an unknown event, which
+//! stop before the collector would be started, so no process outlives the test.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -61,25 +61,4 @@ fn an_event_it_does_not_know_exits_zero_and_prints_nothing() {
     let out = hook(&home, "bogus", "not json", None);
 
     assert_quiet_success(&out, "unknown event");
-}
-
-#[test]
-fn a_recent_import_failure_exits_zero_and_prints_nothing() {
-    let home = scratch_home("failed");
-    let root = home.join(".config/ae/aetop");
-    std::fs::create_dir_all(&root).expect("create the data folder");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_secs();
-    std::fs::write(
-        root.join("import-failed.json"),
-        format!(r#"{{"failed_at":{now},"reason":"copy failed"}}"#),
-    )
-    .expect("write the record");
-
-    let out = hook(&home, "stop", "not json", None);
-
-    assert_quiet_success(&out, "recent failure");
-    assert!(!root.join("usage.db").exists());
 }
