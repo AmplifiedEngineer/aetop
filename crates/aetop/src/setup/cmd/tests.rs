@@ -374,3 +374,22 @@ fn uninstall_restores_every_fixture_byte_for_byte() {
         );
     }
 }
+
+#[test]
+fn uninstall_keeps_the_manifest_and_fails_when_an_entry_cannot_be_restored() {
+    // Arrange
+    let home = home_with_state("cmd-restore-fails");
+    let settings = put(&home, SETTINGS_REL, CLAUDE);
+    setup_yes(&home, Some(HarnessChoice::Claude)).expect("setup");
+    fs::write(&settings, "{ not json").expect("break the file");
+
+    // Act
+    let result = run_uninstall(&home, clock());
+
+    // Assert
+    let message = result.expect_err("uninstall fails");
+    assert!(message.contains("settings.json"), "{message}");
+    assert!(message.contains("run aetop uninstall again"), "{message}");
+    assert!(!message.contains(UNINSTALLED), "{message}");
+    assert!(Setup::manifest_path(&home).exists());
+}

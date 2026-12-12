@@ -158,7 +158,7 @@ fn a_second_apply_of_the_same_key_keeps_the_first_prior() {
     // Assert
     let entries = &manifest_on_disk(&home)["entries"];
     assert_eq!(entries.as_array().expect("array").len(), 1);
-    assert_eq!(entries[0]["prior"], json!("http://127.0.0.1:47318"));
+    assert_eq!(entries[0]["prior"], json!("http://127.0.0.1:4318"));
     assert_eq!(entries[0]["written"], json!("http://127.0.0.1:2"));
     assert_eq!(entries[0]["state"], json!("applied"));
 }
@@ -593,4 +593,56 @@ fn only_the_first_entry_of_a_file_setup_created_is_marked_and_a_rerun_keeps_the_
         .map(|e| e.created_file)
         .collect();
     assert_eq!(marks, [true, false, false]);
+}
+
+#[test]
+fn a_hook_the_user_already_had_gets_no_entry_and_survives_restore() {
+    // Arrange
+    let home = scratch_home("array-user-owned");
+    let command = "aetop hook start";
+    let text = serde_json::to_string(&json!({
+        "hooks": {"SessionStart": [hook_group(command)]}
+    }))
+    .expect("encode");
+    let settings = put(&home, ".claude/settings.json", &text);
+    let mut setup = open(&home);
+
+    // Act
+    setup
+        .apply_array_element(
+            &session_start(),
+            command,
+            &hook_group(command),
+            Owner::Aetop,
+        )
+        .expect("apply");
+    let lines = setup.restore_all();
+
+    // Assert
+    assert!(setup.manifest().entries.is_empty());
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(fs::read_to_string(&settings).expect("read"), text);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_settings_file_stays_a_link_and_its_target_is_written() {
+    use std::os::unix::fs::symlink;
+
+    // Arrange
+    let home = scratch_home("symlinked");
+    let real = put(&home, "dotfiles/settings.json", CLAUDE);
+    let link = home.join(".claude/settings.json");
+    fs::create_dir_all(link.parent().expect("parent")).expect("folder");
+    symlink(&real, &link).expect("link");
+    let mut setup = open(&home);
+
+    // Act
+    setup
+        .apply_value(&env_key("FOO"), &json!("x"), Owner::Aetop)
+        .expect("apply");
+
+    // Assert
+    assert!(fs::symlink_metadata(&link).expect("meta").is_symlink());
+    assert!(fs::read_to_string(&real).expect("read").contains("FOO"));
 }
