@@ -534,6 +534,13 @@ fn a_setup_on_the_fixture_home_writes_the_shared_manifest_fixture() {
 
     // Act
     for entry in fixture["entries"].as_array().expect("entries") {
+        if entry["kind"] == "unrestorable" {
+            let description = entry["description"].as_str().expect("description");
+            setup
+                .record_unrestorable(description)
+                .expect("record the removal");
+            continue;
+        }
         let target = Target {
             file: entry["file"].as_str().expect("file").to_string(),
             format: Format::Json,

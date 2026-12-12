@@ -199,6 +199,20 @@ impl Setup {
         &self.manifest
     }
 
+    /// The home folder every manifest path is below.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// The value now at `target`, `None` when the key or the file is missing.
+    /// A file that does not parse is an error, so a caller can stop before it
+    /// changes anything.
+    pub fn current_value(&self, target: &Target) -> Result<Option<Value>, String> {
+        let path = resolve(&self.home, &target.file)?;
+        let text = read_text(&path, &target.file)?;
+        open_document(target.format, &text, &target.file)?.get(&target.key_path)
+    }
+
     /// Where the manifest lives below `home`.
     pub fn manifest_path(home: &Path) -> PathBuf {
         root_from(home).join(MANIFEST_FILE)

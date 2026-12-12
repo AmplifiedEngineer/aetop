@@ -3,10 +3,12 @@
 
 //! The Codex harness.
 
+pub mod setup;
 pub mod source;
 
 use super::{Harness, JoinKey};
 use crate::run::Paths;
+use crate::setup::HarnessSetup;
 use crate::UsageSource;
 
 pub const ID: &str = "codex";
@@ -24,5 +26,9 @@ impl Harness for Codex {
 
     fn join_key(&self) -> JoinKey {
         JoinKey::None
+    }
+
+    fn setup(&self) -> Box<dyn HarnessSetup> {
+        Box::new(setup::CodexSetup)
     }
 }

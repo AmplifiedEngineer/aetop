@@ -140,6 +140,12 @@
       },
       "owner": "aetop",
       "state": "applied"
+    },
+    {
+      "kind": "unrestorable",
+      "description": "replaced a file that uninstall cannot put back",
+      "owner": "aetop",
+      "state": "applied"
     }
   ]
 }
