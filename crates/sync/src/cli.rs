@@ -43,7 +43,7 @@ const ENABLE_USAGE: &str =
   --token-env NAME  the environment variable that holds the token (default AETOP_SYNC_TOKEN)\n\
   --yes             skip the confirmation question";
 const DISABLE_USAGE: &str =
-    "usage: aetop sync disable\nTurns sync off. Local data and the account list are kept.";
+    "usage: aetop sync disable\nTurns sync off. Local data, the account list and the remote are kept.";
 const STATUS_USAGE: &str =
     "usage: aetop sync status\nShows whether sync is on, and its local state. Makes no network call.";
 const MISSING_REMOTE: &str =
@@ -174,6 +174,7 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
     let accounts_changed = sorted(&previous.accounts) != sorted(&args.accounts);
     let settings = Settings {
         remote: Some(args.remote),
+        enabled: true,
         reset_watermark: previous.reset_watermark || accounts_changed,
         accounts: args.accounts,
         token_env: args.token_env,
@@ -226,7 +227,8 @@ fn disable(ctx: &mut Context) -> u8 {
         Ok(settings) => settings,
         Err(error) => return ctx.fail(EXIT_FAILED, &error),
     };
-    if settings.remote.take().is_some() {
+    if settings.enabled {
+        settings.enabled = false;
         if let Err(error) = ctx.settings.save(&settings) {
             return ctx.fail(EXIT_FAILED, &error);
         }
@@ -242,7 +244,7 @@ fn status(ctx: &mut Context) -> u8 {
     };
     ctx.say(&format!(
         "sync: {}",
-        if settings.remote.is_some() {
+        if settings.active_remote().is_some() {
             "on"
         } else {
             "off"
@@ -250,14 +252,14 @@ fn status(ctx: &mut Context) -> u8 {
     ));
     ctx.say(&format!(
         "remote host: {}",
-        settings.remote.as_deref().map_or("none", host_of)
+        settings.active_remote().map_or("none", host_of)
     ));
     ctx.say(&format!(
         "accounts ({}): {}",
         settings.accounts.len(),
         settings.accounts.join(", ")
     ));
-    let token_set = resolve_token(None, &settings.token_env, ctx.env).is_ok();
+    let token_set = resolve_token(&settings.token_env, ctx.env).is_ok();
     ctx.say(&format!(
         "token: {} ({})",
         if token_set { "set" } else { "unset" },

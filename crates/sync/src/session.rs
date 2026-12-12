@@ -31,7 +31,7 @@ pub fn connect(
     env: &dyn Fn(&str) -> Option<String>,
     transports: &TransportFactory<'_>,
 ) -> Result<Box<dyn Transport>, String> {
-    let token = resolve_token(None, token_env, env).map_err(|error| error.to_string())?;
+    let token = resolve_token(token_env, env).map_err(|error| error.to_string())?;
     transports(remote, token)
 }
 

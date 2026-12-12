@@ -275,7 +275,7 @@ fn an_unreachable_remote_keeps_the_watermark_and_records_an_error_without_the_to
         .local_addr()
         .unwrap()
         .port();
-    let token = resolve_token(Some(SECRET_TOKEN), "UNUSED", &|_| None).unwrap();
+    let token = resolve_token("UNUSED", &|_| Some(SECRET_TOKEN.to_string())).unwrap();
     let dead = HttpTransport::new(
         support::loopback_agent(),
         &format!("http://127.0.0.1:{port}"),

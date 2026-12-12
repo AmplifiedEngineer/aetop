@@ -84,6 +84,7 @@ impl Machine {
     pub(crate) fn enable(&self, remote: &str, accounts: &[&str]) {
         self.settings.set(Settings {
             remote: Some(remote.to_string()),
+            enabled: true,
             accounts: accounts.iter().map(|a| (*a).to_string()).collect(),
             ..Settings::default()
         });
@@ -191,6 +192,10 @@ impl Remote {
 
     pub(crate) fn refuse_everything(&self) {
         self.refuse_requests_containing("");
+    }
+
+    pub(crate) fn accept_again(&self) {
+        *self.fail_on.lock().unwrap() = None;
     }
 
     pub(crate) fn requests(&self) -> usize {

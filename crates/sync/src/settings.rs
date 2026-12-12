@@ -9,8 +9,11 @@ use crate::token::DEFAULT_TOKEN_ENV;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// The remote database URL. Sync runs only while it is set.
+    /// The remote database URL. It stays after `disable`, so `purge` can still
+    /// reach the remote.
     pub remote: Option<String>,
+    /// Sync runs only while this is set and `remote` is too.
+    pub enabled: bool,
     /// Local account keys that may sync. Empty means nothing syncs.
     pub accounts: Vec<String>,
     pub token_env: String,
@@ -22,10 +25,19 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             remote: None,
+            enabled: false,
             accounts: Vec::new(),
             token_env: DEFAULT_TOKEN_ENV.to_string(),
             reset_watermark: false,
         }
+    }
+}
+
+impl Settings {
+    /// The remote to sync with, or none while sync is off.
+    #[must_use]
+    pub fn active_remote(&self) -> Option<&str> {
+        self.remote.as_deref().filter(|_| self.enabled)
     }
 }
 
@@ -34,6 +46,6 @@ impl Default for Settings {
 pub trait SettingsStore {
     /// A store with nothing in it means everything is off.
     fn load(&self) -> Result<Settings, String>;
-    /// Writes every field. Clearing `remote` turns sync off.
+    /// Writes every field.
     fn save(&self, settings: &Settings) -> Result<(), String>;
 }

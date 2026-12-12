@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The database token: resolved from config or the environment, and never
-//! printed.
+//! The database token: read from the environment, and never printed.
 
 use std::fmt;
 
-/// The environment variable read when the config has no token.
+/// The environment variable read when settings name no other.
 pub const DEFAULT_TOKEN_ENV: &str = "AETOP_SYNC_TOKEN";
 const REDACTED: &str = "[redacted]";
 
@@ -54,18 +53,14 @@ impl fmt::Display for TokenError {
 
 impl std::error::Error for TokenError {}
 
-/// A config value wins over the named environment variable.
+/// The token held by the named environment variable.
 pub fn resolve_token(
-    config_value: Option<&str>,
     env_name: &str,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Token, TokenError> {
-    let raw = match config_value {
-        Some(value) => value.to_string(),
-        None => env(env_name).ok_or_else(|| TokenError::Missing {
-            env_name: env_name.to_string(),
-        })?,
-    };
+    let raw = env(env_name).ok_or_else(|| TokenError::Missing {
+        env_name: env_name.to_string(),
+    })?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(TokenError::Empty);
