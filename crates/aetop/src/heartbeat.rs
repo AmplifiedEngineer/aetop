@@ -149,7 +149,7 @@ pub fn start_dashboard_pulse(paths: &Paths) -> Pulse {
         Duration::from_secs(DASHBOARD_HEARTBEAT_SECS),
         PULSE_POLL,
         move || {
-            if let Some(state) = read_state(&path).filter(|s| s.port != 0) {
+            if let Some(state) = read_state(&path).filter(|s| s.pid != 0 && s.port != 0) {
                 let _ = post(&state, &dashboard_beat(), HEARTBEAT_TIMEOUT);
             }
         },
