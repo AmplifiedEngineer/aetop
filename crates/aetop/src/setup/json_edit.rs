@@ -178,7 +178,6 @@ fn runs(group: &Value, command: &str) -> bool {
 }
 
 fn drop_command(groups: &mut Vec<Value>, command: &str) -> bool {
-    let before = groups.len();
     let mut changed = false;
     groups.retain_mut(|group| {
         if !runs(group, command) {
@@ -191,7 +190,7 @@ fn drop_command(groups: &mut Vec<Value>, command: &str) -> bool {
         hooks.retain(|h| command_of(h) != Some(command));
         !hooks.is_empty()
     });
-    changed || groups.len() != before
+    changed
 }
 
 #[cfg(test)]

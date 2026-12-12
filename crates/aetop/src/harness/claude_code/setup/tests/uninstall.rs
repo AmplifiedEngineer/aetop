@@ -41,6 +41,6 @@ fn uninstall_puts_a_replaced_endpoint_back() {
     // Assert
     let settings = read_settings(&home);
     let env = env_of(&settings);
-    assert_eq!(env["OTEL_EXPORTER_OTLP_ENDPOINT"], "http://127.0.0.1:47318");
+    assert_eq!(env["OTEL_EXPORTER_OTLP_ENDPOINT"], "http://127.0.0.1:4318");
     assert!(env.get("OTEL_LOG_TOOL_DETAILS").is_none(), "{env}");
 }

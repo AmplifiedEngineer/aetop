@@ -9,7 +9,7 @@
   },
   "env": {
     "FOO": "bar",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:47318"
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"
   },
   "hooks": {
     "Stop": [
