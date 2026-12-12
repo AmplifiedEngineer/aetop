@@ -29,12 +29,12 @@ aetop can fetch your plan limits from Anthropic with the login token Claude Code
 6. An expired token, or any failure, gives no reading, and aetop falls back to the `/usage` probe. It does not try to renew the token.
 7. This source works on macOS only. On Linux and Windows it returns nothing.
 
-A test fails when any file other than `crates/aetop/src/harness/claude_code/limits/token.rs` names the Anthropic API host.
+A test fails when any Rust source file other than `crates/aetop/src/harness/claude_code/limits/token.rs` names the Anthropic API host.
 
 ### Files and the collector
 
 - aetop's folder `~/.config/ae/aetop/` has mode `0700`, and the database, the setup manifest and the collector state have mode `0600`. The manifest and the state can hold the collector's bearer token.
-- The telemetry collector listens on 127.0.0.1 only and checks a bearer token on every request. It never stores prompts, tool content, paths, emails or user ids from telemetry.
+- The telemetry collector listens on 127.0.0.1 only and checks a bearer token on every request to a known path. It never stores prompts, tool content, paths, emails or user ids from telemetry.
 - `aetop status`, `aetop doctor` and `aetop account fingerprint` never print a token, email, name or id.
 - `aetop setup` edits files of other tools only through its manifest, so `aetop uninstall` can put each value back. It keeps a backup of every file it edits.
 
