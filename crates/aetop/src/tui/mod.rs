@@ -72,16 +72,15 @@ fn start_theme(no_color: bool) -> Theme {
         .unwrap_or_default()
 }
 
-/// Whether the header masks an unnamed email account: the choice aetop stored
-/// (app tier), else the `usage.maskAccount` config key, which is off unless set.
+/// Whether the header masks an unnamed email account: the choice aetop stored, else
+/// the `usage.maskAccount` config key, which is off unless set.
 pub(crate) fn start_mask_account(home: &Path) -> bool {
     crate::config::resolve(home, MASK_ACCOUNT_KEY)
         .and_then(|value| value.as_bool())
         .unwrap_or_default()
 }
 
-/// Stores the mask choice. A missing config store keeps it for this run only,
-/// with nothing to tell the user; a failed write is the one thing worth a note.
+/// Stores the mask choice. A failed write is the one thing worth a note.
 fn save_mask_account(home: &Path, mask: bool) -> Option<String> {
     crate::config::save_app(home, MASK_ACCOUNT_KEY, &Value::from(mask))
         .err()
@@ -247,7 +246,7 @@ fn event_loop(
                     }
                     Effect::ResetUsage => worker.reset(),
                     Effect::ResetPrefs => {
-                        let cleared = ui_state::reset(&home).map(|_| ());
+                        let cleared = ui_state::reset(&home);
                         let reset = Reset {
                             app: &mut app,
                             autosave: &mut autosave,
@@ -271,7 +270,7 @@ fn event_loop(
             ui_state::save_layout(&home, text)
         }) {
             Flushed::Idle | Flushed::Saved => {}
-            Flushed::Notice(text) | Flushed::Failed(text) => app.note = Some(text),
+            Flushed::Failed(text) => app.note = Some(text),
         }
         let now_state = state_to_save(&app, flag, &saved);
         if now_state != last_saved {
@@ -304,7 +303,7 @@ fn event_loop(
 /// Stores the manual monthly budget and says what happened.
 fn save_budget(home: &std::path::Path, usd: f64) -> String {
     save_budget_with(usd, |value| {
-        crate::config::save_app(home, budget_popup::KEY, value).map(|_| ())
+        crate::config::save_app(home, budget_popup::KEY, value)
     })
 }
 
@@ -573,7 +572,7 @@ mod tests {
             finish_reset(&mut app, Some(Range::Today), Err("locked".into()));
 
         // Assert
-        let flushed = autosave.flush(Instant::now(), true, |_| Ok(true));
+        let flushed = autosave.flush(Instant::now(), true, |_| Ok(()));
         assert_eq!(flushed, Flushed::Saved);
         assert_eq!(effect, Effect::None);
         assert_eq!(flag, Some(Range::Today));

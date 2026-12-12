@@ -4,7 +4,7 @@
 //! What aetop remembers between runs: the selected tab, the range, the chart
 //! and breakdown views, the sort of each table and the filter. Only the
 //! screen setup is stored, never data. The value is one line of JSON in the
-//! `usage.ui.state` config key (app tier), written by aetop. A missing,
+//! `usage.ui.state` config key, written by aetop. A missing,
 //! unreadable or odd value gives the defaults; a bad part is dropped alone.
 
 use super::app::{ProjectsView, SpendView};
@@ -145,17 +145,15 @@ pub fn save(home: &Path, state: &UiState) {
 }
 
 /// Stores the layout text; empty text goes back to the default tabs.
-/// `Ok(false)` means there is no config store to write to; the layout then
-/// lasts only for this run.
-pub fn save_layout(home: &Path, text: &str) -> Result<bool, String> {
+pub fn save_layout(home: &Path, text: &str) -> Result<(), String> {
     crate::config::save_app(home, "usage.ui.layout", &Value::from(text))
 }
 
 /// Puts the layout and the screen setup back to the defaults by storing the
 /// empty value, which already means the default. The screen setup goes first,
 /// so a failure never leaves the screen showing a layout that is no longer
-/// stored. Only these two keys are written. `Ok(false)` means there is no config store.
-pub fn reset(home: &Path) -> Result<bool, String> {
+/// stored. Only these two keys are written.
+pub fn reset(home: &Path) -> Result<(), String> {
     reset_with(
         || save_layout(home, ""),
         || crate::config::save_app(home, KEY, &Value::from("")),
@@ -163,32 +161,11 @@ pub fn reset(home: &Path) -> Result<bool, String> {
 }
 
 fn reset_with(
-    clear_layout: impl FnOnce() -> Result<bool, String>,
-    clear_state: impl FnOnce() -> Result<bool, String>,
-) -> Result<bool, String> {
-    let state = clear_state().map_err(|e| format!("{e}, nothing changed"))?;
-    let layout =
-        clear_layout().map_err(|e| format!("{e}; the screen setting was already cleared"))?;
-    Ok(layout && state)
-}
-
-/// `text` as one single-quoted shell word.
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-/// What to tell the user after a layout save, `None` when nothing needs saying.
-pub fn save_notice(result: Result<bool, String>, text: &str) -> Option<String> {
-    match result {
-        Ok(true) => None,
-        // The default layout needs no stored value.
-        Ok(false) if text.is_empty() => None,
-        Ok(false) => Some(format!(
-            "Layout kept for this run only. To keep it, run: aetop config set usage.ui.layout {}",
-            shell_quote(text)
-        )),
-        Err(e) => Some(e),
-    }
+    clear_layout: impl FnOnce() -> Result<(), String>,
+    clear_state: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    clear_state().map_err(|e| format!("{e}, nothing changed"))?;
+    clear_layout().map_err(|e| format!("{e}; the screen setting was already cleared"))
 }
 
 /// How soon after a write the next one may follow.
@@ -199,11 +176,8 @@ const WRITE_EVERY: Duration = Duration::from_millis(200);
 pub enum Flushed {
     /// Nothing was written.
     Idle,
-    /// The layout was stored, or there is no store and the user was told.
+    /// The layout was stored.
     Saved,
-    /// There is no config store: the command to run, said once while the
-    /// editor is open and again for the layout it closes with.
-    Notice(String),
     /// A write failed. Said once for a run of failures; the layout stays
     /// pending and a due flush retries it.
     Failed(String),
@@ -216,7 +190,6 @@ pub enum Flushed {
 pub struct Autosave {
     dirty: Option<String>,
     last_write: Option<Instant>,
-    told_no_store: bool,
     failing: bool,
 }
 
@@ -244,7 +217,7 @@ impl Autosave {
         &mut self,
         now: Instant,
         force: bool,
-        write: impl FnOnce(&str) -> Result<bool, String>,
+        write: impl FnOnce(&str) -> Result<(), String>,
     ) -> Flushed {
         if self.dirty.is_none() {
             return Flushed::Idle;
@@ -269,27 +242,17 @@ impl Autosave {
                     Flushed::Idle
                 }
             }
-            Ok(stored) => {
+            Ok(()) => {
                 self.dirty = None;
                 self.failing = false;
-                // Without a store the user hears it once while editing, and
-                // again with the layout the editor closes with.
-                let notice = if stored || (self.told_no_store && !force) {
-                    None
-                } else {
-                    save_notice(Ok(false), &text)
-                };
-                notice.map_or(Flushed::Saved, |n| {
-                    self.told_no_store = true;
-                    Flushed::Notice(n)
-                })
+                Flushed::Saved
             }
         }
     }
 
     /// Writes what is still pending, once, at the end of the run. Gives the
     /// message to show when that write fails.
-    pub fn finish(&mut self, write: impl FnOnce(&str) -> Result<bool, String>) -> Option<String> {
+    pub fn finish(&mut self, write: impl FnOnce(&str) -> Result<(), String>) -> Option<String> {
         let text = self.dirty.take()?;
         write(&text).err().map(|e| not_saved(&e))
     }
@@ -427,10 +390,9 @@ mod tests {
     fn a_saved_layout_is_read_back_on_the_next_load() {
         let home = store("ui-save-layout");
 
-        let wrote = save_layout(&home, "Money=spend;Live=live").unwrap();
+        save_layout(&home, "Money=spend;Live=live").unwrap();
         let (layout, warning) = load_layout(&home);
 
-        assert!(wrote);
         assert!(warning.is_none());
         assert_eq!(layout.to_text(), "Money=spend;Live=live");
     }
@@ -451,12 +413,12 @@ mod tests {
             auto.push(format!("text {i}"));
             auto.flush(after(start, i * 10), false, |t| {
                 written.push(t.to_string());
-                Ok(true)
+                Ok(())
             });
         }
         auto.flush(after(start, 250), false, |t| {
             written.push(t.to_string());
-            Ok(true)
+            Ok(())
         });
 
         // Assert
@@ -469,14 +431,14 @@ mod tests {
         let start = Instant::now();
         let mut auto = Autosave::default();
         auto.push("a".into());
-        auto.flush(start, false, |_| Ok(true));
+        auto.flush(start, false, |_| Ok(()));
         auto.push("b".into());
         let mut written = Vec::new();
 
         // Act
         let forced = auto.flush(after(start, 1), true, |t| {
             written.push(t.to_string());
-            Ok(true)
+            Ok(())
         });
         let nothing = auto.flush(after(start, 2), true, |_| Err("unused".into()));
 
@@ -494,8 +456,8 @@ mod tests {
 
         // Act
         let failed = auto.flush(start, false, |_| Err("disk full".into()));
-        let waiting = auto.flush(after(start, 50), false, |_| Ok(true));
-        let retried = auto.flush(after(start, 300), false, |_| Ok(true));
+        let waiting = auto.flush(after(start, 50), false, |_| Ok(()));
+        let retried = auto.flush(after(start, 300), false, |_| Ok(()));
         let after_success = auto.flush(after(start, 600), false, |_| Err("unused".into()));
 
         // Assert
@@ -506,28 +468,6 @@ mod tests {
         assert_eq!(waiting, Flushed::Idle);
         assert_eq!(retried, Flushed::Saved);
         assert_eq!(after_success, Flushed::Idle);
-    }
-
-    #[test]
-    fn without_a_store_the_notice_comes_once_for_many_changes() {
-        // Arrange
-        let start = Instant::now();
-        let mut auto = Autosave::default();
-        let mut results = Vec::new();
-
-        // Act
-        for i in 0..10 {
-            auto.push(format!("Charts=spend{i}"));
-            results.push(auto.flush(after(start, i * 300), false, |_| Ok(false)));
-        }
-
-        // Assert
-        let notices = results
-            .iter()
-            .filter(|r| matches!(r, Flushed::Notice(_)))
-            .count();
-        assert_eq!(notices, 1);
-        assert!(matches!(&results[0], Flushed::Notice(n) if n.contains("this run only")));
     }
 
     #[test]
@@ -556,40 +496,6 @@ mod tests {
         assert_eq!(first, Flushed::Failed("Layout not saved: locked".into()));
         assert_eq!((second, later), (Flushed::Idle, Flushed::Idle));
         assert_eq!(calls, 2);
-    }
-
-    #[test]
-    fn without_a_store_the_closing_flush_names_the_layout_the_editor_ends_with() {
-        // Arrange
-        let start = Instant::now();
-        let mut auto = Autosave::default();
-        auto.push("Charts=spend".into());
-        let opened = auto.flush(start, false, |_| Ok(false));
-        auto.push("Charts=spend,burnup".into());
-
-        // Act
-        let closed = auto.flush(after(start, 300), true, |_| Ok(false));
-
-        // Assert
-        assert!(matches!(opened, Flushed::Notice(n) if n.contains("'Charts=spend'")));
-        assert!(matches!(closed, Flushed::Notice(n) if n.contains("Charts=spend,burnup")));
-    }
-
-    #[test]
-    fn a_reset_without_a_store_does_not_use_up_the_notice() {
-        // Arrange
-        let start = Instant::now();
-        let mut auto = Autosave::default();
-        auto.push(String::new());
-        let reset = auto.flush(start, false, |_| Ok(false));
-        auto.push("Charts=spend".into());
-
-        // Act
-        let edit = auto.flush(after(start, 300), false, |_| Ok(false));
-
-        // Assert
-        assert_eq!(reset, Flushed::Saved);
-        assert!(matches!(edit, Flushed::Notice(_)));
     }
 
     #[test]
@@ -632,7 +538,7 @@ mod tests {
         let wrote = reset(&home);
 
         // Assert
-        assert_eq!(wrote, Ok(true));
+        assert_eq!(wrote, Ok(()));
         assert_eq!(load(&home), UiState::default());
         assert_eq!(
             load_layout(&home).0,
@@ -653,7 +559,7 @@ mod tests {
         let result = reset_with(
             || {
                 layout_calls += 1;
-                Ok(true)
+                Ok(())
             },
             || Err("locked".to_string()),
         );
@@ -666,7 +572,7 @@ mod tests {
     #[test]
     fn a_failed_layout_write_names_the_setting_that_was_already_cleared() {
         // Arrange
-        let state = || Ok(true);
+        let state = || Ok(());
 
         // Act
         let result = reset_with(|| Err("locked".to_string()), state);
@@ -674,11 +580,6 @@ mod tests {
         // Assert
         let why = result.unwrap_err();
         assert!(why.contains("locked") && why.contains("screen setting was already cleared"));
-    }
-
-    #[test]
-    fn a_reset_without_a_store_says_so() {
-        assert_eq!(reset_with(|| Ok(false), || Ok(false)), Ok(false));
     }
 
     #[test]
@@ -696,29 +597,11 @@ mod tests {
     }
 
     #[test]
-    fn the_no_store_notice_quotes_a_tab_name_with_a_single_quote() {
-        let notice = save_notice(Ok(false), "Bob's=spend").unwrap();
-
-        assert!(notice.ends_with("'Bob'\\''s=spend'"), "{notice}");
-    }
-
-    #[test]
-    fn the_save_notice_is_silent_on_success_and_for_a_reset_without_a_store() {
-        assert_eq!(save_notice(Ok(true), "A=spend"), None);
-        assert_eq!(save_notice(Ok(false), ""), None);
-        assert_eq!(
-            save_notice(Err("boom".into()), "A=spend"),
-            Some("boom".into())
-        );
-    }
-
-    #[test]
     fn saving_a_layout_without_a_config_file_creates_it() {
         let home = crate::util::scratch_dir("ui-save-nostore");
 
-        let wrote = save_layout(&home, "Money=spend").unwrap();
+        save_layout(&home, "Money=spend").unwrap();
 
-        assert!(wrote);
         assert!(crate::config::root(&home).join("config.json").is_file());
     }
 }

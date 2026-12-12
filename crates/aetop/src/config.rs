@@ -177,8 +177,8 @@ pub(crate) fn put_unchecked(home: &Path, key: &str, value: Value) {
 
 /// Stores `value` for `key` in `config.json`, creating the file when it is
 /// missing. A file that cannot be read is left alone and the write fails, so
-/// a typo is never overwritten. Returns `true` once the value is stored.
-pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<bool, String> {
+/// a typo is never overwritten.
+pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<(), String> {
     default_value(key).ok_or_else(|| format!("{key} is not a usage key"))?;
     validate(key, value)?;
     let mut doc = load_doc(home)?.unwrap_or_else(|| Value::Object(Default::default()));
@@ -188,8 +188,7 @@ pub fn save_app(home: &Path, key: &str, value: &Value) -> Result<bool, String> {
         .map_err(|e| format!("cannot encode {}: {e}", path.display()))?;
     crate::util::atomic::ensure_private_dir(&root(home))
         .and_then(|()| crate::util::atomic::write_atomic_private(&path, text + "\n"))
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    Ok(true)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -330,7 +329,7 @@ mod tests {
         save_app(&h, "usage.theme", &Value::from("dark")).unwrap();
 
         // Assert
-        assert_eq!(wrote, Ok(true));
+        assert_eq!(wrote, Ok(()));
         assert_eq!(
             resolve(&h, "usage.budget.monthlyUsd"),
             Some(Value::from(200))
