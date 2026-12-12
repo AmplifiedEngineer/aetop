@@ -5,8 +5,9 @@ manifest, and `aetop uninstall` reads it to put each change back. Other
 programs may read the same file, so the encoding below is a contract. A change
 to it needs a new `version`.
 
-`crates/aetop/tests/fixtures/setup-manifest-v1.json` is the shared example.
-aetop's tests check that a setup on a matching home writes exactly that file.
+`crates/aetop/tests/fixtures/setup-manifest-v1.json` is the shared example. It
+holds an entry of every kind. aetop's tests check that a setup on a matching
+home writes exactly that file.
 
 ## Where it lives
 
