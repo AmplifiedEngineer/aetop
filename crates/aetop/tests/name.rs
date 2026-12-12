@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `aetop` is the one standalone command, and it names itself `aetop` under
-//! any file name (ADR 0041).
+//! any file name.
 
 use std::process::Command;
 
