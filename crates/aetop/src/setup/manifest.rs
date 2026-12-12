@@ -278,15 +278,25 @@ impl Setup {
     /// user: a key left alone, an entry that could not be restored, and each
     /// unrestorable change.
     pub fn restore_all(&self) -> Vec<String> {
-        self.manifest
-            .entries
-            .iter()
-            .rev()
-            .filter_map(|entry| match restore_entry(&self.home, entry) {
-                Ok(line) => line,
-                Err(message) => Some(message),
-            })
-            .collect()
+        self.restore_reporting_failures().0
+    }
+
+    /// Like [`Self::restore_all`], and also returns the lines of the entries
+    /// that could not be restored.
+    pub fn restore_reporting_failures(&self) -> (Vec<String>, Vec<String>) {
+        let mut lines = Vec::new();
+        let mut failures = Vec::new();
+        for entry in self.manifest.entries.iter().rev() {
+            match restore_entry(&self.home, entry) {
+                Ok(Some(line)) => lines.push(line),
+                Ok(None) => {}
+                Err(message) => {
+                    failures.push(message.clone());
+                    lines.push(message);
+                }
+            }
+        }
+        (lines, failures)
     }
 
     /// Deletes each file setup created, and its folder when that is left
@@ -372,7 +382,7 @@ impl Setup {
         });
         let present = doc.has_command(&target.key_path, command);
         let kept = known.map(|i| &self.manifest.entries[i]);
-        if present && kept.is_some_and(|e| e.state == State::Applied) {
+        if present && kept.is_none_or(|e| e.state == State::Applied) {
             return Ok(None);
         }
         if !present {
@@ -542,10 +552,12 @@ fn write_target(path: &Path, file: &str, text: &str) -> Result<(), String> {
         return Err(format!("{file} is read-only; aetop did not change it"));
     }
     let failed = |e: std::io::Error| format!("failed to write {file}: {e}");
+    // A symlinked file keeps its link: the write replaces the file it points to.
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(failed)?;
     }
-    write_atomic_private(path, text).map_err(failed)
+    write_atomic_private(&path, text).map_err(failed)
 }
 
 /// Deletes the file when nothing is left in it, then its folder when that is
