@@ -548,7 +548,7 @@ fn run_collect_with(
 ) -> Result<String, String> {
     // First local, so it drops last: after the listener closes and after the
     // pid is cleared, which lets a successor bind the port at once.
-    let _lock = match daemon::acquire(paths) {
+    let lock = match daemon::acquire(paths) {
         Lock::Held(file) => file,
         Lock::Busy => return Ok("collector already running".to_string()),
         Lock::Unavailable(e) => {
@@ -631,9 +631,7 @@ fn run_collect_with(
             &paths.db,
         )?)),
     };
-    // Held until the collector stops, which ends the loop and waits for a
-    // read in flight.
-    let _poller = start_poller(ports.limits, paths, &clock, &activity)?;
+    let poller = start_poller(ports.limits, paths, &clock, &activity)?;
     crate::say::notice(&format!(
         "usage collect: listening on 127.0.0.1:{actual} (pid {})",
         state.pid
@@ -641,6 +639,11 @@ fn run_collect_with(
     let result = serve(&listener, conn, &cfg, stop, clock);
     state.pid = 0;
     let _ = write_state(&path, &state);
+    // Free the port and the lock before waiting for a read in flight, which
+    // can take as long as the probe timeout.
+    drop(listener);
+    drop(lock);
+    drop(poller);
     match result {
         Ok(why) => Ok(format!("collector stopped ({why})")),
         Err(e) => Err(format!("collector failed: {e}")),
