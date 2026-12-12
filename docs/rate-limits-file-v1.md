@@ -19,4 +19,4 @@ A statusline writer leaves Claude Code's plan windows in `~/.config/ae/shared/cl
 
 A file that is missing, cannot be read or has another version gives no reading.
 
-The fixture [claude-code-rate-limits.v1.json](../crates/aetop/tests/fixtures/limits/claude-code-rate-limits.v1.json) is the example both the writer and aetop test against.
+The fixture [claude-code-rate-limits.v1.json](../crates/aetop/tests/fixtures/limits/claude-code-rate-limits.v1.json) is the example the aetop tests read. The writer is any statusline script that produces this format.
