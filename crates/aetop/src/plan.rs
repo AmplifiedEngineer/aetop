@@ -822,7 +822,8 @@ mod tests {
 
     impl Home {
         fn new(name: &str, body: &str) -> Home {
-            let dir = std::env::temp_dir().join(format!("pb-plan-{}-{name}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("aetop-plan-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join(".claude.json"), body).unwrap();
             Home(dir)
@@ -1289,7 +1290,7 @@ mod tests {
 
     #[test]
     fn a_missing_config_file_is_reported_without_failing() {
-        let dir = std::env::temp_dir().join(format!("pb-plan-{}-none", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-plan-{}-none", std::process::id()));
 
         let text = report(&dir.join(".claude.json"), &dir, &[], NOW, false);
 
@@ -1368,8 +1369,10 @@ mod tests {
 
     #[test]
     fn a_missing_file_reads_as_unknown_through_the_cache_too() {
-        let missing =
-            std::env::temp_dir().join(format!("pb-plan-{}-gone/.claude.json", std::process::id()));
+        let missing = std::env::temp_dir().join(format!(
+            "aetop-plan-{}-gone/.claude.json",
+            std::process::id()
+        ));
 
         assert_eq!(read_cached(&missing), Account::default());
     }

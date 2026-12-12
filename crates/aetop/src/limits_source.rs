@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn the_file_round_trips_and_holds_no_identity() {
-        let dir = std::env::temp_dir().join(format!("pb-limits-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-limits-{}", std::process::id()));
         let s = Snapshot::from_statusline(
             &input(&format!(
                 r#""five_hour":{{"used_percentage":5,"resets_at":{}}}"#,
@@ -2041,7 +2041,7 @@ mod tests {
     // The merge of a statusline reading over the stored one.
 
     fn merge_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pb-limits-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-limits-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

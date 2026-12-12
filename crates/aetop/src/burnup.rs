@@ -495,7 +495,7 @@ mod tests {
 
     fn history_burnup(name: &str, file: &[u8]) -> Burnup {
         let dir =
-            std::env::temp_dir().join(format!("pb-burnup-hist-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("aetop-burnup-hist-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(crate::limits_history::history_path(&dir), file).unwrap();

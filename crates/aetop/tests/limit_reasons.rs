@@ -20,7 +20,7 @@ fn now() -> i64 {
 }
 
 fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("pb-reasons-{}-{tag}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("aetop-reasons-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     let data = home.join(".config/ae/aetop");
     std::fs::create_dir_all(&data).expect("create the data folder");

@@ -20,7 +20,7 @@ struct Home(PathBuf);
 
 impl Home {
     fn new(name: &str, body: &str) -> Home {
-        let dir = std::env::temp_dir().join(format!("pb-doctor-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-doctor-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".claude.json"), body).unwrap();
         Home(dir)
