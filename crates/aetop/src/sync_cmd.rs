@@ -37,7 +37,7 @@ pub(crate) struct Io<'a> {
 pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, String> {
     let transports = |remote: &str, token| {
         let transport = HttpTransport::new(
-            agent_for(remote, http::proxy_from_process_env()),
+            agent_for(remote, http::proxy_from_process_env())?,
             remote,
             token,
         )
@@ -59,7 +59,8 @@ pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, S
 /// The agent for `remote`. Plain http is allowed only because the transport
 /// refuses an http remote that is not on this machine before any request, and
 /// such a remote never goes through a proxy, so the token stays on this machine.
-fn agent_for(remote: &str, proxy: Option<http::ProxySetting>) -> ureq::Agent {
+/// Fails when a proxy is set but does not parse.
+fn agent_for(remote: &str, proxy: Option<http::ProxySetting>) -> Result<ureq::Agent, String> {
     let (policy, proxy) = if remote.starts_with(PLAIN_HTTP) {
         (SchemePolicy::LoopbackHttp, None)
     } else {
@@ -184,7 +185,7 @@ mod tests {
         let remote = url.trim_end_matches("/prices.json");
 
         // Act
-        let result = agent_for(remote, None).get(&url).call();
+        let result = agent_for(remote, None).unwrap().get(&url).call();
 
         // Assert
         assert!(result.is_ok(), "{result:?}");
@@ -202,7 +203,10 @@ mod tests {
         };
 
         // Act
-        let result = agent_for(remote, Some(dead_proxy)).get(&url).call();
+        let result = agent_for(remote, Some(dead_proxy))
+            .unwrap()
+            .get(&url)
+            .call();
 
         // Assert
         assert!(result.is_ok(), "{result:?}");
@@ -215,7 +219,7 @@ mod tests {
         let (url, seen) = crate::http::test_server::serve(200, "{}");
 
         // Act
-        let result = agent_for(REMOTE, None).get(&url).call();
+        let result = agent_for(REMOTE, None).unwrap().get(&url).call();
 
         // Assert
         assert!(result.is_err());
