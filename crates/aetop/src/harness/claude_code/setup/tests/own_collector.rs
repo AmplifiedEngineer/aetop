@@ -109,14 +109,14 @@ fn an_endpoint_at_another_local_port_gets_the_question() {
     let (lines, asked) = run_with_answers(&home, &["n", "y"]);
 
     // Assert
-    assert!(asked[0].contains("http://127.0.0.1:47318"), "{asked:?}");
+    assert!(asked[0].contains("http://127.0.0.1:4318"), "{asked:?}");
     let settings = read_settings(&home);
     assert_eq!(
         env_of(&settings)["OTEL_EXPORTER_OTLP_ENDPOINT"],
-        "http://127.0.0.1:47318"
+        "http://127.0.0.1:4318"
     );
     assert!(
-        lines.iter().any(|line| line.contains("127.0.0.1:47318")),
+        lines.iter().any(|line| line.contains("127.0.0.1:4318")),
         "{lines:?}"
     );
 }
