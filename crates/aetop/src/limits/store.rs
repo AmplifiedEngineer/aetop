@@ -106,7 +106,11 @@ pub struct LimitRow {
 pub fn insert(conn: &Connection, row: &LimitRow) -> Result<(), String> {
     conn.execute(
         "INSERT INTO limits (harness, window, source, used_percent, resets_at, read_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE NOT EXISTS (
+             SELECT 1 FROM limits
+             WHERE harness = ?1 AND window = ?2 AND source = ?3 AND read_at = ?6
+         )",
         params![
             row.harness,
             row.window.as_str(),
@@ -349,6 +353,23 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(kept, [NOW - week, NOW]);
+    }
+
+    #[test]
+    fn inserting_the_same_reading_twice_stores_one_row() {
+        // Arrange
+        let conn = table();
+        let row = reading(Window::FiveHour, Source::Rollout, 7.0, NOW - 60);
+
+        // Act
+        insert(&conn, &row).unwrap();
+        insert(&conn, &row).unwrap();
+
+        // Assert
+        let stored: i64 = conn
+            .query_row("SELECT COUNT(*) FROM limits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, 1);
     }
 
     #[test]
