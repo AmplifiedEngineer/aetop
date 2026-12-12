@@ -33,6 +33,28 @@ impl Clock for SystemClock {
     }
 }
 
+/// Seconds since this clock was made, read from a source that no clock change
+/// moves. It measures how long something has lasted, not what time it is.
+pub struct MonotonicClock(std::time::Instant);
+
+impl MonotonicClock {
+    pub fn new() -> Self {
+        Self(std::time::Instant::now())
+    }
+}
+
+impl Default for MonotonicClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for MonotonicClock {
+    fn now_secs(&self) -> i64 {
+        i64::try_from(self.0.elapsed().as_secs()).unwrap_or(i64::MAX)
+    }
+}
+
 /// A clock a test sets and moves by hand.
 #[cfg(test)]
 pub(crate) struct FakeClock(std::sync::atomic::AtomicI64);
