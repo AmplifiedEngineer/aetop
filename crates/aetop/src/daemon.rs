@@ -39,7 +39,7 @@ const INCOMPLETE_HOLDER_WAIT: Duration = Duration::from_secs(1);
 
 /// What to do when telemetry points at the collector and none runs: the
 /// commands and the session hook start it (`ensure`), so no service is needed.
-pub const START_HINT: &str = "aetop collector ensure";
+pub const START_HINT: &str = "aetop collect";
 
 /// Test-only: the respawn stamp window in seconds, so a test can let every
 /// starter spawn. Read only in debug builds.
