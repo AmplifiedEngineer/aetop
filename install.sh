@@ -22,9 +22,14 @@ readonly API_BASE="https://api.github.com/repos/$RELEASE_REPO"
 readonly DOWNLOAD_BASE="https://github.com/$RELEASE_REPO/releases/download"
 readonly BIN_NAME=aetop
 readonly SUMS_NAME=SHA256SUMS
+readonly CONNECT_TIMEOUT_SECS=15
+readonly API_MAX_TIME_SECS=30
+readonly DOWNLOAD_MAX_TIME_SECS=300
+readonly CURL_SAFE=(--proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$CONNECT_TIMEOUT_SECS")
 AETOP_BIN_DIR="${AETOP_BIN_DIR:-$HOME/.local/bin}"
 REF="${AETOP_REF:-}"
 STAGE=""
+BIN_TMP=""
 
 if [ -t 1 ]; then
     C_B=$'\033[1;34m'; C_Y=$'\033[1;33m'; C_R=$'\033[1;31m'; C_0=$'\033[0m'
@@ -86,18 +91,20 @@ fi
 # release. The unauthenticated API allows 60 requests an hour, so a 403 is routine.
 resolve_release() {
     if [ -n "$REF" ]; then
-        RESOLVED_TAG="$REF"
-        # A tag-shaped ref (v1.2.3, 1.2.3, v1.2.3-rc.1) pins that release.
-        if printf '%s' "$REF" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+        # A tag-shaped ref (v1.2.3 or 1.2.3) pins that release. Releases are
+        # tagged vX.Y.Z, so a ref without the v gets one.
+        if printf '%s' "$REF" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            RESOLVED_TAG="v${REF#v}"
             RESOLVED_FROM_REF=0
         else
+            RESOLVED_TAG="$REF"
             RESOLVED_FROM_REF=1
         fi
         return
     fi
     local body code tag
     body="$(mktemp)"
-    code="$(curl -sSL -o "$body" -w '%{http_code}' "$API_BASE/releases/latest" 2>/dev/null)" || code="000"
+    code="$(curl -sSL "${CURL_SAFE[@]}" --max-time "$API_MAX_TIME_SECS" -o "$body" -w '%{http_code}' "$API_BASE/releases/latest" 2>/dev/null)" || code="000"
     tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$body" 2>/dev/null | head -n 1)"
     rm -f "$body"
     case "$code" in
@@ -111,7 +118,7 @@ resolve_release() {
 
 # The one download seam.
 _fetch() {
-    curl -fsSL "$1" -o "$2"
+    curl -fsSL "${CURL_SAFE[@]}" --max-time "$DOWNLOAD_MAX_TIME_SECS" "$1" -o "$2"
 }
 
 # Sets TARGET to this machine's release target. macOS reports arm64, never
@@ -183,10 +190,8 @@ fetch_verified() {
 check_version() {
     local out
     out="$("$1" --version 2>/dev/null || true)"
-    case "$out" in
-        *"$2"*) ;;
-        *) die "version mismatch: the downloaded ${1##*/} reports '$out', expected $2" ;;
-    esac
+    [ "$out" = "$BIN_NAME $2" ] \
+        || die "version mismatch: the downloaded ${1##*/} reports '$out', expected '$BIN_NAME $2'"
 }
 
 install_aetop() {
@@ -204,8 +209,10 @@ install_aetop() {
     chmod 0755 "$STAGE/$BIN_NAME"
     check_version "$STAGE/$BIN_NAME" "$version"
     mkdir -p "$AETOP_BIN_DIR"
-    cp "$STAGE/$BIN_NAME" "$AETOP_BIN_DIR/.$BIN_NAME.tmp"
-    mv -f "$AETOP_BIN_DIR/.$BIN_NAME.tmp" "$AETOP_BIN_DIR/$BIN_NAME"
+    BIN_TMP="$(mktemp "$AETOP_BIN_DIR/.$BIN_NAME.XXXXXX")"
+    cp "$STAGE/$BIN_NAME" "$BIN_TMP"
+    chmod 0755 "$BIN_TMP"
+    mv -f "$BIN_TMP" "$AETOP_BIN_DIR/$BIN_NAME"
     log "Installed aetop $version to $AETOP_BIN_DIR/$BIN_NAME"
     case ":$PATH:" in
         *":$AETOP_BIN_DIR:"*) ;;
@@ -214,9 +221,11 @@ install_aetop() {
     log "Done. Run aetop to start."
 }
 
-# STAGE holds the download. It is removed on any exit, including an interrupt.
+# STAGE holds the download and BIN_TMP the half-installed binary. Both are
+# removed on any exit, including an interrupt.
 cleanup() {
     if [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
+    if [ -n "$BIN_TMP" ]; then rm -f "$BIN_TMP"; fi
     return 0
 }
 trap cleanup EXIT
