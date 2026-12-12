@@ -17,7 +17,7 @@ use super::heartbeat::Heartbeat;
 use super::otlp;
 use super::writer::{self, Job, Kind};
 use crate::util::store::Connection;
-use crate::util::time::SharedClock;
+use crate::util::time::{MonotonicClock, SharedClock};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -374,10 +374,13 @@ struct Shared {
     idled: AtomicBool,
     limiter: Mutex<RateLimiter>,
     live: AtomicUsize,
-    /// The clock's seconds at the last real request.
+    /// The idle clock's seconds at the last real request.
     last_activity: AtomicI64,
     addr: SocketAddr,
+    /// The wall clock, for the timestamps stored with rows.
     now: SharedClock,
+    /// Measures idle time, so a wall clock change cannot end the collector.
+    idle_clock: SharedClock,
     /// Test-only (debug builds): read each request and never reply, to stage
     /// a hung collector.
     hang: bool,
@@ -390,6 +393,7 @@ impl Shared {
         token: Option<String>,
         stop: &Arc<AtomicBool>,
         now: SharedClock,
+        idle_clock: SharedClock,
     ) -> Self {
         Self {
             jobs: Mutex::new(Some(jobs)),
@@ -401,9 +405,10 @@ impl Shared {
                 count: 0,
             }),
             live: AtomicUsize::new(0),
-            last_activity: AtomicI64::new(now.now_secs()),
+            last_activity: AtomicI64::new(idle_clock.now_secs()),
             addr,
             now,
+            idle_clock,
             hang: super::daemon::test_hang(),
         }
     }
@@ -424,12 +429,12 @@ impl Shared {
 
     fn touch(&self) {
         self.last_activity
-            .store(self.now.now_secs(), Ordering::SeqCst);
+            .store(self.idle_clock.now_secs(), Ordering::SeqCst);
     }
 
     fn quiet_for(&self) -> Duration {
         let quiet = self
-            .now
+            .idle_clock
             .now_secs()
             .saturating_sub(self.last_activity.load(Ordering::SeqCst));
         Duration::from_secs(u64::try_from(quiet).unwrap_or(0))
@@ -459,7 +464,8 @@ impl Drop for Slot<'_> {
 
 /// Serves until `stop` is set (then call `wake`), a shutdown request comes or
 /// the idle limit passes. Returns why it ended. The connection moves to the
-/// writer thread, which commits what it holds before this returns.
+/// writer thread, which commits what it holds before this returns. `now`
+/// stamps stored rows; idle time is measured on a monotonic clock.
 pub fn serve(
     listener: &TcpListener,
     conn: Connection,
@@ -467,9 +473,36 @@ pub fn serve(
     stop: &Arc<AtomicBool>,
     now: SharedClock,
 ) -> std::io::Result<&'static str> {
+    serve_timed(
+        listener,
+        conn,
+        cfg,
+        stop,
+        now,
+        Arc::new(MonotonicClock::new()),
+    )
+}
+
+/// [`serve`] with the clock that measures idle time given, so a test can move
+/// it apart from the wall clock.
+fn serve_timed(
+    listener: &TcpListener,
+    conn: Connection,
+    cfg: &Config,
+    stop: &Arc<AtomicBool>,
+    now: SharedClock,
+    idle_clock: SharedClock,
+) -> std::io::Result<&'static str> {
     let addr = listener.local_addr()?;
     let (jobs, writer) = writer::spawn(conn, cfg.prune, Arc::clone(&now), Arc::clone(stop));
-    let shared = Arc::new(Shared::new(addr, jobs, cfg.token.clone(), stop, now));
+    let shared = Arc::new(Shared::new(
+        addr,
+        jobs,
+        cfg.token.clone(),
+        stop,
+        now,
+        idle_clock,
+    ));
     let watch = cfg.idle.map(|limit| IdleWatch {
         limit,
         poll: cfg.idle_poll,
@@ -1088,7 +1121,9 @@ mod tests {
         }
 
         fn serve_on(conn: Connection, c: Config, clock: SharedClock) -> Self {
-            Self::spawn(move |listener, stop| serve(listener, conn, &c, stop, clock))
+            Self::spawn(move |listener, stop| {
+                serve_timed(listener, conn, &c, stop, clock.clone(), clock)
+            })
         }
 
         /// Waits up to `bound` for serve to return on its own.
@@ -1271,6 +1306,33 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_clock_jump_does_not_end_the_collector() {
+        // Arrange
+        let (conn, _reader) = db("receiver-idle-wall-jump");
+        let wall = FakeClock::at(CLOCK_START);
+        let idle_clock = FakeClock::at(0);
+        let cfg = Config {
+            token: Some("tok".into()),
+            idle: Some(Duration::from_secs(IDLE_LIMIT.unsigned_abs())),
+            idle_poll: TEST_POLL,
+            prune: None,
+        };
+        let (wall_for_server, idle_for_server) = (wall.clone(), idle_clock.clone());
+        let mut server = Server::spawn(move |listener, stop| {
+            serve_timed(listener, conn, &cfg, stop, wall_for_server, idle_for_server)
+        });
+        assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
+
+        // Act
+        wall.advance(IDLE_LIMIT * 2);
+
+        // Assert
+        assert_eq!(server.ended_within(SETTLE), None);
+        idle_clock.advance(IDLE_LIMIT);
+        assert_eq!(server.ended_within(PROMPT), Some("idle"));
+    }
+
+    #[test]
     fn the_collector_is_alive_one_second_before_the_idle_limit() {
         // Arrange
         let (mut server, clock, _reader) = serve_clocked("receiver-idle-edge");
@@ -1402,6 +1464,7 @@ mod tests {
                 None,
                 stop,
                 fixed(1),
+                fixed(1),
             ));
             run(listener, &shared, None)
         });
@@ -1419,7 +1482,7 @@ mod tests {
         let server = Server::spawn(move |listener, stop| {
             let (jobs, _unread) = std::sync::mpsc::sync_channel(1);
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, token, stop, fixed(1)));
+            let shared = Arc::new(Shared::new(addr, jobs, token, stop, fixed(1), fixed(1)));
             tx.send(Arc::clone(&shared)).unwrap();
             run(listener, &shared, None)
         });
@@ -1448,7 +1511,8 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let server = Server::spawn(move |listener, stop| {
             let (jobs, _unread) = std::sync::mpsc::sync_channel(1);
-            let mut shared = Shared::new(listener.local_addr()?, jobs, None, stop, fixed(1));
+            let mut shared =
+                Shared::new(listener.local_addr()?, jobs, None, stop, fixed(1), fixed(1));
             shared.hang = true;
             let shared = Arc::new(shared);
             tx.send(Arc::clone(&shared)).unwrap();
@@ -1542,7 +1606,7 @@ mod tests {
             let (jobs, writer) = writer::spawn(conn, None, fixed(1), Arc::clone(stop));
             tx.send(jobs.clone()).unwrap();
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, None, stop, fixed(1)));
+            let shared = Arc::new(Shared::new(addr, jobs, None, stop, fixed(1), fixed(1)));
             serve_with_writer(listener, &shared, writer, None)
         });
         let jobs = rx.recv().unwrap();
@@ -1576,7 +1640,14 @@ mod tests {
                 writer.join().unwrap();
             });
             let addr = listener.local_addr()?;
-            let shared = Arc::new(Shared::new(addr, jobs, Some("tok".into()), stop, fixed(1)));
+            let shared = Arc::new(Shared::new(
+                addr,
+                jobs,
+                Some("tok".into()),
+                stop,
+                fixed(1),
+                fixed(1),
+            ));
             serve_with_writer(listener, &shared, relay, None)
         });
         let port = server.port;
