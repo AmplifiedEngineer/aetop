@@ -6,9 +6,6 @@
 /// The program name in user facing messages.
 pub const NAME: &str = "aetop";
 
-/// What to do when telemetry points at the collector and none runs.
-pub const START_HINT: &str = "aetop collector ensure";
-
 /// The command that sets up telemetry.
 pub const SETUP_COMMAND: &str = "aetop setup";
 
