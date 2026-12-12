@@ -13,7 +13,6 @@ use std::sync::Mutex;
 static HELD: AtomicBool = AtomicBool::new(false);
 static BUFFER: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-static OLD_WRITER: Mutex<Option<String>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -43,28 +42,17 @@ pub fn notice_once(message: &str) {
     }
 }
 
-/// Records that an older playbook still writes to the old data folder at `dir`.
-pub fn old_writer_seen(dir: &str) {
-    *lock(&OLD_WRITER) = Some(dir.to_string());
-}
-
 /// Starts keeping notices back, for a program that is about to draw a screen.
 pub fn hold() {
     HELD.store(true, Ordering::Relaxed);
 }
 
-/// Stops keeping notices back and prints what was kept, then the one line
-/// about an older playbook when one was seen.
+/// Stops keeping notices back and prints what was kept.
 pub fn release() {
     HELD.store(false, Ordering::Relaxed);
     let kept: Vec<String> = std::mem::take(&mut *lock(&BUFFER));
     for line in kept {
         eprintln!("{line}");
-    }
-    if let Some(dir) = lock(&OLD_WRITER).take() {
-        eprintln!(
-            "an older playbook is still writing to {dir}; upgrade it (`brew upgrade playbook` or `playbook upgrade`)"
-        );
     }
 }
 
@@ -79,7 +67,6 @@ pub fn reset() {
     HELD.store(false, Ordering::Relaxed);
     lock(&BUFFER).clear();
     *lock(&SEEN) = None;
-    *lock(&OLD_WRITER) = None;
 }
 
 #[cfg(test)]

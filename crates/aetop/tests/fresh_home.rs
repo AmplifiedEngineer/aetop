@@ -8,10 +8,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn fresh_home(tag: &str) -> PathBuf {
-    let home = std::env::temp_dir().join(format!(
-        "playbook-telemetry-fresh-{}-{tag}",
-        std::process::id()
-    ));
+    let home = std::env::temp_dir().join(format!("aetop-fresh-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("create home");
     home
@@ -64,29 +61,4 @@ fn the_summary_of_a_fresh_home_says_nothing_is_recorded() {
     let out = run(&home, &["--summary"]);
     let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
     assert!(text.contains("no usage recorded yet"), "{text}");
-}
-
-#[test]
-fn an_old_database_is_moved_once_and_announced_once() {
-    let home = fresh_home("move");
-    let old = home.join(".config/ae/playbook/usage.db");
-    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-    // A database from an older release: a table the current schema grows from.
-    let conn = rusqlite_free_db(&old);
-    drop(conn);
-    let first = run(&home, &["--summary"]);
-    assert!(first.status.success(), "{first:?}");
-    assert!(!old.exists());
-    assert!(home.join(".config/ae/aetop/usage.db").is_file());
-    let second = run(&home, &["--summary"]);
-    assert!(
-        second.stderr.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&second.stderr)
-    );
-}
-
-/// Creates an empty file: the opener turns it into a database.
-fn rusqlite_free_db(path: &PathBuf) -> std::fs::File {
-    std::fs::File::create(path).expect("create old db")
 }

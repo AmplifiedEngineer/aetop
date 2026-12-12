@@ -33,8 +33,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Where the first run starts looking for a free port. Playbook's collector
-/// keeps 47318, so both can run side by side.
+/// Where the first run starts looking for a free port.
 pub const DEFAULT_PORT: u16 = 47328;
 
 /// How long a start waits for a recorded port that a killed predecessor is
@@ -175,29 +174,16 @@ fn new_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Where playbook records its collector, under `home`. Its endpoint is told
-/// apart from aetop's by this port, so aetop never takes it.
-const PLAYBOOK_STATE: &str = ".config/ae/playbook/data/collector.json";
-
-/// The port playbook's collector recorded under `home`, if it recorded one.
-fn playbook_port(home: &Path) -> Option<u16> {
-    read_state(&home.join(PLAYBOOK_STATE))
-        .map(|s| s.port)
-        .filter(|p| *p != 0)
-}
-
-/// The listener for a first run: the first free port from `start`, leaving
-/// out `playbook`. One bind per candidate, so nothing can take the port
-/// between a check and the use.
-fn first_listener_from(start: u16, playbook: Option<u16>) -> Result<std::net::TcpListener, String> {
+/// The listener for a first run: the first free port from `start`. One bind
+/// per candidate, so nothing can take the port between a check and the use.
+fn first_listener_from(start: u16) -> Result<std::net::TcpListener, String> {
     (start..=u16::MAX)
-        .filter(|port| Some(*port) != playbook)
         .find_map(|port| bind(port).ok())
         .ok_or_else(|| format!("no free port from {start} on 127.0.0.1"))
 }
 
-fn first_port_from(start: u16, playbook: Option<u16>) -> Result<u16, String> {
-    first_listener_from(start, playbook)?
+fn first_port_from(start: u16) -> Result<u16, String> {
+    first_listener_from(start)?
         .local_addr()
         .map(|a| a.port())
         .map_err(|e| e.to_string())
@@ -242,7 +228,7 @@ pub fn ensure_state(paths: &Paths) -> Result<State, String> {
     let state = State {
         pid: if running(&previous) { previous.pid } else { 0 },
         port: if previous.port == 0 {
-            first_port_from(DEFAULT_PORT, playbook_port(&crate::util::paths::home_dir()))?
+            first_port_from(DEFAULT_PORT)?
         } else {
             previous.port
         },
@@ -512,10 +498,7 @@ fn run_collect_with(
                         let _ = daemon::hold_off(paths, daemon::PORT_BUSY_WINDOW, &reason);
                     })?
                 }
-                None => first_listener_from(
-                    default_port,
-                    playbook_port(&crate::util::paths::home_dir()),
-                )?,
+                None => first_listener_from(default_port)?,
             }
         }
     };
@@ -1007,41 +990,10 @@ pub(crate) mod tests {
         let taken = holder.local_addr().unwrap().port();
 
         // Act
-        let chosen = first_port_from(taken, None).unwrap();
+        let chosen = first_port_from(taken).unwrap();
 
         // Assert
         assert!(chosen > taken, "{chosen} is not above {taken}");
-    }
-
-    #[test]
-    fn the_port_playbook_recorded_is_never_chosen() {
-        // Arrange: a free port, named as the start and as playbook's port.
-        let port = {
-            let probe = bind(0).unwrap();
-            probe.local_addr().unwrap().port()
-        };
-
-        // Act
-        let chosen = first_port_from(port, Some(port)).unwrap();
-
-        // Assert
-        assert_ne!(chosen, port);
-    }
-
-    #[test]
-    fn playbooks_recorded_port_is_read_from_its_collector_file() {
-        // Arrange
-        let home = crate::util::scratch_dir("playbook-port");
-        let file = home.join(PLAYBOOK_STATE);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, r#"{"pid":0,"port":47318,"token":"t"}"#).unwrap();
-
-        // Act
-        let port = playbook_port(&home);
-
-        // Assert
-        assert_eq!(port, Some(47318));
-        assert_eq!(playbook_port(&home.join("nowhere")), None);
     }
 
     #[test]
@@ -1066,7 +1018,7 @@ pub(crate) mod tests {
         for _ in 0..FREE_PORT_TRIES {
             let wanted = free_port();
 
-            if first_port_from(wanted, None).unwrap() == wanted {
+            if first_port_from(wanted).unwrap() == wanted {
                 return;
             }
         }

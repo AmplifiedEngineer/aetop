@@ -102,7 +102,7 @@ pub enum Configured {
     /// `CLAUDE_CODE_ENABLE_TELEMETRY` is set to an off value.
     Disabled,
     /// Telemetry is on and points at the local collector port.
-    Playbook,
+    Aetop,
     /// Telemetry is set up some other way (another endpoint, or unreadable).
     Other,
 }
@@ -135,7 +135,7 @@ pub fn classify(
         })
     });
     if enable.is_some() && local {
-        Configured::Playbook
+        Configured::Aetop
     } else {
         Configured::Other
     }
@@ -318,7 +318,7 @@ mod tests {
             ("CLAUDE_CODE_ENABLE_TELEMETRY", "1"),
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"),
         ]);
-        assert_eq!(classify(&ours, Some(4318)), Configured::Playbook);
+        assert_eq!(classify(&ours, Some(4318)), Configured::Aetop);
         assert_eq!(classify(&ours, Some(5000)), Configured::Other);
         let theirs = vars(&[
             ("CLAUDE_CODE_ENABLE_TELEMETRY", "1"),

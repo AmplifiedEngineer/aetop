@@ -194,8 +194,8 @@ pub fn decide(
         Configured::Other if signals.endpoint_missing => Mode::OffNoEndpoint,
         Configured::Other => Mode::OffOwnSetup,
         Configured::Nothing => Mode::OffNotConfigured,
-        Configured::Playbook if collector_running => Mode::OnRunning,
-        Configured::Playbook => Mode::OnCollectorDown,
+        Configured::Aetop if collector_running => Mode::OnRunning,
+        Configured::Aetop => Mode::OnCollectorDown,
     }
 }
 
@@ -249,10 +249,6 @@ mod tests {
             "{down:?}"
         );
         assert!(quiet[1].contains("collector runs"), "{quiet:?}");
-        assert!(
-            !quiet.iter().any(|l| l.starts_with("playbook")),
-            "{quiet:?}"
-        );
         // The cause and the fix fit the four lines of a short panel.
         assert_eq!(down[2], crate::daemon::START_HINT);
         for line in off.iter().chain(&down).chain(&quiet) {
@@ -296,7 +292,7 @@ mod tests {
             let lines = empty_panel_lines(Some(mode));
             let first_command = lines
                 .iter()
-                .position(|l| l.starts_with("playbook ") || l.starts_with("aetop"))
+                .position(|l| l.starts_with("aetop"))
                 .map_or(lines.len(), |i| i + 1);
             let rows: usize = lines[..first_command]
                 .iter()
@@ -318,11 +314,7 @@ mod tests {
 
     #[test]
     fn the_config_key_off_wins_over_everything() {
-        for kind in [
-            Configured::Nothing,
-            Configured::Playbook,
-            Configured::Disabled,
-        ] {
+        for kind in [Configured::Nothing, Configured::Aetop, Configured::Disabled] {
             assert_eq!(
                 decide(false, kind, true, Signals::default()),
                 Mode::OffByConfig
@@ -352,11 +344,11 @@ mod tests {
     #[test]
     fn the_collector_state_separates_the_two_on_modes() {
         assert_eq!(
-            decide(true, Configured::Playbook, true, Signals::default()),
+            decide(true, Configured::Aetop, true, Signals::default()),
             Mode::OnRunning
         );
         assert_eq!(
-            decide(true, Configured::Playbook, false, Signals::default()),
+            decide(true, Configured::Aetop, false, Signals::default()),
             Mode::OnCollectorDown
         );
         assert_eq!(Mode::OnRunning.text(), "telemetry: on, collector running");
@@ -392,7 +384,7 @@ mod tests {
         };
 
         assert_eq!(
-            decide(false, Configured::Playbook, true, signals),
+            decide(false, Configured::Aetop, true, signals),
             Mode::OffByConfig
         );
     }

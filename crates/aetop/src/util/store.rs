@@ -24,8 +24,8 @@ pub mod schema {
     /// The meta key holding the version.
     const VERSION_KEY: &str = "schema_version";
 
-    /// The command that brings an older build up to date.
-    const UPDATE_COMMAND: &str = "playbook upgrade";
+    /// What to tell the user when a database is newer than this build.
+    const UPDATE_HINT: &str = "install the latest aetop release";
 
     #[derive(Debug)]
     pub enum SchemaError {
@@ -53,7 +53,7 @@ pub mod schema {
                 } => write!(
                     f,
                     "{database} has schema version {found}, this build understands {ours}; \
-                 upgrade with `{UPDATE_COMMAND}`"
+                 {UPDATE_HINT}"
                 ),
                 SchemaError::NotAnInteger { database, value } => write!(
                     f,
@@ -173,7 +173,7 @@ pub mod schema {
                 text.contains("version 3") && text.contains("understands 2"),
                 "{text}"
             );
-            assert!(text.contains("playbook upgrade"), "{text}");
+            assert!(text.contains("install the latest aetop release"), "{text}");
             assert_eq!(conn.total_changes(), before);
             assert_eq!(stored(&conn).as_deref(), Some("3"));
         }

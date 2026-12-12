@@ -86,18 +86,8 @@ fn retry_busy<T>(
     }
 }
 
-/// Before the standard data file is opened, moves in any older database. Other
-/// paths (a test database, say) are never migrated.
-fn migrate_if_standard(path: &Path) {
-    let standard = super::data::usage_db(&super::util::paths::home_dir());
-    if path == standard {
-        super::migrate::run_standard(path);
-    }
-}
-
 /// Open (creating if missing) the usage database at `path`.
 pub fn open_db(path: &Path) -> Result<Connection, String> {
-    migrate_if_standard(path);
     if let Some(parent) = path.parent() {
         ensure_private_dir(parent)
             .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
@@ -872,7 +862,7 @@ mod tests {
             err.contains(&format!("understands {SCHEMA_VERSION}")),
             "{err}"
         );
-        assert!(err.contains("playbook upgrade"), "{err}");
+        assert!(err.contains("install the latest aetop release"), "{err}");
         assert_eq!(stored_schema_version(&path), Some(newer));
     }
 

@@ -38,13 +38,11 @@ pub const MAX_LIVE_CONNECTIONS: usize = 64;
 /// Stops the collector when posted with the bearer token. It needs no
 /// content type, only a body length (`Content-Length: 0` will do).
 pub const SHUTDOWN_PATH: &str = "/v1/aetop/shutdown";
-/// The path before the rename, still accepted for one release so a collector
-/// started by an older build can be stopped by a newer one.
-const LEGACY_SHUTDOWN_PATH: &str = "/v1/playbook/shutdown";
 
 fn is_shutdown(path: &str) -> bool {
-    path == SHUTDOWN_PATH || path == LEGACY_SHUTDOWN_PATH
+    path == SHUTDOWN_PATH
 }
+
 /// How long the wake up connect may take; the listener is on this host.
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -1146,25 +1144,18 @@ mod tests {
     }
 
     #[test]
-    fn the_old_playbook_shutdown_route_answers_like_the_aetop_one() {
+    fn an_unknown_path_under_v1_is_404_and_the_collector_keeps_serving() {
         // Arrange
-        let (conn, _reader) = db("receiver-legacy-a");
-        let mut current = Server::serve(conn, token_cfg(None));
-        let (conn, _reader) = db("receiver-legacy-b");
-        let mut legacy = Server::serve(conn, token_cfg(None));
+        let (conn, _reader) = db("receiver-unknown-path");
+        let server = Server::serve(conn, token_cfg(None));
 
         // Act
-        let (current_status, current_reply) =
-            post(current.port, "/v1/aetop/shutdown", &[AUTH], b"");
-        let (legacy_status, legacy_reply) =
-            post(legacy.port, "/v1/playbook/shutdown", &[AUTH], b"");
+        let (unknown, _) = post(server.port, "/v1/other/shutdown", &[AUTH], b"");
+        let (after, _) = post(server.port, "/v1/logs", &[AUTH], &logs_body("r1"));
 
         // Assert
-        assert_eq!(current_status, 200);
-        assert_eq!(legacy_status, current_status);
-        assert_eq!(legacy_reply, current_reply);
-        assert_eq!(current.ended_within(PROMPT), Some("stopped"));
-        assert_eq!(legacy.ended_within(PROMPT), Some("stopped"));
+        assert_eq!(unknown, 404);
+        assert_eq!(after, 200);
     }
 
     #[test]
@@ -1285,7 +1276,7 @@ mod tests {
         let mut client = connect(server.port);
         client.set_read_timeout(Some(PROMPT)).unwrap();
         client
-            .write_all(b"POST /v1/playbook/shutdown HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+            .write_all(b"POST /v1/aetop/shutdown HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
             .unwrap();
 
         let mut buf = [0u8; 64];
