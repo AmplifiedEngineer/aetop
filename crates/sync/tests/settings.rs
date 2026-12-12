@@ -9,12 +9,12 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use pbsync::cli::{run, Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use pbsync::settings::{
+use aetop_sync::cli::{run, Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
+use aetop_sync::settings::{
     require_enabled, settings_path, Settings, SettingsError, DEFAULT_INTERVAL_SECONDS,
 };
-use pbsync::transport::{HttpTransport, Statement, Transport};
-use playbook_store::Connection;
+use aetop_sync::transport::{HttpTransport, Statement, Transport};
+use aetop_store::Connection;
 use support::{FakeServer, Reply};
 
 const NOW: i64 = 1_800_000_000;
@@ -140,7 +140,7 @@ fn enable_without_url_fails_with_the_fix() {
     // Assert
     assert_eq!(outcome.code, EXIT_USAGE);
     assert!(
-        outcome.stderr.contains("playbook sync enable --url"),
+        outcome.stderr.contains("aetop sync enable --url"),
         "{}",
         outcome.stderr
     );
@@ -162,7 +162,7 @@ fn unknown_flags_are_errors_and_help_works() {
     assert_eq!(unknown.code, EXIT_USAGE);
     assert!(helps
         .iter()
-        .all(|h| h.code == EXIT_OK && h.stdout.contains("usage: playbook sync")));
+        .all(|h| h.code == EXIT_OK && h.stdout.contains("usage: aetop sync")));
 }
 
 #[test]
@@ -473,7 +473,7 @@ fn the_gate_refuses_when_off_and_makes_zero_requests() {
     // Act
     let gate = require_enabled(&settings);
     if gate.is_ok() {
-        let token = pbsync::token::resolve_token(Some(SENTINEL), "X", &|_| None).unwrap();
+        let token = aetop-sync::token::resolve_token(Some(SENTINEL), "X", &|_| None).unwrap();
         let _ = HttpTransport::new(&server.url, token)
             .unwrap()
             .execute(&[Statement {

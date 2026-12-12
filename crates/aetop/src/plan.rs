@@ -685,7 +685,7 @@ fn statusline_lines(usage_dir: &Path, now: i64) -> Vec<String> {
     let Some(s) = limits_source::load(usage_dir) else {
         return vec![
             "  Statusline reading (rate_limits.json): not found".to_string(),
-            "    it appears after a session that uses `playbook statusline` on a plan with usage windows".to_string(),
+            "    it appears after a statusline writes the shared limits file (see docs/rate-limits-file-v1.md)".to_string(),
         ];
     };
     let age = (now - s.oldest_read()).max(0);

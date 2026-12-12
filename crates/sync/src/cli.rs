@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `pbsync` command line. `enable`, `disable` and `status` manage the
+//! The `aetop-sync` command line. `enable`, `disable` and `status` manage the
 //! settings and make no network call; the others live in their own modules.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use playbook_store::schema::stored_version;
-use playbook_store::types::Value as Sql;
-use playbook_store::{params_from_iter, Connection, OpenFlags, OptionalExtension};
+use aetop_store::schema::stored_version;
+use aetop_store::types::Value as Sql;
+use aetop_store::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 
 use crate::config_cmd;
 use crate::purge;
@@ -36,22 +36,22 @@ const READ_STATE_SQL: &str = "SELECT value FROM sync_state WHERE key = ?1";
 const READ_MARK_SQL: &str = "SELECT rowid_mark FROM sync_watermarks WHERE table_name = ?1";
 
 const TOP_USAGE: &str =
-    "usage: playbook sync <enable | disable | status | push | pull | run | config | purge> [--help]
-       pbsync --version";
+    "usage: aetop sync <enable | disable | status | push | pull | run | config | purge> [--help]
+       aetop-sync --version";
 const ENABLE_USAGE: &str =
-    "usage: playbook sync enable --url URL [--account KEY]... [--token-env NAME] [--yes]\n\
+    "usage: aetop sync enable --url URL [--account KEY]... [--token-env NAME] [--yes]\n\
   --url URL         the Turso database URL (https or libsql; http only for localhost)\n\
   --account KEY     a local account key to sync, repeatable; with none, nothing syncs\n\
   --token-env NAME  the environment variable that holds the token (default PBSYNC_TOKEN)\n\
   --yes             skip the confirmation question";
 const DISABLE_USAGE: &str =
-    "usage: playbook sync disable\nTurns sync off. Local data and the account list are kept.";
+    "usage: aetop sync disable\nTurns sync off. Local data and the account list are kept.";
 const STATUS_USAGE: &str =
-    "usage: playbook sync status\nShows whether sync is on, and its local state. Makes no network call.";
+    "usage: aetop sync status\nShows whether sync is on, and its local state. Makes no network call.";
 const OLD_SYNC_NOTICE: &str =
-    "pbsync sync is renamed, use: playbook sync run (the old name is removed in 1.0.0)";
+    "aetop-sync sync is renamed, use: aetop sync run (the old name is removed in 1.0.0)";
 const MISSING_URL: &str =
-    "missing --url: run `playbook sync enable --url https://YOUR-DB.turso.io`";
+    "missing --url: run `aetop sync enable --url https://YOUR-DB.turso.io`";
 
 /// Everything a command touches, injected so tests need no real home or clock.
 pub struct Context<'a> {
@@ -82,7 +82,7 @@ pub fn run(args: &[String], ctx: &mut Context) -> u8 {
     };
     match command.as_str() {
         "--version" if rest.is_empty() => {
-            ctx.say(&format!("pbsync {}", env!("CARGO_PKG_VERSION")));
+            ctx.say(&format!("aetop-sync {}", env!("CARGO_PKG_VERSION")));
             EXIT_OK
         }
         "--help" | "-h" if rest.is_empty() => {
@@ -198,7 +198,7 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         return ctx.fail(EXIT_FAILED, &error.to_string());
     }
     ctx.say(&format!(
-        "Sync is on. Set {} to your database token; pbsync never stores it.",
+        "Sync is on. Set {} to your database token; aetop-sync never stores it.",
         settings.token_env
     ));
     EXIT_OK
@@ -213,14 +213,14 @@ fn sorted(accounts: &[String]) -> Vec<&String> {
 fn show_consent(ctx: &mut Context, args: &EnableArgs) {
     let columns: Vec<&str> = usage_events().columns.iter().map(|c| c.name).collect();
     ctx.say(&format!(
-        "pbsync will send these usage_events columns to {}:\n  {}",
+        "aetop-sync will send these usage_events columns to {}:\n  {}",
         host_of(&args.url),
         columns.join(", ")
     ));
     ctx.say("account and repo leave as salted 128-bit hashes.");
     ctx.say("Never sent: session id, agent, branch, path or raw email.");
     if args.accounts.is_empty() {
-        ctx.say("Accounts that will sync: none. Nothing will sync until you run `playbook sync enable` again with --account KEY.");
+        ctx.say("Accounts that will sync: none. Nothing will sync until you run `aetop sync enable` again with --account KEY.");
     } else {
         ctx.say(&format!(
             "Accounts that will sync: {}",

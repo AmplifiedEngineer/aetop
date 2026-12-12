@@ -10,16 +10,16 @@ use std::cell::{Cell, RefCell};
 use std::net::TcpListener;
 
 use local::{ACCOUNT, BRANCH, MACHINE, REPO, SESSION};
-use pbsync::push::{
+use aetop_sync::push::{
     backoff_seconds, push, PushError, PushSettings, SYNC_BATCH_ROWS, SYNC_RESEND_WINDOW_SECONDS,
 };
-use pbsync::remote::ensure_schema;
-use pbsync::tables::usage_events;
-use pbsync::token::resolve_token;
-use pbsync::transport::{
+use aetop_sync::remote::ensure_schema;
+use aetop_sync::tables::usage_events;
+use aetop_sync::token::resolve_token;
+use aetop_sync::transport::{
     HttpTransport, Statement, StatementResult, Transport, TransportError, Value,
 };
-use playbook_store::Connection;
+use aetop_store::Connection;
 use sqlite_fake::SqliteFake;
 
 const NOW: i64 = 1_800_000_000;
@@ -391,7 +391,7 @@ fn a_local_column_missing_from_the_allowlist_stays_local() {
 
 #[test]
 fn a_usage_db_newer_or_older_than_sync_understands_stops_with_no_remote_requests() {
-    for (version, expected) in [(6, "update pbsync"), (4, "run any playbook command")] {
+    for (version, expected) in [(6, "update aetop-sync"), (4, "run any aetop command")] {
         // Arrange
         let (local, fake) = (local::open(), SqliteFake::new());
         local::insert(&local, "e1", OLD, 10);
@@ -441,5 +441,5 @@ fn a_database_without_the_sync_tables_is_refused_by_name() {
     // Assert
     let error = result.unwrap_err();
     assert!(matches!(error, PushError::LocalSchema(_)));
-    assert!(error.to_string().contains("any playbook command"));
+    assert!(error.to_string().contains("any aetop command"));
 }

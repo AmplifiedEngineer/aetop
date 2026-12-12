@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `pbsync` commands that talk to the remote: `push`, `pull` and `run`.
+//! The `aetop-sync` commands that talk to the remote: `push`, `pull` and `run`.
 
-use playbook_store::{params, Connection};
+use aetop_store::{params, Connection};
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use crate::config_cmd;
@@ -22,16 +22,16 @@ use crate::transport::HttpTransport;
 const KEY_LAST_ATTEMPT: &str = "last_attempt";
 const BACKING_OFF: &str = "backing off after recent failures: use --force to try now";
 const SALT_MISMATCH: &str =
-    "the shared salt changed on the remote: run `playbook sync purge` on this machine, then enable sync again";
+    "the shared salt changed on the remote: run `aetop sync purge` on this machine, then enable sync again";
 const RESET_WATERMARK_SQL: &str = "DELETE FROM sync_watermarks WHERE table_name = ?1";
 
-const PUSH_USAGE: &str = "usage: playbook sync push [--force]\n\
+const PUSH_USAGE: &str = "usage: aetop sync push [--force]\n\
   Sends new usage rows for the allowed accounts.\n\
   --force  run even while backing off after failures";
-const PULL_USAGE: &str = "usage: playbook sync pull [--force]\n\
+const PULL_USAGE: &str = "usage: aetop sync pull [--force]\n\
   Copies the usage rows the other machines sent.\n\
   --force  run even while backing off after failures";
-const SYNC_USAGE: &str = "usage: playbook sync run [--force]\n\
+const SYNC_USAGE: &str = "usage: aetop sync run [--force]\n\
   Runs push, then pull, then the shared config push and pull.\n\
   --force  run even while backing off after failures";
 

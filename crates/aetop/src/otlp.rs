@@ -642,7 +642,7 @@ mod tests {
     fn real_plugin_skill_and_tool_names_are_kept() {
         for name in [
             "review",
-            "playbook:review",
+            "tools:review",
             "my-plugin.v2:do_it",
             "plugin/skill",
             "mcp__srv__tool",

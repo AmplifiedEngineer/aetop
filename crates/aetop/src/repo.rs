@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn markers_name_the_repo_for_deleted_worktrees() {
         let cases = [
-            ("/w/org/playbook/.claude/worktrees/agent-a165f", "playbook"),
+            ("/w/org/app/.claude/worktrees/agent-a165f", "app"),
             ("/w/org/ward/.git/review-worktrees/154-52560ea", "ward"),
             ("/w/org/ward/.git/review-worktrees/12-a/worker", "ward"),
             ("/w/org/ward/.git", "ward"),

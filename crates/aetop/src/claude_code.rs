@@ -530,10 +530,7 @@ mod tests {
             (6000, 4000)
         );
         assert!((t1.cost_usd - 0.058).abs() < 1e-9 && !t1.unpriced);
-        assert_eq!(
-            t1.repo, "playbook",
-            "a .claude/worktrees path names its repo"
-        );
+        assert_eq!(t1.repo, "app", "a .claude/worktrees path names its repo");
 
         // Opus 4.9 is not in the price table, so it is flagged, not guessed.
         let t2 = by_id("msg_T2");
@@ -580,8 +577,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                ("tu_1", "skill", "playbook:plan"),
-                ("tu_2", "skill", "playbook:implement"),
+                ("tu_1", "skill", "tools:plan"),
+                ("tu_2", "skill", "tools:implement"),
                 ("tu_3", "agent", "Explore"),
                 ("tu_4", "agent", "Draft briefs"),
             ],

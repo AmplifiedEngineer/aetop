@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The shared config snapshot. Playbook writes `sync-keys.json` (which keys may
+//! The shared config snapshot. Aetop writes `sync-keys.json` (which keys may
 //! leave the machine) and `config-values.json` (their global values); this
 //! module pushes that snapshot and turns the other machines' snapshots into a
 //! proposal file. It never changes the local config.
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use playbook_common::atomic::{ensure_private_dir, write_atomic_private};
+use aetop_common::atomic::{ensure_private_dir, write_atomic_private};
 use serde_json::{json, Value as Json};
 
 use crate::push::send_batch;

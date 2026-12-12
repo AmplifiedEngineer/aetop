@@ -38,7 +38,7 @@ pub struct Place {
     pub cwd: Option<String>,
     /// Root of a linked worktree, when the directory is one.
     pub worktree: Option<String>,
-    /// Which playbook convention made the worktree, empty when none did.
+    /// Which tool convention made the worktree, empty when none did.
     pub convention: &'static str,
     /// The directory no longer exists.
     pub gone: bool,
@@ -91,7 +91,7 @@ pub struct Record {
     /// A person has to look at this one: it is finished or stale and holds
     /// changes that are not committed.
     pub needs_attention: bool,
-    /// What a person could do. Never run by playbook.
+    /// What a person could do. Never run by aetop.
     pub hint: String,
 }
 
@@ -216,8 +216,8 @@ mod tests {
         assert_eq!(worktree_label(&r), "main checkout");
         r.place.worktree = Some("/a/wt/feat".into());
         assert_eq!(worktree_label(&r), "feat");
-        r.place.convention = "playbook";
-        assert_eq!(worktree_label(&r), "feat (playbook)");
+        r.place.convention = "tools";
+        assert_eq!(worktree_label(&r), "feat (tools)");
         r.place.gone = true;
         assert_eq!(worktree_label(&r), "gone");
     }

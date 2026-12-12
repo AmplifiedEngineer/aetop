@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbsync` pushes and pulls opt-in usage data to and from a Turso database over SQL-over-HTTP.
+//! `aetop-sync` pushes and pulls opt-in usage data to and from a Turso database over SQL-over-HTTP.
 //! The transport is the only layer that touches the network.
 
 pub mod cli;

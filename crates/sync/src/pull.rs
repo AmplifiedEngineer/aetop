@@ -7,8 +7,8 @@
 
 use std::fmt;
 
-use playbook_store::types::Value as Sql;
-use playbook_store::{params, params_from_iter, Connection, OptionalExtension};
+use aetop_store::types::Value as Sql;
+use aetop_store::{params, params_from_iter, Connection, OptionalExtension};
 
 use crate::local_schema::{self, LocalSchemaError};
 use crate::privacy::{salted_hash, Domain};
@@ -28,7 +28,7 @@ const READY_TABLES: [&str; 4] = [
     "sync_cursors",
     "account_aliases",
 ];
-const NOT_READY_HINT: &str = "run any playbook command to create it";
+const NOT_READY_HINT: &str = "run any aetop command to create it";
 
 const TABLE_EXISTS_SQL: &str = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1";
 const READ_CURSOR_SQL: &str =
@@ -63,9 +63,9 @@ pub struct PullStats {
 pub enum PullError {
     Transport(TransportError),
     Remote(RemoteError),
-    Local(playbook_store::Error),
+    Local(aetop_store::Error),
     LocalSchema(LocalSchemaError),
-    /// A table playbook creates is missing from the local database.
+    /// A table aetop creates is missing from the local database.
     LocalNotReady {
         table: &'static str,
     },
@@ -118,8 +118,8 @@ impl From<LocalSchemaError> for PullError {
     }
 }
 
-impl From<playbook_store::Error> for PullError {
-    fn from(error: playbook_store::Error) -> Self {
+impl From<aetop_store::Error> for PullError {
+    fn from(error: aetop_store::Error) -> Self {
         Self::Local(error)
     }
 }

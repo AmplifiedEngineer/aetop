@@ -8,13 +8,13 @@ mod sqlite_fake;
 
 use std::cell::Cell;
 
-use pbsync::privacy::{salted_hash, Domain};
-use pbsync::pull::{pull, pull_with, PullError, PullSettings, PullStats};
-use pbsync::push::{push, PushSettings, SYNC_BATCH_ROWS, SYNC_RESEND_WINDOW_SECONDS};
-use pbsync::remote::RemoteError;
-use pbsync::tables::usage_events;
-use pbsync::transport::{Statement, StatementResult, Transport, TransportError};
-use playbook_store::Connection;
+use aetop_sync::privacy::{salted_hash, Domain};
+use aetop_sync::pull::{pull, pull_with, PullError, PullSettings, PullStats};
+use aetop_sync::push::{push, PushSettings, SYNC_BATCH_ROWS, SYNC_RESEND_WINDOW_SECONDS};
+use aetop_sync::remote::RemoteError;
+use aetop_sync::tables::usage_events;
+use aetop_sync::transport::{Statement, StatementResult, Transport, TransportError};
+use aetop_store::Connection;
 use sqlite_fake::SqliteFake;
 
 const NOW: i64 = 1_800_000_000;
@@ -343,7 +343,7 @@ fn a_local_writer_between_pages_commits_without_error() {
     // Arrange
     let remote = SqliteFake::new();
     let _a = pushed(SYNC_BATCH_ROWS + 1, MACHINE_A, &remote);
-    let path = std::env::temp_dir().join(format!("pbsync-pull-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("aetop-sync-pull-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let b = local::open_at(&path);
     let writer = Connection::open(&path).unwrap();
@@ -461,7 +461,7 @@ fn a_local_database_without_the_contract_tables_is_refused_by_name() {
 
 #[test]
 fn a_usage_db_newer_or_older_than_sync_understands_stops_before_any_request() {
-    for (version, expected) in [(6, "update pbsync"), (4, "run any playbook command")] {
+    for (version, expected) in [(6, "update aetop-sync"), (4, "run any aetop command")] {
         // Arrange
         let remote = SqliteFake::new();
         let b = local::open();

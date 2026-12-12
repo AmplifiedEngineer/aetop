@@ -12,9 +12,9 @@ mod support;
 
 use harness::{Machine, Remote, NOW, SENTINEL};
 use local::ACCOUNT;
-use pbsync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use pbsync::privacy::{salted_hash, Domain};
-use pbsync::transport::Value;
+use aetop_sync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
+use aetop_sync::privacy::{salted_hash, Domain};
+use aetop_sync::transport::Value;
 
 const OTHER_ACCOUNT: &str = "other@example.com";
 const SHARED_ROWS: &str = "SELECT COUNT(*) FROM shared_usage_events";
@@ -107,7 +107,7 @@ fn purge_all_asks_first_then_removes_every_row_and_the_salt() {
     assert_eq!(confirmed.code, EXIT_OK, "{}", confirmed.stderr);
     assert_eq!((rows_after_yes, salts_after_yes), (0, 0));
     assert_eq!(stale.code, EXIT_FAILED);
-    assert!(stale.stderr.contains("playbook sync purge"));
+    assert!(stale.stderr.contains("aetop sync purge"));
 }
 
 #[test]

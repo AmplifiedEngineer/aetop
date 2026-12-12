@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use playbook_store::{Connection, OpenFlags, OptionalExtension};
+use aetop_store::{Connection, OpenFlags, OptionalExtension};
 
 use crate::settings::Settings;
 use crate::token::resolve_token;
@@ -16,11 +16,11 @@ use crate::transport::HttpTransport;
 const USAGE_DB_FILE: &str = "usage.db";
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 const READ_MACHINE_SQL: &str = "SELECT machine_id FROM machine WHERE id = 1";
-const NO_URL: &str = "sync has no url: run `playbook sync enable --url URL`";
+const NO_URL: &str = "sync has no url: run `aetop sync enable --url URL`";
 pub const NO_MACHINE: &str =
-    "usage.db has no machine id yet: run any playbook command, then try again";
+    "usage.db has no machine id yet: run any aetop command, then try again";
 pub const NO_USAGE_DB: &str =
-    "usage.db does not exist yet: run any playbook command, then try again";
+    "usage.db does not exist yet: run any aetop command, then try again";
 
 /// The transport for the configured remote. The token comes from the
 /// environment variable the settings name, and no error text carries it.
@@ -34,13 +34,13 @@ pub fn connect(
 }
 
 /// The `usage.db` in the data folder, or none when it does not exist. It is
-/// never created here: playbook owns its layout.
+/// never created here: aetop owns its layout.
 pub fn open_local(data_dir: &Path) -> Result<Option<Connection>, String> {
     let path = data_dir.join(USAGE_DB_FILE);
     if !path.exists() {
         return Ok(None);
     }
-    let local_error = |error: playbook_store::Error| format!("the local database failed: {error}");
+    let local_error = |error: aetop_store::Error| format!("the local database failed: {error}");
     let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(local_error)?;
     conn.busy_timeout(BUSY_WAIT).map_err(local_error)?;

@@ -954,8 +954,8 @@ mod tests {
 
     #[test]
     fn the_filter_matches_model_repo_branch_and_session_case_insensitively() {
-        let e = event(NOW, "claude-Opus", "playbook", 1.0);
-        for hit in ["opus", "PLAYBOOK", "main", "s1", ""] {
+        let e = event(NOW, "claude-Opus", "projects", 1.0);
+        for hit in ["opus", "PROJECTS", "main", "s1", ""] {
             assert!(matches(&e, hit), "{hit}");
         }
         assert!(!matches(&e, "sonnet"));

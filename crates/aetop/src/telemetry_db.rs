@@ -1421,9 +1421,9 @@ mod tests {
         .unwrap();
         for (id, session, ts, kind) in events {
             let name = if *kind == "agent" {
-                "playbook:reviewer"
+                "tools:reviewer"
             } else {
-                "playbook:plan"
+                "tools:plan"
             };
             conn.execute(
                 "INSERT INTO tool_invocation_events (event_id, timestamp, session_id, account, kind, name)
@@ -1461,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_live_row_wins_per_tool_use_id() {
-        // The transcript names the agent `playbook:reviewer`, the live data
+        // The transcript names the agent `tools:reviewer`, the live data
         // may say `custom`; neither name is in the key, so one id is one call.
         let conn = with_events(&[("tu1", "s1", 10, "agent"), ("tu2", "s1", 20, "agent")]);
         insert_tool(&conn, &tool("tu1", "Agent", false, 300, 11)).unwrap();

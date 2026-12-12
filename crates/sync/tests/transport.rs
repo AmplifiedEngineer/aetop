@@ -6,8 +6,8 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pbsync::token::{resolve_token, Token, DEFAULT_TOKEN_ENV};
-use pbsync::transport::{
+use aetop_sync::token::{resolve_token, Token, DEFAULT_TOKEN_ENV};
+use aetop_sync::transport::{
     HttpTransport, Statement, StatementResult, Transport, TransportError, Value, BACKOFF_BASE,
     BACKOFF_CAP, MAX_ATTEMPTS,
 };

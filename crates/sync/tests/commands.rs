@@ -12,9 +12,9 @@ mod support;
 
 use harness::{Machine, Remote, NOW, SENTINEL};
 use local::ACCOUNT;
-use pbsync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use pbsync::push::backoff_seconds;
-use playbook_common::sync_commands::FORWARDED;
+use aetop_sync::cli::{EXIT_FAILED, EXIT_OK, EXIT_USAGE};
+use aetop_sync::push::backoff_seconds;
+use aetop_common::sync_commands::FORWARDED;
 
 const OTHER_ACCOUNT: &str = "other@example.com";
 const NETWORK_COMMANDS: [&str; 4] = ["push", "pull", "run", "sync"];
@@ -161,7 +161,7 @@ fn a_salt_that_differs_from_the_remote_stops_with_the_purge_message() {
     let outcome = b.pb(&["sync"]);
     // Assert
     assert_eq!(outcome.code, EXIT_FAILED);
-    assert!(outcome.stderr.contains("playbook sync purge"));
+    assert!(outcome.stderr.contains("aetop sync purge"));
     assert_eq!(remote.count(SHARED_ROWS), 1);
 }
 
@@ -195,7 +195,7 @@ fn failures_back_off_until_the_wait_passes_unless_forced() {
 #[test]
 fn a_usage_db_newer_or_older_than_sync_understands_makes_no_remote_request() {
     for command in NETWORK_COMMANDS {
-        for (version, expected) in [(6, "update pbsync"), (4, "run any playbook command")] {
+        for (version, expected) in [(6, "update aetop-sync"), (4, "run any aetop command")] {
             // Arrange
             let remote = Remote::start();
             let machine = machine_with_rows("version", "m1", 1);
@@ -241,13 +241,13 @@ fn every_command_has_help_and_rejects_unknown_flags() {
         assert_eq!(help.code, EXIT_OK);
         assert!(help
             .stdout
-            .contains(&format!("usage: playbook sync {command}")));
+            .contains(&format!("usage: aetop sync {command}")));
         assert_eq!(unknown.code, EXIT_USAGE);
     }
 }
 
 #[test]
-fn every_forwarded_name_is_accepted_with_help_and_says_playbook_sync() {
+fn every_forwarded_name_is_accepted_with_help_and_says_aetop_sync() {
     // Arrange
     assert!(!FORWARDED.is_empty(), "the forwarded list is empty");
     let machine = Machine::new("forwarded-help", "m1");
@@ -262,7 +262,7 @@ fn every_forwarded_name_is_accepted_with_help_and_says_playbook_sync() {
         assert_eq!(help.code, EXIT_OK, "{name}: {}", help.stderr);
         assert!(
             help.stdout
-                .contains(&format!("usage: playbook sync {name}")),
+                .contains(&format!("usage: aetop sync {name}")),
             "{name}: {}",
             help.stdout
         );
@@ -294,7 +294,7 @@ fn the_top_usage_lists_the_forwarded_verbs_and_leaves_sync_out() {
         .map(|(list, _)| list.split(" | ").collect::<std::collections::BTreeSet<_>>())
         .expect("a verb list");
     assert_eq!(listed, verbs, "{line}");
-    assert!(line.contains("playbook sync"), "{line}");
+    assert!(line.contains("aetop sync"), "{line}");
 }
 
 #[test]
@@ -310,7 +310,7 @@ fn the_old_sync_verb_still_runs_and_names_its_new_spelling_on_a_terminal_only() 
         assert_eq!(outcome.code, EXIT_FAILED, "{}", outcome.stderr);
         assert!(outcome.stderr.contains("sync is off"));
         assert_eq!(
-            outcome.stderr.contains("playbook sync run"),
+            outcome.stderr.contains("aetop sync run"),
             notice,
             "terminal {is_terminal}: {}",
             outcome.stderr
@@ -331,5 +331,5 @@ fn run_pushes_then_pulls_like_the_old_sync_verb() {
     // Assert
     assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
     assert_eq!(remote.count(SHARED_ROWS), 2);
-    assert!(!outcome.stderr.contains("playbook sync run"));
+    assert!(!outcome.stderr.contains("aetop sync run"));
 }

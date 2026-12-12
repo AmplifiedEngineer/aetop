@@ -45,7 +45,7 @@ const LOG: &str = "session-accounts.log";
 const OFFSET: &str = "session-accounts-offset";
 /// The log marker for a session that used the signed in account.
 const SIGNED_IN: &str = "-";
-const DOMAIN: &str = "playbook-account-v1:";
+const DOMAIN: &str = "amplifiedengineer-account-v1:";
 
 /// `token:` and 8 hex digits that identify `token` without revealing it.
 pub fn fingerprint(token: &str) -> String {
@@ -276,7 +276,7 @@ mod tests {
             "{a}"
         );
         // A fixed vector: a change here would split every stored account.
-        assert_eq!(fingerprint("abc"), "token:4243ddb1");
+        assert_eq!(fingerprint("abc"), "token:29350e97");
     }
 
     fn account(conn: &Connection, session: &str, ts: i64) -> Option<String> {

@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which `usage.db` layouts this pbsync can sync from. Checked before anything
+//! Which `usage.db` layouts this aetop-sync can sync from. Checked before anything
 //! is written to the remote.
 
 use std::fmt;
 
-use playbook_store::schema::stored_version;
-use playbook_store::Connection;
+use aetop_store::schema::stored_version;
+use aetop_store::Connection;
 
-/// The newest `usage.db` layout this pbsync understands. A database stamped
+/// The newest `usage.db` layout this aetop-sync understands. A database stamped
 /// above it may have changed a table that sync reads or writes.
 pub const MAX_USAGE_DB_SCHEMA_VERSION: i64 = 5;
 /// The first `usage.db` layout that has the sync tables.
@@ -19,7 +19,7 @@ const USAGE_DB_NAME: &str = "usage.db";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LocalSchemaError {
-    /// The database was written by a newer playbook.
+    /// The database was written by a newer aetop.
     Newer {
         found: i64,
     },
@@ -37,11 +37,11 @@ impl fmt::Display for LocalSchemaError {
         match self {
             Self::Newer { found } => write!(
                 f,
-                "usage.db is on schema version {found} but this pbsync understands up to {MAX_USAGE_DB_SCHEMA_VERSION}: update pbsync; nothing was sent"
+                "usage.db is on schema version {found} but this aetop-sync understands up to {MAX_USAGE_DB_SCHEMA_VERSION}: update aetop-sync; nothing was sent"
             ),
             Self::NotReady { found } => write!(
                 f,
-                "usage.db is on schema version {} but sync needs {MIN_USAGE_DB_SCHEMA_VERSION}: run any playbook command so the database migrates",
+                "usage.db is on schema version {} but sync needs {MIN_USAGE_DB_SCHEMA_VERSION}: run any aetop command so the database migrates",
                 found.map_or_else(|| "none".to_string(), |v| v.to_string())
             ),
             Self::Unreadable { reason } => write!(f, "cannot read the usage.db version: {reason}"),

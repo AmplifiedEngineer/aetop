@@ -8,9 +8,9 @@
 
 use std::cell::RefCell;
 
-use pbsync::transport::{Statement, StatementResult, Transport, TransportError, Value};
-use playbook_store::types::{Value as Sql, ValueRef};
-use playbook_store::{params_from_iter, Connection};
+use aetop_sync::transport::{Statement, StatementResult, Transport, TransportError, Value};
+use aetop_store::types::{Value as Sql, ValueRef};
+use aetop_store::{params_from_iter, Connection};
 
 pub(crate) struct SqliteFake {
     conn: Connection,

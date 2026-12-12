@@ -18,7 +18,7 @@
 //!
 //! Never double counted: one source per session, and the totals in `--json`,
 //! `--summary` and the terminal view always sum the transcript rows, priced by
-//! playbook, so their meaning and UTC bucketing do not change. A `Complete`
+//! aetop, so their meaning and UTC bucketing do not change. A `Complete`
 //! session has verified totals, which makes its telemetry rows a valid
 //! per agent split of the same total. Telemetry rows are deduplicated by
 //! (session id, request id) when stored.

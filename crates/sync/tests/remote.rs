@@ -4,9 +4,9 @@
 #[path = "support/sqlite_fake.rs"]
 mod sqlite_fake;
 
-use pbsync::remote::{ensure_salt, ensure_schema, RemoteError, REMOTE_SCHEMA_VERSION};
-use pbsync::tables::usage_events;
-use pbsync::transport::Value;
+use aetop_sync::remote::{ensure_salt, ensure_schema, RemoteError, REMOTE_SCHEMA_VERSION};
+use aetop_sync::tables::usage_events;
+use aetop_sync::transport::Value;
 use sqlite_fake::SqliteFake;
 
 const NOW: i64 = 1_800_000_000;
@@ -100,7 +100,7 @@ fn a_newer_remote_is_refused_with_no_writes() {
     );
     assert!(error.to_string().contains("version 2"));
     assert!(error.to_string().contains("version 1"));
-    assert!(error.to_string().contains("playbook upgrade"));
+    assert!(error.to_string().contains("install the latest aetop release"));
     assert!(
         !fake.log().iter().any(|sql| is_write(sql)),
         "{:?}",

@@ -11,10 +11,10 @@ mod sqlite_fake;
 mod support;
 
 use harness::{Machine, Remote, NOW};
-use pbsync::cli::{EXIT_FAILED, EXIT_OK};
-use pbsync::config_sync::{pull_config, push_config, ConfigSyncError};
-use pbsync::remote::ensure_schema;
-use pbsync::transport::Value;
+use aetop_sync::cli::{EXIT_FAILED, EXIT_OK};
+use aetop_sync::config_sync::{pull_config, push_config, ConfigSyncError};
+use aetop_sync::remote::ensure_schema;
+use aetop_sync::transport::Value;
 use serde_json::{json, Value as Json};
 use sqlite_fake::SqliteFake;
 
@@ -314,6 +314,6 @@ fn each_config_command_has_help() {
         a.pb(&["config", "pull", "--help"]),
     ];
     // Assert
-    assert!(outcomes[0].stdout.contains("playbook sync config push"));
-    assert!(outcomes[1].stdout.contains("playbook sync config pull"));
+    assert!(outcomes[0].stdout.contains("aetop sync config push"));
+    assert!(outcomes[1].stdout.contains("aetop sync config pull"));
 }

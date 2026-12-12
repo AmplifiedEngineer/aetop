@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `pbsync` command line.
+//! The `aetop-sync` command line.
 
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pbsync::cli::{run, Context};
+use aetop_sync::cli::{run, Context};
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -21,7 +21,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = |name: &str| std::env::var(name).ok();
     let mut ctx = Context {
-        data_dir: playbook_data::data_dir(),
+        data_dir: aetop_data::data_dir(),
         env: &env,
         now: &unix_now,
         is_terminal: &|| std::io::stderr().is_terminal(),

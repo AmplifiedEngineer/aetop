@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-use pbsync::token::{resolve_token, TokenError, DEFAULT_TOKEN_ENV};
+use aetop_sync::token::{resolve_token, TokenError, DEFAULT_TOKEN_ENV};
 
 fn env_with(value: &'static str) -> impl Fn(&str) -> Option<String> {
     move |name| (name == DEFAULT_TOKEN_ENV).then(|| value.to_string())

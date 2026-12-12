@@ -105,7 +105,7 @@ mod tests {
     use super::*;
 
     // The columns of usage_events in crates/telemetry/src/db.rs, plus machine.
-    // A copy, because pbsync does not depend on the telemetry crate.
+    // A copy, because aetop-sync does not depend on the telemetry crate.
     const LOCAL_COLUMNS: [&str; 16] = [
         "event_id",
         "timestamp",

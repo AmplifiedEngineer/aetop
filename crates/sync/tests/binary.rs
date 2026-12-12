@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The built `pbsync` binary, run with a temporary HOME so no real home is touched.
+//! The built `aetop-sync` binary, run with a temporary HOME so no real home is touched.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -25,8 +25,8 @@ fn home() -> PathBuf {
     home
 }
 
-fn pbsync(home: &PathBuf, args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_pbsync"))
+fn aetop_sync(home: &PathBuf, args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aetop-sync"))
         .args(args)
         .env("HOME", home)
         .env("PBSYNC_TOKEN", SENTINEL)
@@ -48,17 +48,17 @@ fn pbsync(home: &PathBuf, args: &[&str], stdin: &str) -> Output {
 fn enable_status_and_disable_run_end_to_end_without_leaking_the_token() {
     // Arrange
     let home = home();
-    let file = home.join(".config/ae/playbook/data/sync.json");
+    let file = home.join(".config/ae/aetop/sync.json");
 
     // Act
-    let declined = pbsync(&home, &["enable", "--url", "https://db.turso.io"], "no\n");
-    let enabled = pbsync(
+    let declined = aetop_sync(&home, &["enable", "--url", "https://db.turso.io"], "no\n");
+    let enabled = aetop_sync(
         &home,
         &["enable", "--url", "https://db.turso.io", "--account", "a"],
         "yes\n",
     );
-    let status = pbsync(&home, &["status"], "");
-    let disabled = pbsync(&home, &["disable"], "");
+    let status = aetop_sync(&home, &["status"], "");
+    let disabled = aetop_sync(&home, &["disable"], "");
 
     // Assert
     assert_eq!(declined.status.code(), Some(1));
@@ -82,8 +82,8 @@ fn version_and_unknown_commands_keep_their_exit_codes() {
     let home = home();
 
     // Act
-    let version = pbsync(&home, &["--version"], "");
-    let unknown = pbsync(&home, &["bogus"], "");
+    let version = aetop_sync(&home, &["--version"], "");
+    let unknown = aetop_sync(&home, &["bogus"], "");
 
     // Assert
     assert_eq!(version.status.code(), Some(0));

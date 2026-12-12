@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The sync settings file `sync.json` in the playbook data folder. It never
+//! The sync settings file `sync.json` in the aetop data folder. It never
 //! holds the token: it names the environment variable that does.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use playbook_common::atomic::{ensure_private_dir, write_atomic_private};
+use aetop_common::atomic::{ensure_private_dir, write_atomic_private};
 use serde_json::{json, Map, Value};
 
 use crate::token::DEFAULT_TOKEN_ENV;
@@ -83,12 +83,12 @@ impl fmt::Display for SettingsError {
             ),
             Self::UnsupportedVersion { path, version } => write!(
                 f,
-                "{} has settings version {version} but this pbsync understands {SETTINGS_VERSION}: update pbsync",
+                "{} has settings version {version} but this aetop-sync understands {SETTINGS_VERSION}: update aetop-sync",
                 path.display()
             ),
             Self::Io { path, reason } => write!(f, "cannot access {}: {reason}", path.display()),
             Self::Disabled => f.write_str(
-                "sync is off: run `playbook sync enable --url URL` first; nothing was sent",
+                "sync is off: run `aetop sync enable --url URL` first; nothing was sent",
             ),
         }
     }

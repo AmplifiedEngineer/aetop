@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbsync purge`: removes this machine's rows from the remote, then the
+//! `aetop-sync purge`: removes this machine's rows from the remote, then the
 //! local copies of what sync wrote.
 
-use playbook_store::Connection;
+use aetop_store::Connection;
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use crate::local_schema;
@@ -31,7 +31,7 @@ const CLEAR_LOCAL_SQL: &str = "BEGIN;
 const DELETE_SALT_SQL: &str = "DELETE FROM shared_meta WHERE key = ?";
 const MACHINE_COLUMN: &str = "machine";
 
-const USAGE: &str = "usage: playbook sync purge [--all] [--account KEY] [--yes]\n\
+const USAGE: &str = "usage: aetop sync purge [--all] [--account KEY] [--yes]\n\
   Removes this machine's rows from the remote, clears the local copies and turns sync off.\n\
   --account KEY  remove only the rows of that account\n\
   --all          remove every machine's rows and the shared salt (asks first)\n\

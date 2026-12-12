@@ -82,7 +82,7 @@ pub mod git {
 
         #[test]
         fn a_missing_directory_reads_as_none() {
-            let missing = std::env::temp_dir().join("playbook-telemetry-no-such-dir");
+            let missing = std::env::temp_dir().join("aetop-no-such-dir");
             assert_eq!(output(&missing, &["--version"]), None);
         }
     }
@@ -104,7 +104,7 @@ pub(crate) fn scratch_dir(tag: &str) -> std::path::PathBuf {
     });
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!(
-        "playbook-telemetry-test-{}-{started}-{tag}-{n}",
+        "aetop-test-{}-{started}-{tag}-{n}",
         std::process::id()
     ))
 }

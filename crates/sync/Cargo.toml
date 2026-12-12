@@ -2,26 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0
 
 [package]
-name = "pbsync"
+name = "aetop-sync"
 version.workspace = true
 edition.workspace = true
-description = "Opt-in usage sync helper that ships next to playbook"
+description = "Opt-in usage sync helper for aetop"
 license.workspace = true
-repository = "https://github.com/amplifiedengineer/playbook"
+repository = "https://github.com/amplifiedengineer/aetop"
 publish = false
 
 [lib]
-name = "pbsync"
+name = "aetop_sync"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pbsync"
+name = "aetop-sync"
 path = "src/main.rs"
 
 [dependencies]
-playbook-common = { path = "../common" }
-playbook-data = { path = "../data" }
-playbook-store = { path = "../store" }
+aetop-common = { path = "../common" }
+aetop-data = { path = "../data" }
+aetop-store = { path = "../store" }
 serde_json = "=1.0.157"
 sha2 = "=0.11.0"
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }

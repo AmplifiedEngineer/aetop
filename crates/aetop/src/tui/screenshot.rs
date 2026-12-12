@@ -6,7 +6,7 @@
 //! its theme, its range and how to set up the app. The test renders every
 //! shot with sample data and a fixed clock, and compares it with the
 //! committed file. After an intended change, rewrite the file with
-//! `UPDATE_SNAPSHOTS=1 cargo test -p playbook-telemetry --lib tui::screenshot`
+//! `UPDATE_SNAPSHOTS=1 cargo test -p aetop --lib tui::screenshot`
 //! and review the diff.
 
 use super::app::App;
@@ -138,7 +138,7 @@ struct Shot {
 fn no_setup(_: &mut App) {}
 
 /// The views of the aetop page, each drawn in both themes. The stem is the
-/// start of the file name under `docs/images/pbtop/`.
+/// start of the file name under `docs/images/aetop/`.
 struct View {
     stem: &'static str,
     label: &'static str,
@@ -212,11 +212,11 @@ const VIEWS: &[View] = &[
     },
 ];
 
-/// The shots in `docs/images/pbtop/`, in two themes, plus the older monthly
+/// The shots in `docs/images/aetop/`, in two themes, plus the older monthly
 /// picture on the default theme that the old guide and outside links use.
 fn shots() -> Vec<Shot> {
     let mut all = vec![Shot {
-        file: "pbtop-month.svg".to_string(),
+        file: "aetop-month.svg".to_string(),
         label: "aetop monthly charts view with sample data".to_string(),
         theme: Theme::Standard,
         range: Range::CurrentMonth,
@@ -225,7 +225,7 @@ fn shots() -> Vec<Shot> {
     for view in VIEWS {
         for theme in [Theme::Dark, Theme::Light] {
             all.push(Shot {
-                file: format!("pbtop/{}-{}.svg", view.stem, theme.name()),
+                file: format!("aetop/{}-{}.svg", view.stem, theme.name()),
                 label: format!("{}, sample data, {} theme", view.label, theme.name()),
                 theme,
                 range: Range::CurrentMonth,
@@ -483,7 +483,7 @@ fn every_view_has_both_themes() {
     // Assert
     for view in VIEWS {
         for theme in ["dark", "light"] {
-            let want = format!("pbtop/{}-{theme}.svg", view.stem);
+            let want = format!("aetop/{}-{theme}.svg", view.stem);
             assert!(files.contains(&want.as_str()), "missing {want}");
         }
     }
@@ -498,7 +498,7 @@ fn no_two_views_draw_the_same_screen() {
     // Act
     let drawn: Vec<(String, String)> = all
         .iter()
-        .filter(|s| s.file.starts_with("pbtop/"))
+        .filter(|s| s.file.starts_with("aetop/"))
         .map(|s| {
             let (buf, ground) = buffer(s);
             (s.file.clone(), render_svg(&buf, &ground, ""))
@@ -524,8 +524,8 @@ fn the_two_themes_of_a_view_differ() {
     };
 
     // Act
-    let dark = draw("pbtop/charts-dark.svg");
-    let light = draw("pbtop/charts-light.svg");
+    let dark = draw("aetop/charts-dark.svg");
+    let light = draw("aetop/charts-light.svg");
 
     // Assert
     assert_ne!(dark, light);

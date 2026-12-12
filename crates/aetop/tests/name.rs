@@ -23,14 +23,14 @@ fn aetop_prints_its_version_under_its_own_name() {
 }
 
 #[test]
-fn a_copy_under_the_old_long_name_still_calls_itself_aetop() {
+fn a_copy_under_another_file_name_still_calls_itself_aetop() {
     // Arrange
     let dir = std::env::temp_dir().join(format!("aetop-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
     let name = if cfg!(windows) {
-        "playbook-telemetry.exe"
+        "renamed-copy.exe"
     } else {
-        "playbook-telemetry"
+        "renamed-copy"
     };
     let copy = dir.join(name);
     std::fs::copy(env!("CARGO_BIN_EXE_aetop"), &copy).expect("copy");
@@ -43,7 +43,6 @@ fn a_copy_under_the_old_long_name_still_calls_itself_aetop() {
     // Assert
     let help = String::from_utf8_lossy(&help.stdout);
     assert!(help.contains("Usage: aetop"), "{help}");
-    assert!(!help.contains("playbook-telemetry"), "{help}");
     let err = String::from_utf8_lossy(&bad.stderr);
     assert!(err.contains("Usage: aetop"), "{err}");
 }

@@ -12,10 +12,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pbsync::cli::{run, Context};
-use pbsync::settings::Settings;
-use pbsync::transport::{Statement, Transport, Value};
-use playbook_store::Connection;
+use aetop_sync::cli::{run, Context};
+use aetop_sync::settings::Settings;
+use aetop_sync::transport::{Statement, Transport, Value};
+use aetop_store::Connection;
 use serde_json::{json, Value as Json};
 
 use crate::local;
