@@ -74,7 +74,7 @@
         "env",
         "OTEL_EXPORTER_OTLP_ENDPOINT"
       ],
-      "prior": "http://127.0.0.1:47318",
+      "prior": "http://127.0.0.1:4318",
       "written": "http://127.0.0.1:47328",
       "owner": "aetop",
       "state": "applied"
