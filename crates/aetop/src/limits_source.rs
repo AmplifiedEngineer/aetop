@@ -5,8 +5,8 @@
 //! Claude Code passes to the statusline command on stdin (documented at
 //! code.claude.com/docs/en/statusline). The statusline keeps the latest copy
 //! in a small private file next to the usage database, and the usage views read
-//! it back. A short history of the two window percentages sits beside it (see
-//! `limits_history`). Only percentages, reset times and, behind a Claude apps gateway,
+//! it back. The burn-up history of the two windows comes from the `limits`
+//! table. Only percentages, reset times and, behind a Claude apps gateway,
 //! the dollar spend limit are kept: no account, no token, no session id. The
 //! rate limit fields exist only for Pro and Max subscribers (or a gateway), so
 //! on an API key there is nothing to read and the file is never written.
@@ -21,7 +21,6 @@ use super::plan::Account;
 use super::query::{utc_month_bounds, WeekStart};
 use super::spend::{BilledComparison, NotCompared, SpendFigure};
 use super::UsageEvent;
-use crate::util::atomic::write_atomic_private;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -103,80 +102,6 @@ fn spend(v: Option<&Value>) -> Option<Spend> {
     })
 }
 
-/// The window percentages a reading changed or confirmed: what the history
-/// records. `None` for a part the reading lacked or that was stale.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
-struct Accepted {
-    five_hour: Option<f64>,
-    seven_day: Option<f64>,
-}
-
-/// A part of a [`Snapshot`] that has a usage figure and a reset time.
-trait Part {
-    fn resets_at(&self) -> i64;
-    fn used(&self) -> f64;
-    /// Whether this reading, of the same window as `stored`, is not behind it.
-    fn is_not_behind(&self, stored: &Self) -> bool {
-        self.used() >= stored.used()
-    }
-}
-
-impl Part for Window {
-    fn resets_at(&self) -> i64 {
-        self.resets_at
-    }
-    fn used(&self) -> f64 {
-        self.used_percentage
-    }
-}
-
-impl Part for Spend {
-    fn resets_at(&self) -> i64 {
-        self.resets_at
-    }
-    fn used(&self) -> f64 {
-        self.used_percentage
-    }
-    // Spend only grows within a period, but the percentage also moves when the
-    // gateway limit changes, so the dollars decide when both readings have them.
-    fn is_not_behind(&self, stored: &Self) -> bool {
-        match (self.used_usd, stored.used_usd) {
-            (Some(new), Some(old)) => new >= old,
-            _ => self.used_percentage >= stored.used_percentage,
-        }
-    }
-}
-
-/// Settles one part: the part held after this reading, the time it was read
-/// and whether the reading was accepted. Reset times are compared as given:
-/// Claude Code passes the same epoch second for every reading of one window,
-/// so no tolerance is needed.
-fn settle<P: Part>(
-    incoming: Option<P>,
-    stored: Option<P>,
-    stored_read: i64,
-    read_at: i64,
-    now: i64,
-) -> (Option<P>, Option<i64>, bool) {
-    let live = stored.filter(|s| s.resets_at() > now);
-    // A reading whose window has already ended describes nothing current.
-    let incoming = incoming.filter(|n| n.resets_at() > now);
-    match (incoming, live) {
-        (None, None) => (None, None, false),
-        (None, Some(s)) => (Some(s), Some(stored_read), false),
-        (Some(n), None) => (Some(n), Some(read_at), true),
-        (Some(n), Some(s)) => {
-            let newer = n.resets_at() > s.resets_at();
-            let same_window_not_lower = n.resets_at() == s.resets_at() && n.is_not_behind(&s);
-            if newer || same_window_not_lower {
-                (Some(n), Some(read_at), true)
-            } else {
-                (Some(s), Some(stored_read), false)
-            }
-        }
-    }
-}
-
 impl Snapshot {
     /// Reads `rate_limits` from the statusline input. `None` when the input is
     /// not JSON or has no usable window (API key accounts, or before the first
@@ -193,30 +118,6 @@ impl Snapshot {
         };
         (snap.five_hour.is_some() || snap.seven_day.is_some() || snap.spend_limit.is_some())
             .then_some(snap)
-    }
-
-    fn to_value(&self) -> Value {
-        let w = |w: &Option<Window>| {
-            w.as_ref()
-                .map(|w| json!({"used_percentage": w.used_percentage, "resets_at": w.resets_at}))
-        };
-        json!({
-            "captured_at": self.captured_at,
-            "five_hour": w(&self.five_hour),
-            "seven_day": w(&self.seven_day),
-            "spend_limit": self.spend_limit.as_ref().map(|s| json!({
-                "used_percentage": s.used_percentage,
-                "resets_at": s.resets_at,
-                "used_usd": s.used_usd,
-                "limit_usd": s.limit_usd,
-                "period": s.period.map(LimitPeriod::key),
-            })),
-            "read": {
-                "five_hour": self.read.five_hour,
-                "seven_day": self.read.seven_day,
-                "spend_limit": self.read.spend_limit,
-            },
-        })
     }
 
     fn from_value(v: &Value) -> Snapshot {
@@ -270,59 +171,6 @@ impl Snapshot {
             _ => self.read.spend_limit,
         }
         .unwrap_or(self.captured_at)
-    }
-
-    /// This reading laid over the one stored before it, with the percentages of
-    /// the windows it changed or confirmed. Every Claude Code session sends the
-    /// numbers of its own last reply, so an idle session sends old ones. Within
-    /// one window usage only grows, so per part (see [`Part`]): a higher or equal
-    /// figure replaces the stored part and sets its read time, a lower one and
-    /// an earlier reset time are stale and leave the stored part and its read
-    /// time alone, a later reset time is a new window and replaces it. A part
-    /// this reading lacks is kept as stored, with its own read time. A stored
-    /// part whose reset time has passed is replaced or dropped, and a reading
-    /// whose reset time has passed is ignored.
-    fn merged_over(self, stored: Option<Snapshot>, now: i64) -> (Snapshot, Accepted) {
-        let old = stored.unwrap_or_default();
-        let read_at = self.captured_at;
-        let stored_read = |at: Option<i64>| at.unwrap_or(old.captured_at);
-        let (five_hour, five_read, took_five) = settle(
-            self.five_hour,
-            old.five_hour.clone(),
-            stored_read(old.read.five_hour),
-            read_at,
-            now,
-        );
-        let (seven_day, seven_read, took_seven) = settle(
-            self.seven_day,
-            old.seven_day.clone(),
-            stored_read(old.read.seven_day),
-            read_at,
-            now,
-        );
-        let (spend_limit, spend_read, _) = settle(
-            self.spend_limit,
-            old.spend_limit.clone(),
-            stored_read(old.read.spend_limit),
-            read_at,
-            now,
-        );
-        let accepted = Accepted {
-            five_hour: five_hour.as_ref().filter(|_| took_five).map(Part::used),
-            seven_day: seven_day.as_ref().filter(|_| took_seven).map(Part::used),
-        };
-        let merged = Snapshot {
-            captured_at: read_at,
-            five_hour,
-            seven_day,
-            spend_limit,
-            read: ReadTimes {
-                five_hour: five_read,
-                seven_day: seven_read,
-                spend_limit: spend_read,
-            },
-        };
-        (merged, accepted)
     }
 
     /// The measured limits that still apply at `now`. A window whose reset time
@@ -382,27 +230,6 @@ pub fn snapshot_path(usage_dir: &Path) -> PathBuf {
     usage_dir.join("rate_limits.json")
 }
 
-/// Stores the snapshot. Best effort: the statusline must never fail on this.
-pub fn save(usage_dir: &Path, snap: &Snapshot) {
-    if std::fs::create_dir_all(usage_dir).is_err() {
-        return;
-    }
-    let _ = write_atomic_private(&snapshot_path(usage_dir), snap.to_value().to_string());
-}
-
-/// Keeps what the statusline input carries: reads `rate_limits`, lays it over
-/// the stored reading and saves the result. Does nothing when the input is not
-/// JSON or has no usable part. Best effort, like [`save`].
-pub fn remember(usage_dir: &Path, input: &str, now: i64) {
-    if let Some(new) = Snapshot::from_statusline(input, now) {
-        // The history gets the windows this reading changed or confirmed, not
-        // the ones kept from an earlier reading and not a stale figure.
-        let (merged, accepted) = new.merged_over(load(usage_dir), now);
-        save(usage_dir, &merged);
-        super::limits_history::record(usage_dir, accepted.five_hour, accepted.seven_day, now);
-    }
-}
-
 /// The stored snapshot, or `None` when there is none or it is unreadable.
 pub fn load(usage_dir: &Path) -> Option<Snapshot> {
     let text = std::fs::read_to_string(snapshot_path(usage_dir)).ok()?;
@@ -437,7 +264,7 @@ pub struct Sources {
     /// store. Set by the caller that holds the connection (`run::limit_sources`);
     /// empty until then.
     pub rate_limited: Vec<i64>,
-    /// The window readings of `rate_limits.jsonl` as `(window, time, percent)`,
+    /// The window readings of the `limits` table as `(window, time, percent)`,
     /// oldest first. Set by the caller that draws burn-ups
     /// (`run::limit_sources`); empty until then.
     pub history: Vec<(LimitPeriod, i64, f64)>,
@@ -1250,20 +1077,33 @@ mod tests {
     }
 
     #[test]
-    fn the_file_round_trips_and_holds_no_identity() {
+    fn the_file_loads_into_a_snapshot() {
+        // Arrange
         let dir = std::env::temp_dir().join(format!("aetop-limits-{}", std::process::id()));
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""five_hour":{{"used_percentage":5,"resets_at":{}}}"#,
-                NOW + 60
-            )),
-            NOW,
-        )
-        .unwrap();
-        save(&dir, &s);
-        assert_eq!(load(&dir), Some(s));
-        let text = std::fs::read_to_string(snapshot_path(&dir)).unwrap();
-        assert!(!text.contains("model"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = format!(
+            r#"{{"captured_at":{NOW},"five_hour":{{"used_percentage":5.0,"resets_at":{}}},"read":{{"five_hour":{NOW}}}}}"#,
+            NOW + 60
+        );
+        std::fs::write(snapshot_path(&dir), file).unwrap();
+
+        // Act
+        let loaded = load(&dir);
+
+        // Assert
+        let expected = Snapshot {
+            captured_at: NOW,
+            five_hour: Some(Window {
+                used_percentage: 5.0,
+                resets_at: NOW + 60,
+            }),
+            read: ReadTimes {
+                five_hour: Some(NOW),
+                ..ReadTimes::default()
+            },
+            ..Snapshot::default()
+        };
+        assert_eq!(loaded, Some(expected));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(load(&dir), None);
     }
@@ -2166,498 +2006,6 @@ mod tests {
         snap.captured_at = utc_month_bounds(NOW).0 - 1;
         snap.spend_limit.as_mut().unwrap().period = Some(LimitPeriod::Monthly);
         assert_eq!(billed(&old), 77.0);
-    }
-
-    // The merge of a statusline reading over the stored one.
-
-    fn merge_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aetop-limits-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn reading(five: Option<(f64, i64)>, seven: Option<(f64, i64)>) -> String {
-        let part = |name: &str, v: Option<(f64, i64)>| {
-            v.map(|(pct, at)| format!(r#""{name}":{{"used_percentage":{pct},"resets_at":{at}}}"#))
-        };
-        let parts: Vec<String> = [part("five_hour", five), part("seven_day", seven)]
-            .into_iter()
-            .flatten()
-            .collect();
-        format!(r#"{{"rate_limits":{{{}}}}}"#, parts.join(","))
-    }
-
-    fn stored_in(dir: &Path) -> Snapshot {
-        load(dir).unwrap()
-    }
-
-    #[test]
-    fn a_reading_with_one_window_keeps_the_other_as_stored() {
-        let dir = merge_dir("keep");
-        remember(
-            &dir,
-            &reading(Some((10.0, NOW + 3600)), Some((20.0, NOW + 86_400))),
-            NOW,
-        );
-
-        remember(&dir, &reading(None, Some((25.0, NOW + 86_400))), NOW + 60);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour.unwrap().used_percentage, 10.0);
-        assert_eq!(s.seven_day.unwrap().used_percentage, 25.0);
-        assert_eq!(s.read.five_hour, Some(NOW));
-        assert_eq!(s.read.seven_day, Some(NOW + 60));
-        assert_eq!(s.captured_at, NOW + 60);
-    }
-
-    #[test]
-    fn each_window_keeps_its_own_reading_time_and_one_old_part_makes_it_stale() {
-        let dir = merge_dir("stale");
-        let later = NOW + 7 * HOUR;
-        remember(&dir, &reading(Some((10.0, NOW + 10 * HOUR)), None), NOW);
-        remember(&dir, &reading(None, Some((20.0, later + 86_400))), later);
-
-        let s = stored_in(&dir);
-
-        // Both are held, each with the time it was read.
-        assert_eq!(s.read.five_hour, Some(NOW));
-        assert_eq!(s.read.seven_day, Some(later));
-        assert_eq!(s.captured_at, later);
-        assert_eq!(s.oldest_read(), NOW);
-        // The old five hour window, still live, makes the reading stale.
-        assert!(s.is_stale(later));
-        // Without it only the fresh part is left and the reading is fresh.
-        assert!(!Snapshot {
-            five_hour: None,
-            ..s
-        }
-        .is_stale(later));
-    }
-
-    #[test]
-    fn a_dropped_window_leaves_no_read_time_behind() {
-        let dir = merge_dir("dropped");
-        let later = NOW + 7 * HOUR;
-        remember(&dir, &reading(Some((10.0, NOW + 5 * HOUR)), None), NOW);
-        remember(&dir, &reading(None, Some((20.0, later + 86_400))), later);
-
-        let s = stored_in(&dir);
-
-        assert!(s.five_hour.is_none());
-        assert_eq!(s.read.five_hour, None);
-        assert!(!s.is_stale(later));
-    }
-
-    #[test]
-    fn a_stored_window_is_dropped_when_its_reset_time_has_come_and_kept_one_second_before() {
-        for (resets_at, kept) in [(NOW, false), (NOW + 1, true), (NOW - 1, false)] {
-            let dir = merge_dir(&format!("edge{kept}{}", resets_at - NOW));
-            remember(&dir, &reading(Some((10.0, resets_at)), None), NOW - 60);
-
-            remember(&dir, &reading(None, Some((20.0, NOW + 86_400))), NOW);
-
-            assert_eq!(stored_in(&dir).five_hour.is_some(), kept, "{resets_at}");
-        }
-    }
-
-    #[test]
-    fn an_input_with_no_window_or_that_is_not_json_changes_nothing() {
-        let dir = merge_dir("noop");
-        remember(&dir, &reading(Some((10.0, NOW + 3600)), None), NOW);
-        let before = std::fs::read_to_string(snapshot_path(&dir)).unwrap();
-
-        for bad in [r#"{"rate_limits":{}}"#, "not json", r#"{"model":"x"}"#, ""] {
-            remember(&dir, bad, NOW + 60);
-        }
-
-        assert_eq!(
-            std::fs::read_to_string(snapshot_path(&dir)).unwrap(),
-            before
-        );
-    }
-
-    #[test]
-    fn an_unreadable_stored_file_is_replaced_by_the_new_reading_alone() {
-        let dir = merge_dir("broken");
-        std::fs::write(snapshot_path(&dir), "{{{").unwrap();
-
-        remember(&dir, &reading(Some((10.0, NOW + 3600)), None), NOW);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour.unwrap().used_percentage, 10.0);
-        assert!(s.seven_day.is_none());
-    }
-
-    #[test]
-    fn two_writers_that_both_loaded_first_leave_the_last_writers_file() {
-        let dir = merge_dir("race");
-        remember(
-            &dir,
-            &reading(Some((10.0, NOW + 3600)), Some((20.0, NOW + 86_400))),
-            NOW,
-        );
-        // Both load the same stored reading, then save in turn.
-        let base = load(&dir);
-        let a = Snapshot::from_statusline(&reading(Some((11.0, NOW + 3600)), None), NOW + 1)
-            .unwrap()
-            .merged_over(base.clone(), NOW + 1)
-            .0;
-        let b = Snapshot::from_statusline(&reading(None, Some((21.0, NOW + 86_400))), NOW + 2)
-            .unwrap()
-            .merged_over(base, NOW + 2)
-            .0;
-
-        save(&dir, &a);
-        save(&dir, &b);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour.unwrap().used_percentage, 10.0);
-        assert_eq!(s.seven_day.unwrap().used_percentage, 21.0);
-    }
-
-    #[test]
-    fn the_gateway_spend_limit_is_kept_the_same_way() {
-        let dir = merge_dir("spend");
-        let with_spend = format!(
-            r#"{{"rate_limits":{{"spend_limit":{{"used_percentage":10,"resets_at":{},"used_usd":1.0,"limit_usd":10.0,"period":"monthly"}}}}}}"#,
-            NOW + 86_400
-        );
-        remember(&dir, &with_spend, NOW);
-
-        remember(&dir, &reading(Some((5.0, NOW + 3600)), None), NOW + 60);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.spend_limit.unwrap().limit_usd, Some(10.0));
-        assert_eq!(s.read.spend_limit, Some(NOW));
-        assert_eq!(s.five_hour.unwrap().used_percentage, 5.0);
-    }
-
-    // Several sessions share the file and an idle one keeps sending the
-    // numbers from its last reply: within one window only a higher figure may
-    // replace the stored one.
-
-    const WINDOW_END: i64 = NOW + 3 * HOUR;
-    const WEEK_END: i64 = NOW + 86_400;
-
-    fn five_hour_after(dir: &Path, readings: &[f64]) -> Vec<f64> {
-        readings
-            .iter()
-            .enumerate()
-            .map(|(i, pct)| {
-                let at = NOW + i as i64 * 60;
-                remember(dir, &reading(Some((*pct, WINDOW_END)), None), at);
-                stored_in(dir).five_hour.unwrap().used_percentage
-            })
-            .collect()
-    }
-
-    fn history_rows(dir: &Path) -> Vec<(Option<f64>, Option<f64>)> {
-        let text =
-            std::fs::read_to_string(crate::limits_history::history_path(dir)).unwrap_or_default();
-        text.lines()
-            .map(|line| {
-                let v: Value = serde_json::from_str(line).unwrap();
-                (v["five_hour"].as_f64(), v["seven_day"].as_f64())
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_gateway_spend_limit_follows_the_same_newest_reading_rule() {
-        let dir = merge_dir("spend-stale");
-        let spend_reading = |pct: f64, at: i64| {
-            format!(
-                r#"{{"rate_limits":{{"spend_limit":{{"used_percentage":{pct},"resets_at":{at},"used_usd":{pct},"limit_usd":100.0,"period":"monthly"}}}}}}"#
-            )
-        };
-        let month_end = NOW + 20 * 86_400;
-        remember(&dir, &spend_reading(40.0, month_end), NOW);
-
-        remember(&dir, &spend_reading(10.0, month_end), NOW + 60);
-        assert_eq!(stored_in(&dir).spend_limit.unwrap().used_usd, Some(40.0));
-        assert_eq!(stored_in(&dir).read.spend_limit, Some(NOW));
-
-        remember(&dir, &spend_reading(55.0, month_end), NOW + 120);
-        assert_eq!(stored_in(&dir).spend_limit.unwrap().used_usd, Some(55.0));
-    }
-
-    fn spend_json(pct: f64, used: f64, limit: f64, resets_at: i64) -> String {
-        format!(
-            r#"{{"rate_limits":{{"spend_limit":{{"used_percentage":{pct},"resets_at":{resets_at},"used_usd":{used},"limit_usd":{limit},"period":"monthly"}}}}}}"#
-        )
-    }
-
-    #[test]
-    fn the_spend_limit_compares_dollars_when_both_readings_have_them() {
-        let dir = merge_dir("spend-dollars");
-        let month_end = NOW + 20 * 86_400;
-        remember(&dir, &spend_json(40.0, 40.4, 100.0, month_end), NOW);
-
-        // The same rounded percentage with fewer dollars is a stale reading.
-        remember(&dir, &spend_json(40.0, 40.1, 100.0, month_end), NOW + 60);
-        let s = stored_in(&dir);
-        assert_eq!(s.spend_limit.unwrap().used_usd, Some(40.4));
-        assert_eq!(s.read.spend_limit, Some(NOW));
-
-        remember(&dir, &spend_json(40.0, 40.7, 100.0, month_end), NOW + 120);
-        assert_eq!(stored_in(&dir).spend_limit.unwrap().used_usd, Some(40.7));
-    }
-
-    #[test]
-    fn a_raised_spend_limit_in_the_same_period_replaces_the_stored_one() {
-        let dir = merge_dir("spend-limit-raised");
-        let month_end = NOW + 20 * 86_400;
-        remember(&dir, &spend_json(50.0, 50.0, 100.0, month_end), NOW);
-
-        remember(&dir, &spend_json(25.0, 50.0, 200.0, month_end), NOW + 60);
-
-        let s = stored_in(&dir);
-        let spend = s.spend_limit.unwrap();
-        assert_eq!((spend.used_usd, spend.limit_usd), (Some(50.0), Some(200.0)));
-        assert_eq!(s.read.spend_limit, Some(NOW + 60));
-    }
-
-    #[test]
-    fn the_spend_limit_falls_back_to_the_percentage_without_dollars() {
-        let dir = merge_dir("spend-percent");
-        let month_end = NOW + 20 * 86_400;
-        let percent_only = |pct: f64| {
-            format!(
-                r#"{{"rate_limits":{{"spend_limit":{{"used_percentage":{pct},"resets_at":{month_end}}}}}}}"#
-            )
-        };
-        remember(&dir, &percent_only(30.0), NOW);
-
-        remember(&dir, &percent_only(10.0), NOW + 60);
-        assert_eq!(stored_in(&dir).spend_limit.unwrap().used_percentage, 30.0);
-
-        remember(&dir, &percent_only(35.0), NOW + 120);
-        assert_eq!(stored_in(&dir).spend_limit.unwrap().used_percentage, 35.0);
-    }
-
-    #[test]
-    fn an_idle_sessions_lower_reading_never_lowers_the_stored_five_hour_value() {
-        let dir = merge_dir("monotonic");
-
-        let stored = five_hour_after(&dir, &[14.0, 5.0, 15.0, 2.0, 17.0]);
-
-        assert_eq!(stored, [14.0, 14.0, 15.0, 15.0, 17.0]);
-    }
-
-    #[test]
-    fn a_weekly_figure_at_the_cap_survives_an_idle_sessions_lower_one() {
-        let dir = merge_dir("weekly");
-        let mut stored = Vec::new();
-        for (i, pct) in [25.0, 100.0, 25.0, 100.0, 25.0].into_iter().enumerate() {
-            remember(
-                &dir,
-                &reading(None, Some((pct, WEEK_END))),
-                NOW + i as i64 * 60,
-            );
-            stored.push(stored_in(&dir).seven_day.unwrap().used_percentage);
-        }
-
-        assert_eq!(stored, [25.0, 100.0, 100.0, 100.0, 100.0]);
-    }
-
-    #[test]
-    fn a_later_reset_time_is_a_new_window_and_replaces_a_higher_value() {
-        let dir = merge_dir("newer-window");
-        remember(&dir, &reading(Some((90.0, WINDOW_END)), None), NOW);
-
-        remember(
-            &dir,
-            &reading(Some((3.0, WINDOW_END + 5 * HOUR)), None),
-            NOW + 60,
-        );
-
-        let w = stored_in(&dir).five_hour.unwrap();
-        assert_eq!(w.used_percentage, 3.0);
-        assert_eq!(w.resets_at, WINDOW_END + 5 * HOUR);
-    }
-
-    #[test]
-    fn an_earlier_reset_time_is_a_stale_reading_and_is_dropped_while_the_stored_part_is_live() {
-        let dir = merge_dir("older-window");
-        remember(&dir, &reading(Some((20.0, WINDOW_END)), None), NOW);
-
-        remember(
-            &dir,
-            &reading(Some((90.0, WINDOW_END - HOUR)), None),
-            NOW + 60,
-        );
-
-        let s = stored_in(&dir);
-        let w = s.five_hour.unwrap();
-        assert_eq!((w.used_percentage, w.resets_at), (20.0, WINDOW_END));
-        assert_eq!(s.read.five_hour, Some(NOW));
-    }
-
-    #[test]
-    fn a_stored_part_past_its_reset_time_is_replaced_by_a_live_reading() {
-        let dir = merge_dir("past-reset");
-        remember(&dir, &reading(Some((90.0, NOW + 60)), None), NOW);
-        let at = NOW + 120;
-
-        remember(&dir, &reading(Some((5.0, at + HOUR)), None), at);
-
-        let s = stored_in(&dir);
-        let w = s.five_hour.unwrap();
-        assert_eq!((w.used_percentage, w.resets_at), (5.0, at + HOUR));
-        assert_eq!(s.read.five_hour, Some(at));
-    }
-
-    #[test]
-    fn a_stored_part_past_its_reset_time_is_dropped_when_the_reading_lacks_it() {
-        let dir = merge_dir("past-reset-dropped");
-        remember(
-            &dir,
-            &reading(Some((90.0, NOW + 60)), Some((40.0, WEEK_END))),
-            NOW,
-        );
-
-        remember(&dir, &reading(None, Some((41.0, WEEK_END))), NOW + 120);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour, None);
-        assert_eq!(s.seven_day.unwrap().used_percentage, 41.0);
-    }
-
-    #[test]
-    fn a_reading_whose_own_reset_time_has_passed_is_ignored_and_never_recorded() {
-        for (name, incoming_end) in [("same", NOW + 60), ("earlier", NOW + 30)] {
-            let dir = merge_dir(&format!("expired-incoming-{name}"));
-            remember(&dir, &reading(Some((90.0, NOW + 60)), None), NOW);
-            let before = history_rows(&dir);
-            let at = NOW + 120;
-
-            remember(&dir, &reading(Some((100.0, incoming_end)), None), at);
-
-            let s = stored_in(&dir);
-            assert_eq!(s.five_hour, None, "{name}");
-            assert_eq!(s.read.five_hour, None, "{name}");
-            assert_eq!(history_rows(&dir), before, "{name}");
-        }
-    }
-
-    #[test]
-    fn a_stale_reading_of_one_window_still_carries_the_other_window_forward() {
-        let dir = merge_dir("carry");
-        remember(
-            &dir,
-            &reading(Some((30.0, WINDOW_END)), Some((40.0, WEEK_END))),
-            NOW,
-        );
-
-        remember(&dir, &reading(Some((10.0, WINDOW_END)), None), NOW + 60);
-
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour.unwrap().used_percentage, 30.0);
-        assert_eq!(s.seven_day.unwrap().used_percentage, 40.0);
-        assert_eq!(s.read.five_hour, Some(NOW));
-        assert_eq!(s.read.seven_day, Some(NOW));
-    }
-
-    #[test]
-    fn an_equal_figure_refreshes_the_read_time_and_a_lower_one_does_not() {
-        let dir = merge_dir("read-time");
-        remember(&dir, &reading(Some((30.0, WINDOW_END)), None), NOW);
-
-        remember(&dir, &reading(Some((30.0, WINDOW_END)), None), NOW + 60);
-        assert_eq!(stored_in(&dir).read.five_hour, Some(NOW + 60));
-
-        remember(&dir, &reading(Some((12.0, WINDOW_END)), None), NOW + 120);
-        let s = stored_in(&dir);
-        assert_eq!(s.five_hour.unwrap().used_percentage, 30.0);
-        assert_eq!(s.read.five_hour, Some(NOW + 60));
-    }
-
-    #[test]
-    fn a_part_only_stale_readings_touch_goes_stale_on_its_own_clock() {
-        let dir = merge_dir("goes-stale");
-        remember(&dir, &reading(Some((30.0, NOW + 10 * HOUR)), None), NOW);
-        let later = NOW + 7 * HOUR;
-
-        remember(&dir, &reading(Some((10.0, NOW + 10 * HOUR)), None), later);
-
-        assert!(stored_in(&dir).is_stale(later));
-    }
-
-    #[test]
-    fn the_history_gets_only_the_figures_the_reading_changed_or_confirmed() {
-        let dir = merge_dir("history");
-        let gap = crate::limits_history::MIN_GAP_SECONDS;
-        for (i, pct) in [14.0, 5.0, 15.0, 2.0, 17.0].into_iter().enumerate() {
-            remember(
-                &dir,
-                &reading(Some((pct, WINDOW_END)), None),
-                NOW + i as i64 * gap,
-            );
-        }
-
-        assert_eq!(
-            history_rows(&dir),
-            [(Some(14.0), None), (Some(15.0), None), (Some(17.0), None)]
-        );
-    }
-
-    #[test]
-    fn a_lower_figure_of_a_new_window_is_recorded() {
-        let dir = merge_dir("history-new-window");
-        let gap = crate::limits_history::MIN_GAP_SECONDS;
-        remember(&dir, &reading(Some((90.0, WINDOW_END)), None), NOW);
-
-        remember(
-            &dir,
-            &reading(Some((3.0, WINDOW_END + 5 * HOUR)), None),
-            NOW + gap,
-        );
-
-        assert_eq!(history_rows(&dir), [(Some(90.0), None), (Some(3.0), None)]);
-    }
-
-    #[test]
-    fn a_reading_with_one_accepted_figure_records_the_other_as_missing() {
-        let dir = merge_dir("history-partial");
-        let gap = crate::limits_history::MIN_GAP_SECONDS;
-        remember(
-            &dir,
-            &reading(Some((30.0, WINDOW_END)), Some((40.0, WEEK_END))),
-            NOW,
-        );
-
-        remember(
-            &dir,
-            &reading(Some((10.0, WINDOW_END)), Some((45.0, WEEK_END))),
-            NOW + gap,
-        );
-
-        assert_eq!(
-            history_rows(&dir),
-            [(Some(30.0), Some(40.0)), (None, Some(45.0))]
-        );
-    }
-
-    #[test]
-    fn a_fully_rejected_reading_adds_nothing_to_the_history() {
-        let dir = merge_dir("history-rejected");
-        let gap = crate::limits_history::MIN_GAP_SECONDS;
-        remember(
-            &dir,
-            &reading(Some((30.0, WINDOW_END)), Some((40.0, WEEK_END))),
-            NOW,
-        );
-        let before = history_rows(&dir);
-
-        remember(
-            &dir,
-            &reading(Some((10.0, WINDOW_END)), Some((20.0, WEEK_END - HOUR))),
-            NOW + gap,
-        );
-
-        assert_eq!(before.len(), 1);
-        assert_eq!(history_rows(&dir), before);
     }
 
     // Why no limit is shown, the crossings and the comparison in the outputs.

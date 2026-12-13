@@ -493,30 +493,26 @@ mod tests {
         .unwrap()
     }
 
-    fn history_burnup(name: &str, file: &[u8]) -> Burnup {
-        let dir =
-            std::env::temp_dir().join(format!("aetop-burnup-hist-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(crate::limits_history::history_path(&dir), file).unwrap();
-        let mut s = Sources::new(Some(&dir), &dir.join("none.json"), Vec::new(), false);
-        s.history = crate::limits_history::load(&dir);
+    fn history_burnup(history: Vec<(LimitPeriod, i64, f64)>) -> Burnup {
+        let s = Sources {
+            history,
+            ..Sources::default()
+        };
         let l = window(JAN, 40.0);
         burnups_for(&s, &[l], &[], JAN + 4_000).remove(0).unwrap()
     }
 
-    const HISTORY: &str = concat!(
-        "{\"t\":1798761500,\"five_hour\":90,\"seven_day\":5}\n",
-        "{\"t\":1798762200,\"five_hour\":10,\"seven_day\":6}\n",
-        "not a line\n",
-        "{\"t\":1798763100,\"five_hour\":25,\"seven_day\":null}\n",
-        "{\"t\":1798763700,\"five_hour\":15}\n",
-        "{\"t\":1798764600,\"five_hour\":40}\n",
-    );
-
     #[test]
-    fn a_history_file_gives_the_window_its_measured_points() {
-        let b = history_burnup("good", HISTORY.as_bytes());
+    fn stored_readings_give_the_window_its_measured_points() {
+        let weekly = (LimitPeriod::SevenDay, JAN + 100, 77.0);
+        let b = history_burnup(vec![
+            (LimitPeriod::FiveHour, 1798761500, 90.0),
+            weekly,
+            (LimitPeriod::FiveHour, 1798762200, 10.0),
+            (LimitPeriod::FiveHour, 1798763100, 25.0),
+            (LimitPeriod::FiveHour, 1798763700, 15.0),
+            (LimitPeriod::FiveHour, 1798764600, 40.0),
+        ]);
 
         assert_eq!(b.basis, Basis::Readings);
         assert_eq!(
@@ -534,17 +530,11 @@ mod tests {
     }
 
     #[test]
-    fn a_corrupt_or_oversized_history_falls_back_to_the_two_point_line() {
-        let big = HISTORY.repeat(crate::limits_history::MAX_BYTES as usize / HISTORY.len() + 2);
-        for (name, file) in [
-            ("garbage", b"\x00\xff not json\n{".to_vec()),
-            ("big", big.into_bytes()),
-        ] {
-            let b = history_burnup(name, &file);
+    fn no_stored_readings_fall_back_to_the_two_point_line() {
+        let b = history_burnup(Vec::new());
 
-            assert_eq!(b.basis, Basis::Line, "{name}");
-            assert_eq!(b.points, vec![(JAN, 0.0), (JAN + 4_000, 40.0)], "{name}");
-        }
+        assert_eq!(b.basis, Basis::Line);
+        assert_eq!(b.points, vec![(JAN, 0.0), (JAN + 4_000, 40.0)]);
     }
 
     #[test]

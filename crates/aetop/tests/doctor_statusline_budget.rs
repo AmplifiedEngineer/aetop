@@ -125,12 +125,12 @@ fn raw_adds_the_numbers_and_field_types_and_the_plain_report_stays_short() {
 fn a_fresh_statusline_snapshot_with_dollars_is_named_as_the_source() {
     let home = Home::new("gateway", FIXTURE);
     let now = FETCHED + HOUR;
-    let input = format!(
-        r#"{{"rate_limits":{{"five_hour":{{"used_percentage":10,"resets_at":{}}},"spend_limit":{{"used_percentage":82,"resets_at":{},"used_usd":410,"limit_usd":500,"period":"monthly"}}}}}}"#,
+    let snapshot = format!(
+        r#"{{"captured_at":{now},"five_hour":{{"used_percentage":10,"resets_at":{}}},"spend_limit":{{"used_percentage":82,"resets_at":{},"used_usd":410,"limit_usd":500,"period":"monthly"}}}}"#,
         now + HOUR,
         now + 10 * DAY
     );
-    aetop::limits_source::remember(&home.0, &input, now);
+    std::fs::write(aetop::limits_source::snapshot_path(&home.0), snapshot).unwrap();
     let text = home.report(&[], HOUR, true);
     assert!(
         text.contains("  monthly: from the statusline reading (fresh)"),

@@ -4,6 +4,7 @@
 //! The `aetop` commands' shared steps: resolve where the local data
 //! lives, ingest incrementally, render.
 
+use super::aggregate::SECONDS_PER_DAY;
 use super::db::{load_tool_events, load_usage_events, open_db};
 use super::harness;
 use super::ingest::IngestStats;
@@ -166,12 +167,15 @@ pub fn run_summary(
     Ok(text)
 }
 
+/// How far back the burn-up history reaches: the weekly window.
+const HISTORY_REACH_SECONDS: i64 = 7 * SECONDS_PER_DAY;
+
 /// The stored plan limits, the manual budgets from the config and what
 /// Claude Code caches in its config file.
 ///
 /// The 429 times from `since` through `now` come from the usage store and are
 /// left empty when it cannot be read: the marker is a hint, never an error.
-/// The window readings come from `rate_limits.jsonl`.
+/// The window readings for the burn-ups come from the `limits` table.
 pub fn limit_sources(
     paths: &Paths,
     conn: &Connection,
@@ -183,10 +187,13 @@ pub fn limit_sources(
         &paths.claude_json,
         &super::util::paths::home_dir(),
     );
-    sources.history = paths
-        .db
-        .parent()
-        .map_or_else(Vec::new, super::limits_history::load);
+    // The table keeps a week, the longest window a burn-up draws.
+    sources.history = super::limits::store::history_rows(
+        conn,
+        super::harness::claude_code::ID,
+        now.saturating_sub(HISTORY_REACH_SECONDS),
+    )
+    .unwrap_or_default();
     sources.rate_limited = super::telemetry_db::rate_limited_at(conn, since, now.saturating_add(1))
         .unwrap_or_default();
     // Only Claude Code's windows have a place in the budget view today.
@@ -236,6 +243,7 @@ mod claude_dir_tests {
 mod limit_reading_tests {
     use super::*;
     use crate::limits::store::{insert, LimitRow, Source, Window};
+    use crate::limits::LimitPeriod;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -314,5 +322,55 @@ mod limit_reading_tests {
             .query_row("SELECT COUNT(*) FROM limits", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stored, 0);
+    }
+
+    #[test]
+    fn the_burn_up_history_holds_the_stored_claude_code_readings_oldest_first() {
+        // Arrange
+        let paths = crate::util::scratch_paths("limit-history");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+        let weekly = |harness: &str, used_percent: f64, read_at: i64| LimitRow {
+            harness: harness.to_string(),
+            window: Window::SevenDay,
+            source: Source::Token,
+            used_percent,
+            resets_at: NOW + 86_400,
+            read_at,
+        };
+        for row in [
+            weekly("claude-code", 30.0, NOW - 60),
+            weekly("claude-code", 10.0, NOW - 7_200),
+            weekly("claude-code", 20.0, NOW - 3_600),
+            weekly("codex", 99.0, NOW - 30),
+            weekly("claude-code", 1.0, NOW - 7 * 86_400 - 1),
+        ] {
+            insert(&conn, &row).unwrap();
+        }
+
+        // Act
+        let sources = limit_sources(&paths, &conn, 0, NOW);
+
+        // Assert
+        assert_eq!(
+            sources.history,
+            vec![
+                (LimitPeriod::SevenDay, NOW - 7_200, 10.0),
+                (LimitPeriod::SevenDay, NOW - 3_600, 20.0),
+                (LimitPeriod::SevenDay, NOW - 60, 30.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_burn_up_history_of_an_empty_table_is_empty() {
+        // Arrange
+        let paths = crate::util::scratch_paths("limit-history-empty");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+
+        // Act
+        let sources = limit_sources(&paths, &conn, 0, NOW);
+
+        // Assert
+        assert!(sources.history.is_empty());
     }
 }

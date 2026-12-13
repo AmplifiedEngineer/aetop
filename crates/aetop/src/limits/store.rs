@@ -188,6 +188,41 @@ pub fn fresh_rows(conn: &Connection, harness: &str, now: i64) -> Result<Vec<Limi
     Ok(newest)
 }
 
+/// Every stored reading of the five hour and weekly windows of `harness` read
+/// at or after `since`, as `(period, read_at, used_percent)`, oldest first.
+pub fn history_rows(
+    conn: &Connection,
+    harness: &str,
+    since: i64,
+) -> Result<Vec<(LimitPeriod, i64, f64)>, String> {
+    let failed = |e| format!("cannot read the {harness} limit history: {e}");
+    let mut statement = conn
+        .prepare(
+            "SELECT window, read_at, used_percent FROM limits
+             WHERE harness = ?1 AND read_at >= ?2
+             ORDER BY read_at, rowid",
+        )
+        .map_err(failed)?;
+    let found = statement
+        .query_map(params![harness, since], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, f64>(2)?,
+            ))
+        })
+        .map_err(failed)?;
+    let mut history = Vec::new();
+    for found in found {
+        let (window, read_at, used_percent) = found.map_err(failed)?;
+        // A row this build cannot name is left out rather than guessed.
+        if let Some(window) = Window::parse(&window) {
+            history.push((window.period(), read_at, used_percent));
+        }
+    }
+    Ok(history)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,5 +428,69 @@ mod tests {
         assert!(shown.is_empty());
         assert!(!is_fresh(NOW + 1, NOW));
         assert!(is_fresh(NOW - 15 * 60, NOW));
+    }
+
+    #[test]
+    fn history_lists_the_stored_windows_of_one_harness_oldest_first() {
+        // Arrange
+        let conn = table();
+        let week = 7 * 24 * 3_600;
+        let mut codex = reading(Window::SevenDay, Source::Rollout, 99.0, NOW - 50);
+        codex.harness = "codex".to_string();
+        for row in [
+            reading(Window::SevenDay, Source::Token, 30.0, NOW - 10),
+            reading(Window::SevenDay, Source::Token, 10.0, NOW - 3_000),
+            reading(Window::FiveHour, Source::Probe, 5.0, NOW - 2_000),
+            reading(Window::SevenDay, Source::Token, 20.0, NOW - 1_000),
+            codex,
+        ] {
+            insert(&conn, &row).unwrap();
+        }
+
+        // Act
+        let history = history_rows(&conn, HARNESS, NOW - week).unwrap();
+
+        // Assert
+        assert_eq!(
+            history,
+            vec![
+                (LimitPeriod::SevenDay, NOW - 3_000, 10.0),
+                (LimitPeriod::FiveHour, NOW - 2_000, 5.0),
+                (LimitPeriod::SevenDay, NOW - 1_000, 20.0),
+                (LimitPeriod::SevenDay, NOW - 10, 30.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn history_of_an_empty_table_is_empty() {
+        // Arrange
+        let conn = table();
+
+        // Act
+        let history = history_rows(&conn, HARNESS, 0).unwrap();
+
+        // Assert
+        assert!(history.is_empty());
+    }
+
+    #[test]
+    fn history_leaves_out_a_reading_older_than_since() {
+        // Arrange
+        let conn = table();
+        let since = NOW - 7 * 24 * 3_600;
+        for read_at in [since - 1, since] {
+            insert(
+                &conn,
+                &reading(Window::SevenDay, Source::Token, 8.0, read_at),
+            )
+            .unwrap();
+        }
+
+        // Act
+        let history = history_rows(&conn, HARNESS, since).unwrap();
+
+        // Assert
+        assert_eq!(history, vec![(LimitPeriod::SevenDay, since, 8.0)]);
     }
 }

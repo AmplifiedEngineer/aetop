@@ -810,7 +810,6 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::limits_source::Snapshot;
     use std::path::PathBuf;
 
     const NOW: i64 = 1_788_400_000;
@@ -831,6 +830,11 @@ mod tests {
 
         fn json(&self) -> PathBuf {
             self.0.join(".claude.json")
+        }
+
+        /// Writes the statusline snapshot file the doctor reports on.
+        fn write_snapshot(&self, body: &str) {
+            std::fs::write(limits_source::snapshot_path(&self.0), body).unwrap();
         }
     }
 
@@ -1225,15 +1229,11 @@ mod tests {
     #[test]
     fn a_statusline_reading_is_listed_with_its_age_and_windows() {
         let home = Home::new("statusline", &cache_body(NOW * 1000, "null"));
-        let snap = Snapshot {
-            captured_at: NOW - 600,
-            five_hour: Some(Window {
-                used_percentage: 10.0,
-                resets_at: NOW + 3600,
-            }),
-            ..Snapshot::default()
-        };
-        limits_source::save(&home.0, &snap);
+        home.write_snapshot(&format!(
+            r#"{{"captured_at":{},"five_hour":{{"used_percentage":10.0,"resets_at":{}}}}}"#,
+            NOW - 600,
+            NOW + 3600
+        ));
 
         let text = report_of(&home, NOW, false);
 
@@ -1327,18 +1327,11 @@ mod tests {
     #[test]
     fn a_statusline_monthly_limit_is_named_in_the_verdict() {
         let home = Home::new("verdict-measured", &cache_body(NOW * 1000, "null"));
-        let snap = Snapshot {
-            captured_at: NOW - 60,
-            spend_limit: Some(limits_source::Spend {
-                used_percentage: 10.0,
-                resets_at: NOW + 86_400,
-                used_usd: Some(10.0),
-                limit_usd: Some(100.0),
-                period: Some(LimitPeriod::Monthly),
-            }),
-            ..Snapshot::default()
-        };
-        limits_source::save(&home.0, &snap);
+        home.write_snapshot(&format!(
+            r#"{{"captured_at":{},"spend_limit":{{"used_percentage":10.0,"resets_at":{},"used_usd":10.0,"limit_usd":100.0,"period":"monthly"}}}}"#,
+            NOW - 60,
+            NOW + 86_400
+        ));
 
         let text = report_of(&home, NOW, false);
 
