@@ -148,23 +148,28 @@ impl SettingsStore for ConfigSettings<'_> {
     /// Sync turns off first and on last, so a write that stops half way never
     /// leaves sync on with settings the person did not give.
     fn save(&self, settings: &Settings) -> Result<(), String> {
-        let write = |key: &str, value: Value| config::write_key(self.home, key, &value);
-        if !settings.enabled {
-            write(ENABLED_KEY, Value::from(false))?;
-        }
-        if settings.remote.is_none() {
-            config::remove_key(self.home, REMOTE_KEY)?;
-        }
-        write(ACCOUNTS_KEY, Value::from(settings.accounts.clone()))?;
-        write(TOKEN_ENV_KEY, Value::from(settings.token_env.clone()))?;
-        write(RESET_WATERMARK_KEY, Value::from(settings.reset_watermark))?;
-        if let Some(remote) = &settings.remote {
-            write(REMOTE_KEY, Value::from(remote.clone()))?;
-        }
-        if settings.enabled {
-            write(ENABLED_KEY, Value::from(true))?;
-        }
-        Ok(())
+        config::update(self.home, |doc| {
+            if !settings.enabled {
+                config::insert(doc, ENABLED_KEY, Value::from(false));
+            }
+            if settings.remote.is_none() {
+                config::remove(doc, REMOTE_KEY);
+            }
+            config::insert(doc, ACCOUNTS_KEY, Value::from(settings.accounts.clone()));
+            config::insert(doc, TOKEN_ENV_KEY, Value::from(settings.token_env.clone()));
+            config::insert(
+                doc,
+                RESET_WATERMARK_KEY,
+                Value::from(settings.reset_watermark),
+            );
+            if let Some(remote) = &settings.remote {
+                config::insert(doc, REMOTE_KEY, Value::from(remote.clone()));
+            }
+            if settings.enabled {
+                config::insert(doc, ENABLED_KEY, Value::from(true));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -264,6 +269,34 @@ mod tests {
 
     fn stored(paths: &Paths, key: &str) -> Option<serde_json::Value> {
         crate::config::stored_strict(&paths.home, key).unwrap()
+    }
+
+    #[test]
+    fn save_writes_all_five_keys_in_one_call() {
+        // Arrange
+        let paths = paths("sync-save-all");
+        let settings = Settings {
+            remote: Some(REMOTE.to_string()),
+            enabled: true,
+            accounts: vec!["a".to_string()],
+            token_env: "TOKEN_VAR".to_string(),
+            reset_watermark: true,
+        };
+        let store = ConfigSettings { home: &paths.home };
+
+        // Act
+        let saved = store.save(&settings);
+
+        // Assert
+        assert_eq!(saved, Ok(()));
+        assert_eq!(stored(&paths, REMOTE_KEY), Some(Value::from(REMOTE)));
+        assert_eq!(stored(&paths, ENABLED_KEY), Some(Value::from(true)));
+        assert_eq!(stored(&paths, ACCOUNTS_KEY), Some(Value::from(vec!["a"])));
+        assert_eq!(
+            stored(&paths, TOKEN_ENV_KEY),
+            Some(Value::from("TOKEN_VAR"))
+        );
+        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
     }
 
     #[test]
