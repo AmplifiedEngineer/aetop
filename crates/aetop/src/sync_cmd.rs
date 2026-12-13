@@ -145,15 +145,14 @@ impl SettingsStore for ConfigSettings<'_> {
         })
     }
 
-    /// Sync turns off first and on last, so a write that stops half way never
-    /// leaves sync on with settings the person did not give.
+    /// All five keys land in one atomic write, so a failure never leaves a
+    /// half-written set of settings.
     fn save(&self, settings: &Settings) -> Result<(), String> {
         config::update(self.home, |doc| {
-            if !settings.enabled {
-                config::insert(doc, ENABLED_KEY, Value::from(false));
-            }
-            if settings.remote.is_none() {
-                config::remove(doc, REMOTE_KEY);
+            config::insert(doc, ENABLED_KEY, Value::from(settings.enabled));
+            match &settings.remote {
+                Some(remote) => config::insert(doc, REMOTE_KEY, Value::from(remote.clone())),
+                None => config::remove(doc, REMOTE_KEY),
             }
             config::insert(doc, ACCOUNTS_KEY, Value::from(settings.accounts.clone()));
             config::insert(doc, TOKEN_ENV_KEY, Value::from(settings.token_env.clone()));
@@ -162,12 +161,6 @@ impl SettingsStore for ConfigSettings<'_> {
                 RESET_WATERMARK_KEY,
                 Value::from(settings.reset_watermark),
             );
-            if let Some(remote) = &settings.remote {
-                config::insert(doc, REMOTE_KEY, Value::from(remote.clone()));
-            }
-            if settings.enabled {
-                config::insert(doc, ENABLED_KEY, Value::from(true));
-            }
             Ok(())
         })
     }

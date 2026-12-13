@@ -185,6 +185,7 @@ fn a_key_the_user_changed_after_setup_is_left_alone_and_named() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("env.FOO"), "{lines:?}");
     assert!(!lines[0].contains("the-users-own-secret"), "{lines:?}");
+    assert!(lines[0].contains("changed after setup"), "{lines:?}");
 }
 
 #[test]
@@ -751,5 +752,9 @@ fn a_manifest_written_before_accepted_existed_loads_unchanged() {
     assert!(matches!(
         &setup.manifest().entries[0].change,
         Change::Value { written, .. } if *written == json!("W1")
+    ));
+    assert!(matches!(
+        &setup.manifest().entries[0].change,
+        Change::Value { accepted, .. } if accepted.is_empty()
     ));
 }

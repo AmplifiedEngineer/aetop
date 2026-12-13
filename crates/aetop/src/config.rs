@@ -339,6 +339,29 @@ mod tests {
     }
 
     #[test]
+    fn a_failing_update_changes_nothing_and_releases_the_lock() {
+        // Arrange
+        let h = home("cfg-update-err");
+        write_key(&h, "usage.theme", &Value::from("dark")).unwrap();
+        let before = std::fs::read_to_string(config_path(&h)).unwrap();
+
+        // Act
+        let failed = update(&h, |doc| {
+            insert(doc, "usage.theme", Value::from("light"));
+            Err("refused".to_string())
+        });
+        let next = write_key(&h, "usage.weekStart", &Value::from("sunday"));
+
+        // Assert
+        assert_eq!(failed, Err("refused".to_string()));
+        assert_eq!(next, Ok(()));
+        let after = std::fs::read_to_string(config_path(&h)).unwrap();
+        assert!(after.contains("\"dark\""), "{after}");
+        assert!(!after.contains("light"), "{after}");
+        assert_ne!(after, before);
+    }
+
+    #[test]
     fn defaults_apply_when_nothing_is_stored() {
         let h = home("cfg-none");
         assert_eq!(resolve(&h, "usage.theme"), Some(Value::from("default")));
