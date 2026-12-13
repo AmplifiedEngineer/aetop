@@ -11,10 +11,13 @@ pub mod telemetry_env;
 
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
+use crate::account::account_label;
+use crate::ingest::{ingest_claude, IngestStats};
 use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::command::ProcessRunner;
+use crate::util::store::Connection;
 use crate::UsageSource;
 use std::sync::Arc;
 
@@ -45,5 +48,22 @@ impl Harness for ClaudeCode {
 
     fn telemetry(&self) -> Box<dyn TelemetryDecoder> {
         Box::new(telemetry::ClaudeCodeDecoder)
+    }
+
+    fn ingest(
+        &self,
+        paths: &Paths,
+        conn: &Connection,
+        on_batch: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<IngestStats, String> {
+        let source = self.transcripts(paths);
+        crate::backfill::run_once(&*source, conn)?;
+        crate::backfill::run_request_ids_once(&*source, conn)?;
+        if let Some(dir) = paths.db.parent() {
+            crate::session_account::import(conn, dir)?;
+            crate::session_account::repair_joined_keys(conn)?;
+        }
+        let account = account_label(&paths.claude_json);
+        ingest_claude(&*source, &account, conn, on_batch)
     }
 }

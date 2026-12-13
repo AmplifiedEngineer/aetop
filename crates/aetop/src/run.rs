@@ -4,18 +4,14 @@
 //! The `aetop` commands' shared steps: resolve where the local data
 //! lives, ingest incrementally, render.
 
-use super::account::{account_label, UNKNOWN_ACCOUNT};
-use super::backfill;
 use super::db::{load_tool_events, load_usage_events, open_db};
-use super::harness::{self, claude_code, codex};
-use super::ingest::{ingest, ingest_claude, IngestStats};
-use super::limits::poller::store_first_fresh;
+use super::harness;
+use super::ingest::IngestStats;
 use super::limits_source;
 use super::query::Range;
 use super::summary;
-use super::{UsageEvent, UsageSource};
+use super::UsageEvent;
 use crate::util::store::Connection;
-use crate::util::time::SystemClock;
 use std::path::{Path, PathBuf};
 
 /// Where Claude Code's and Codex's data and the usage store live for one home.
@@ -92,41 +88,13 @@ pub fn ingest_into(
 ) -> Result<IngestStats, String> {
     let mut stats = IngestStats::default();
     for harness in harness::registry() {
-        let source = harness.transcripts(paths);
-        let ingested = match harness.id() {
-            claude_code::ID => ingest_claude_code(paths, &*source, conn, on_batch)?,
-            codex::ID if paths.codex_sessions.is_dir() => {
-                let ingested = ingest(&*source, UNKNOWN_ACCOUNT, conn)?;
-                // The rollouts carry the plan windows too, so they are read
-                // with the transcripts instead of on a timer.
-                store_first_fresh(conn, &harness.limits(paths), &SystemClock);
-                ingested
-            }
-            codex::ID => IngestStats::default(),
-            other => return Err(format!("no ingest steps for the harness `{other}`")),
-        };
+        let ingested = harness.ingest(paths, conn, on_batch)?;
         stats.add(&ingested);
     }
     // Telemetry never changes the totals; a failure here leaves transcripts as the source.
     let _ = super::agent_names::resolve_custom(conn, &paths.claude_projects);
     let _ = super::reconcile::reconcile(conn, crate::util::time::now_secs());
     Ok(stats)
-}
-
-fn ingest_claude_code(
-    paths: &Paths,
-    source: &dyn UsageSource,
-    conn: &Connection,
-    on_batch: &mut dyn FnMut(usize, usize) -> bool,
-) -> Result<IngestStats, String> {
-    backfill::run_once(source, conn)?;
-    backfill::run_request_ids_once(source, conn)?;
-    if let Some(dir) = paths.db.parent() {
-        super::session_account::import(conn, dir)?;
-        super::session_account::repair_joined_keys(conn)?;
-    }
-    let account = account_label(&paths.claude_json);
-    ingest_claude(source, &account, conn, on_batch)
 }
 
 /// The account key behind an `--account` value, or `None` without the flag.
