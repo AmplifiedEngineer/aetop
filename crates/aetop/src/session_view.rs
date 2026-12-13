@@ -141,6 +141,7 @@ mod tests {
     fn a_working_or_waiting_state_older_than_six_hours_shows_no_state() {
         let cases = [
             (State::Working, 5 * HOUR + 59 * 60, Some(State::Working)),
+            (State::Working, 6 * HOUR, Some(State::Working)),
             (State::Working, 6 * HOUR + 60, None),
             (State::Working, 7 * HOUR, None),
             (State::Waiting, 5 * HOUR + 59 * 60, Some(State::Waiting)),

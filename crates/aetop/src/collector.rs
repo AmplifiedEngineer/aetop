@@ -29,6 +29,7 @@ use super::telemetry_db::{migrate_up, prune, Pruned, Retention};
 use crate::limits::activity::{keep_alive_while_open, Activity};
 use crate::limits::poller::{Poller, LIMITS_POLL, LIMITS_TICK};
 use crate::limits::source::LimitsSource;
+use crate::session_state;
 use crate::util::atomic::write_atomic_private;
 use crate::util::time::{SharedClock, SystemClock};
 use serde::{Deserialize, Serialize};
@@ -620,6 +621,7 @@ fn run_collect_with(
     write_state(&path, &state)?;
     let retention = Retention::default();
     let _ = prune(&conn, clock.now_secs(), retention, false);
+    let _ = session_state::prune(&conn, clock.now_secs());
     let activity = Activity::new(clock.now_secs());
     let cfg = Config {
         token: Some(token),
@@ -1521,6 +1523,36 @@ pub(crate) mod tests {
         assert!(run_prune(&p, false)
             .unwrap()
             .starts_with("removed 0 requests, 0 tool calls"));
+    }
+
+    #[test]
+    fn starting_the_collector_prunes_a_stale_session_state() {
+        // Arrange
+        let p = paths("collector-start-prunes-session-state");
+        std::fs::create_dir_all(p.db.parent().unwrap()).unwrap();
+        let conn = crate::db::open_db(&p.db).unwrap();
+        migrate_up(&conn).unwrap();
+        let now = crate::util::time::now_secs();
+        let week = session_state::SESSION_STATE_KEEP_DAYS * crate::aggregate::SECONDS_PER_DAY;
+        let status = session_state::Status::Stopped;
+        session_state::upsert(&conn, "stale", "claude-code", status, now - week - 60).unwrap();
+        session_state::upsert(&conn, "fresh", "claude-code", status, now).unwrap();
+        drop(conn);
+
+        // Act
+        let running = Running::start(&p);
+        running.finish().unwrap();
+
+        // Assert
+        let conn = crate::db::open_db(&p.db).unwrap();
+        let ids: Vec<String> = conn
+            .prepare("SELECT session_id FROM session_state ORDER BY session_id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(ids, ["fresh"]);
     }
 
     #[test]
