@@ -7,7 +7,7 @@
 use std::fmt;
 use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
-use std::process::{ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -85,6 +85,9 @@ impl CommandRunner for ProcessRunner {
         if let Some(cwd) = &spec.cwd {
             command.current_dir(cwd);
         }
+        // A group of its own lets a timeout kill the child's descendants too.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn().map_err(|e| match e.kind() {
             ErrorKind::NotFound => RunError::NotFound,
             _ => RunError::Io(e.to_string()),
@@ -101,12 +104,14 @@ impl CommandRunner for ProcessRunner {
                     });
                 }
                 Ok(None) if Instant::now() >= deadline => {
+                    kill_group(&child);
                     let _ = child.kill();
                     let reaped = child.wait().ok();
                     return Err(RunError::TimedOut { reaped });
                 }
                 Ok(None) => std::thread::sleep(POLL),
                 Err(e) => {
+                    kill_group(&child);
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(RunError::Io(e.to_string()));
@@ -115,6 +120,21 @@ impl CommandRunner for ProcessRunner {
         }
     }
 }
+
+/// Kills the child's whole process group, so a grandchild cannot outlive it.
+#[cfg(unix)]
+fn kill_group(child: &Child) {
+    // `Pid` rejects 0 and negative ids, which `kill` would take as groups.
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(_child: &Child) {}
 
 /// Reads the child's output on its own thread, so a full pipe never stalls the
 /// child while the runner waits on it.
@@ -200,5 +220,66 @@ mod tests {
             panic!("expected a timeout with a reaped child, got {result:?}");
         };
         assert!(status.signal().is_some());
+    }
+
+    const GRANDCHILD_GONE_WITHIN: Duration = Duration::from_secs(2);
+
+    /// Whether the process still runs. A zombie counts as gone, since a
+    /// container without a reaping init leaves one behind.
+    fn is_running(pid: rustix::process::Pid) -> bool {
+        if rustix::process::test_kill_process(pid).is_err() {
+            return false;
+        }
+        let stat = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.as_raw_nonzero().get().to_string()])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .unwrap_or_default();
+        !stat.is_empty() && !stat.starts_with('Z')
+    }
+
+    #[test]
+    fn a_grandchild_is_killed_with_a_child_that_times_out() {
+        // Arrange
+        let pid_file =
+            std::env::temp_dir().join(format!("aetop-grandchild-{}", std::process::id()));
+        let spec = CommandSpec {
+            program: PathBuf::from("sh"),
+            args: vec![
+                "-c".to_string(),
+                format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()),
+            ],
+            env: Vec::new(),
+            cwd: None,
+            timeout: Duration::from_millis(500),
+        };
+
+        // Act
+        let result = ProcessRunner.run(&spec);
+
+        // Assert
+        assert!(
+            matches!(result, Err(RunError::TimedOut { .. })),
+            "got {result:?}"
+        );
+        let raw: i32 = std::fs::read_to_string(&pid_file)
+            .expect("the shell should have written the grandchild pid")
+            .trim()
+            .parse()
+            .expect("the grandchild pid should be a number");
+        let _ = std::fs::remove_file(&pid_file);
+        let pid = rustix::process::Pid::from_raw(raw).expect("a valid pid");
+        let deadline = Instant::now() + GRANDCHILD_GONE_WITHIN;
+        while is_running(pid) && Instant::now() < deadline {
+            std::thread::sleep(POLL);
+        }
+        let survived = is_running(pid);
+        if survived {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        assert!(
+            !survived,
+            "grandchild {raw} was still running after the timeout"
+        );
     }
 }
