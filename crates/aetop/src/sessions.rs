@@ -23,7 +23,7 @@ pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<Record>, String> {
                  ORDER BY last_at DESC, session_id LIMIT ?1)
              SELECT r.session_id, e.agent, e.repo, e.branch, r.last_at, r.cost,
                     e.input_tokens + e.cache_read_tokens + e.cache_creation_tokens,
-                    s.state
+                    s.state, s.updated_at
              FROM recent r
              JOIN usage_events e ON e.event_id = (
                  SELECT event_id FROM usage_events
@@ -45,6 +45,7 @@ pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<Record>, String> {
                 cost_usd: r.get(5)?,
                 context_tokens: r.get::<_, i64>(6)?.try_into().unwrap_or_default(),
                 state: stored.as_deref().and_then(State::from_stored),
+                state_at: r.get(8)?,
             })
         })
         .map_err(fail)?;

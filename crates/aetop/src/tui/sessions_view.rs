@@ -96,7 +96,7 @@ impl SessionsView {
     /// stays on the same row number when that session is gone.
     pub fn refresh(&mut self, records: Vec<Record>, now: i64) {
         let keep = self.current().map(|r| r.id.clone());
-        self.records = records;
+        self.records = records.into_iter().map(|r| r.aged(now)).collect();
         self.read_at = Some(now);
         self.error = None;
         self.sort();
@@ -333,6 +333,7 @@ mod tests {
             repo: repo.into(),
             branch: "feat/x".into(),
             state,
+            state_at: state.map(|_| NOW - ago),
             last_activity: NOW - ago,
             context_tokens: 182_000,
             cost_usd: 1.5,

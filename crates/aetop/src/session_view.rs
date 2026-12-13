@@ -4,7 +4,10 @@
 //! The data the terminal view's sessions panel shows: a record per agent
 //! session and the small formatters for it.
 
+use crate::limits::activity::OPEN_SESSION_MAX_HOURS;
+
 const DAY: i64 = 86_400;
+const SECONDS_PER_HOUR: i64 = 3600;
 
 /// What a session's hooks last reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +45,28 @@ pub struct Record {
     pub branch: String,
     /// `None` when no hook has reported for the session.
     pub state: Option<State>,
+    /// When the state was last reported, `None` without a state.
+    pub state_at: Option<i64>,
     pub last_activity: i64,
     /// Prompt size of the newest request: input plus cache read plus cache write.
     pub context_tokens: u64,
     pub cost_usd: f64,
+}
+
+impl Record {
+    /// The record as it reads at `now`: a working or waiting state that no hook
+    /// has refreshed for the open-session limit is dropped, since the turn
+    /// ended without a stop hook.
+    pub fn aged(mut self, now: i64) -> Record {
+        let open = matches!(self.state, Some(State::Working | State::Waiting));
+        let quiet = self
+            .state_at
+            .is_some_and(|at| now - at > OPEN_SESSION_MAX_HOURS * SECONDS_PER_HOUR);
+        if open && quiet {
+            self.state = None;
+        }
+        self
+    }
 }
 
 /// `3m`, `2h`, `4d` since `then`, or `now` under a minute.
@@ -98,5 +119,51 @@ mod tests {
             assert_eq!(State::from_stored(want), Some(state));
         }
         assert_eq!(State::from_stored("crashed"), None);
+    }
+
+    const HOUR: i64 = 3600;
+
+    fn record(state: Option<State>, state_at: Option<i64>) -> Record {
+        Record {
+            id: "s".into(),
+            agent: "claude-code".into(),
+            repo: "r".into(),
+            branch: "b".into(),
+            state,
+            state_at,
+            last_activity: NOW,
+            context_tokens: 0,
+            cost_usd: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_working_or_waiting_state_older_than_six_hours_shows_no_state() {
+        let cases = [
+            (State::Working, 5 * HOUR + 59 * 60, Some(State::Working)),
+            (State::Working, 6 * HOUR + 60, None),
+            (State::Working, 7 * HOUR, None),
+            (State::Waiting, 5 * HOUR + 59 * 60, Some(State::Waiting)),
+            (State::Waiting, 7 * HOUR, None),
+            (State::Stopped, 7 * HOUR, Some(State::Stopped)),
+        ];
+        for (state, ago, want) in cases {
+            // Arrange
+            let r = record(Some(state), Some(NOW - ago));
+            // Act
+            let got = r.aged(NOW).state;
+            // Assert
+            assert_eq!(got, want, "{state:?} {ago}s ago");
+        }
+    }
+
+    #[test]
+    fn a_record_without_a_state_stays_without_one() {
+        // Arrange
+        let r = record(None, None);
+        // Act
+        let got = r.aged(NOW).state;
+        // Assert
+        assert_eq!(got, None);
     }
 }
