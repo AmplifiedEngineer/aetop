@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `playbook usage` and its subcommands: picks the terminal view or the text or
+//! `aetop` and its subcommands: picks the terminal view or the text or
 //! JSON output.
 
 use super::command::UsageCommand;
@@ -10,14 +10,14 @@ use super::period::Period;
 use super::query::{self, Range, WeekStart};
 use super::run::{ingest_new, run_summary, Paths};
 use super::{api, db, tui};
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use std::path::Path;
 use std::time::Duration;
 
 /// How long `usage stop` waits for the collector before it may kill it.
 const STOP_BUDGET: Duration = Duration::from_secs(3);
 
-/// The flags of `playbook usage` itself.
+/// The flags of `aetop` itself.
 pub struct Opts {
     pub json: bool,
     pub summary: bool,
@@ -119,13 +119,17 @@ pub fn run(
         }
         return super::account_cmd::run_on(super::db::open_existing_db(db)?, command);
     }
+    // Settings live in a file of their own, so no data file is needed.
+    if let Some(UsageCommand::Config { command }) = &sub {
+        return super::config_cmd::run(&crate::util::paths::home_dir(), command);
+    }
     // The doctor only reads files, so it runs before the data file is created.
     if let Some(UsageCommand::Doctor { raw }) = sub {
         let usage_dir = paths
             .db
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."));
-        let budgets = super::limits_source::manual_budgets(&super::host::home_dir());
+        let budgets = super::limits_source::manual_budgets(&super::util::paths::home_dir());
         return Ok(super::plan::report(
             &paths.claude_json,
             usage_dir,
@@ -145,7 +149,9 @@ pub fn run(
     super::pricing::install(&paths.price_cache);
     match sub {
         // Answered above, before the data file is created.
-        Some(UsageCommand::Doctor { .. } | UsageCommand::Stop) => Ok(String::new()),
+        Some(UsageCommand::Doctor { .. } | UsageCommand::Stop | UsageCommand::Config { .. }) => {
+            Ok(String::new())
+        }
         Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -228,7 +234,7 @@ const DEFAULT_RANGE: &str = "30d";
 /// The first day of the week, from the `usage.weekStart` config key. Monday
 /// when the key is unset or unreadable.
 pub fn configured_week_start() -> WeekStart {
-    super::host::config_value_now("usage.weekStart")
+    super::config::resolve(&super::util::paths::home_dir(), "usage.weekStart")
         .and_then(|value| value.as_str().and_then(WeekStart::parse))
         .unwrap_or_default()
 }
@@ -250,7 +256,7 @@ mod tests {
 
     fn paths(name: &str) -> Paths {
         let dir = crate::util::scratch_dir(name);
-        crate::host::set_test_home(&dir);
+        crate::util::paths::set_test_home(&dir);
         let mut p = Paths::from_home(&dir);
         p.db = dir.join("usage").join("usage.db");
         p
@@ -263,6 +269,25 @@ mod tests {
             range: None,
             account: None,
         }
+    }
+
+    #[test]
+    fn the_config_command_lists_the_settings_and_creates_no_data_file() {
+        // Arrange
+        let p = paths("entry-config-list");
+        let command = super::super::config_cmd::ConfigCommand::List;
+
+        // Act
+        let out = run(
+            Some(UsageCommand::Config { command }),
+            &no_opts(),
+            &p,
+            false,
+        );
+
+        // Assert
+        assert!(out.is_ok_and(|text| text.contains("usage.theme=")));
+        assert!(!p.db.exists());
     }
 
     #[test]
@@ -415,7 +440,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let p = paths("entry-account-live");
         let live = crate::db::open_db(&p.db).unwrap();
-        let seed = |conn: &playbook_store::Connection| {
+        let seed = |conn: &crate::util::store::Connection| {
             conn.execute(
                 "INSERT INTO usage_events (event_id, timestamp, session_id, account, model, effort,
                     repo, branch, input_tokens, output_tokens, cache_creation_tokens,
@@ -453,7 +478,7 @@ mod tests {
         .unwrap();
         assert!(out.contains("now belong to token:abcd1234"), "{out}");
         let account = |db: &Path| -> String {
-            playbook_store::Connection::open(db)
+            crate::util::store::Connection::open(db)
                 .unwrap()
                 .query_row("SELECT account FROM usage_events", [], |r| r.get(0))
                 .unwrap()
@@ -553,16 +578,11 @@ mod tests {
     fn the_mask_key_cuts_the_account_line_and_the_account_table_of_the_summary() {
         // Arrange
         let p = two_account_store("entry-account-mask");
-        let data = crate::config::root(&crate::host::home_dir()).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn = playbook_store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        conn.execute(
-            "INSERT INTO config VALUES ('global','',?1,'true',1)",
-            ["usage.maskAccount"],
-        )
-        .unwrap();
+        crate::config::put_unchecked(
+            &crate::util::paths::home_dir(),
+            "usage.maskAccount",
+            serde_json::Value::from(true),
+        );
 
         // Act
         let text = summary_text(&p, Some("work@x.io")).unwrap();
@@ -600,7 +620,7 @@ mod tests {
         let json = json_text(&p, Some("nobody")).unwrap_err();
 
         // Assert
-        assert!(summary.contains("playbook usage account list"), "{summary}");
+        assert!(summary.contains("aetop account list"), "{summary}");
         assert_eq!(summary, json);
     }
 

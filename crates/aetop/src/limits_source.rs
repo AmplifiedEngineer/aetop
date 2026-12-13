@@ -418,7 +418,7 @@ pub fn manual_budgets(home: &Path) -> Vec<(LimitPeriod, f64)> {
     ]
     .into_iter()
     .filter_map(|(key, period)| {
-        let value = super::host::config_value(key, home)?;
+        let value = super::config::resolve(home, key)?;
         let usd = value.as_f64().filter(|n| n.is_finite() && *n > 0.0)?;
         Some((period, usd))
     })
@@ -754,9 +754,9 @@ pub fn windows_note(s: &Sources, limits: &[Limit]) -> Option<&'static str> {
         return None;
     }
     Some(if s.account.plan.has_windows() {
-        "5 hour and weekly windows: no recent reading, they appear after a session with the playbook statusline"
+        "5 hour and weekly windows: no recent reading, no statusline has written the shared limits file recently (see docs/rate-limits-file-v1.md)"
     } else {
-        "5 hour and weekly windows: not available for this plan (Pro and Max get them from the playbook statusline)"
+        "5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)"
     })
 }
 
@@ -766,7 +766,7 @@ pub fn plan_label(s: &Sources) -> &'static str {
 }
 
 /// The empty state shown where a limit would be.
-pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and use the playbook statusline to read the plan limits";
+pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and let a statusline write the shared limits file (see docs/rate-limits-file-v1.md)";
 
 /// The oldest event the limits report needs: the start of the previous month,
 /// week and day, whichever is earliest.
@@ -863,17 +863,17 @@ impl Reason {
     pub fn line(self) -> &'static str {
         match self {
             Reason::NoReading => {
-                "no limit reading yet: run a session with the playbook statusline"
+                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)"
             }
             Reason::Stale => {
-                "the last limit reading is over 6 hours old and is not used: run a session with the playbook statusline"
+                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
             }
             Reason::CapUnknown => "cap not reported by Claude Code on this login",
             Reason::WindowsReset => {
-                "the windows of the last reading have reset: run a session with the playbook statusline for a new one"
+                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
             }
             Reason::RateLimitedSeen => {
-                "Claude Code was rate limited, yet it reports no limit: run a session with the playbook statusline"
+                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)"
             }
         }
     }
@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn the_file_round_trips_and_holds_no_identity() {
-        let dir = std::env::temp_dir().join(format!("pb-limits-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-limits-{}", std::process::id()));
         let s = Snapshot::from_statusline(
             &input(&format!(
                 r#""five_hour":{{"used_percentage":5,"resets_at":{}}}"#,
@@ -1493,7 +1493,7 @@ mod tests {
 
         assert_eq!(
             note,
-            Some("5 hour and weekly windows: not available for this plan (Pro and Max get them from the playbook statusline)")
+            Some("5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)")
         );
     }
 
@@ -2041,7 +2041,7 @@ mod tests {
     // The merge of a statusline reading over the stored one.
 
     fn merge_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pb-limits-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-limits-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2559,7 +2559,7 @@ mod tests {
             (
                 Sources { account: max_plan(None), ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: run a session with the playbook statusline",
+                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources::default(),
@@ -2569,17 +2569,17 @@ mod tests {
             (
                 Sources { account: max_plan(Some(stale_cache)), ..Sources::default() },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: run a session with the playbook statusline",
+                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources { snapshot: Some(window_snapshot(0)), ..Sources::default() },
                 Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: run a session with the playbook statusline for a new one",
+                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::RateLimitedSeen),
-                "Claude Code was rate limited, yet it reports no limit: run a session with the playbook statusline",
+                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources { rate_limited: vec![NOW - 60], ..Sources::default() },
@@ -2589,7 +2589,7 @@ mod tests {
             (
                 Sources { snapshot: Some(window_snapshot(0)), rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: run a session with the playbook statusline for a new one",
+                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources {
@@ -2601,12 +2601,12 @@ mod tests {
                     ..Sources::default()
                 },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: run a session with the playbook statusline",
+                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - RATE_LIMIT_RECENT_SECONDS - 1], ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: run a session with the playbook statusline",
+                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources { snapshot: Some(window_snapshot(3600)), ..Sources::default() },

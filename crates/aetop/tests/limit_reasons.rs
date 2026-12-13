@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbtop --json` exits 0 and names why no limit comes from Claude, for each
+//! `aetop --json` exits 0 and names why no limit comes from Claude, for each
 //! reason word, from a home seeded with the files that cause it.
 
 use std::path::PathBuf;
@@ -20,9 +20,9 @@ fn now() -> i64 {
 }
 
 fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("pb-reasons-{}-{tag}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("aetop-reasons-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
-    let data = home.join(".config/ae/playbook/data");
+    let data = home.join(".config/ae/aetop");
     std::fs::create_dir_all(&data).expect("create the data folder");
     if let Some(body) = claude_json {
         std::fs::write(home.join(".claude.json"), body).expect("write .claude.json");
@@ -34,10 +34,10 @@ fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> 
 }
 
 fn reason_of(home: &PathBuf) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_pbtop"))
+    let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--json")
         .env("HOME", home)
-        .env_remove("PLAYBOOK_TELEMETRY_TZ")
+        .env_remove("AETOP_TZ")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CONFIG_HOME")
@@ -87,9 +87,8 @@ fn each_reason_word_comes_out_of_the_binary_with_exit_zero() {
 fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
     let t = now();
     let home = home("429", Some(format!("{{{MAX_5X}}}")), None);
-    let conn = playbook_telemetry::db::open_db(&playbook_telemetry::data::usage_db(&home))
-        .expect("open the store");
-    let err = playbook_telemetry::telemetry_db::TelemetryError {
+    let conn = aetop::db::open_db(&aetop::data::usage_db(&home)).expect("open the store");
+    let err = aetop::telemetry_db::TelemetryError {
         session_id: "s1".into(),
         sequence: 1,
         timestamp: t - 60,
@@ -97,7 +96,7 @@ fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
         attempt: 1,
         ..Default::default()
     };
-    playbook_telemetry::telemetry_db::insert_error(&conn, &err).expect("store the 429");
+    aetop::telemetry_db::insert_error(&conn, &err).expect("store the 429");
     drop(conn);
 
     assert_eq!(reason_of(&home), "rate-limited-seen");

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The monthly dollar figure the statusline budget line reports, and the one
-//! `playbook usage doctor` explains. One function decides it, so the two never
+//! `aetop doctor` explains. One function decides it, so the two never
 //! disagree.
 //!
 //! Order of sources for the amount used and the limit Claude reports:

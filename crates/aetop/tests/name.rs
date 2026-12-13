@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! `pbtop` is the one standalone command, and it names itself `pbtop` under
-//! any file name (ADR 0041).
+//! `aetop` is the one standalone command, and it names itself `aetop` under
+//! any file name.
 
 use std::process::Command;
 
 #[test]
-fn pbtop_prints_its_version_under_its_own_name() {
+fn aetop_prints_its_version_under_its_own_name() {
     // Act
-    let out = Command::new(env!("CARGO_BIN_EXE_pbtop"))
+    let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--version")
         .output()
         .expect("spawn");
@@ -18,22 +18,22 @@ fn pbtop_prints_its_version_under_its_own_name() {
     assert!(out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        format!("pbtop {}", env!("CARGO_PKG_VERSION"))
+        format!("aetop {}", env!("CARGO_PKG_VERSION"))
     );
 }
 
 #[test]
-fn a_copy_under_the_old_long_name_still_calls_itself_pbtop() {
+fn a_copy_under_another_file_name_still_calls_itself_aetop() {
     // Arrange
-    let dir = std::env::temp_dir().join(format!("pbtop-name-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("aetop-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
     let name = if cfg!(windows) {
-        "playbook-telemetry.exe"
+        "renamed-copy.exe"
     } else {
-        "playbook-telemetry"
+        "renamed-copy"
     };
     let copy = dir.join(name);
-    std::fs::copy(env!("CARGO_BIN_EXE_pbtop"), &copy).expect("copy");
+    std::fs::copy(env!("CARGO_BIN_EXE_aetop"), &copy).expect("copy");
 
     // Act
     let help = Command::new(&copy).arg("--help").output().expect("spawn");
@@ -42,8 +42,7 @@ fn a_copy_under_the_old_long_name_still_calls_itself_pbtop() {
 
     // Assert
     let help = String::from_utf8_lossy(&help.stdout);
-    assert!(help.contains("Usage: pbtop"), "{help}");
-    assert!(!help.contains("playbook-telemetry"), "{help}");
+    assert!(help.contains("Usage: aetop"), "{help}");
     let err = String::from_utf8_lossy(&bad.stderr);
-    assert!(err.contains("Usage: pbtop"), "{err}");
+    assert!(err.contains("Usage: aetop"), "{err}");
 }

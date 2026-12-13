@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
+
+//! The small generic helpers the tool needs: the clock, private file writes,
+//! and a bounded `git` call.
+
+#[cfg(any(unix, test))]
+use std::time::Duration;
+
+/// How often [`within`] checks its condition.
+#[cfg(any(unix, test))]
+const POLL: Duration = Duration::from_millis(50);
+
+/// Polls `done` every `POLL` until `bound`, checking it before the deadline so
+/// a condition met on the last poll still counts.
+#[cfg(any(unix, test))]
+pub(crate) fn within(bound: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + bound;
+    loop {
+        if done() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+pub mod atomic;
+pub mod paths;
+pub mod store;
+pub mod time;
+
+/// A bounded `git` call.
+pub mod git {
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    /// Trimmed stdout of `git -C dir <args>`. `None` when git cannot start,
+    /// exits non-zero or takes longer than five seconds.
+    pub fn output(dir: &Path, args: &[&str]) -> Option<String> {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let started = Instant::now();
+        loop {
+            match child.try_wait().ok()? {
+                Some(_) => break,
+                None if started.elapsed() > TIMEOUT => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        let out = child.wait_with_output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_failing_command_reads_as_none() {
+            let dir = std::env::temp_dir();
+            assert_eq!(output(&dir, &["definitely-not-a-git-command"]), None);
+        }
+
+        #[test]
+        fn a_missing_directory_reads_as_none() {
+            let missing = std::env::temp_dir().join("aetop-no-such-dir");
+            assert_eq!(output(&missing, &["--version"]), None);
+        }
+    }
+}
+
+/// A unique scratch path for tests. Not created by this call.
+#[cfg(test)]
+pub(crate) fn scratch_dir(tag: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    // A scratch folder is not removed after a run, and a process id comes
+    // back after enough forks, so the id alone could name a folder an
+    // earlier run left behind. The start time tells the two runs apart.
+    static STARTED: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+    let started = STARTED.get_or_init(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    });
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "aetop-test-{}-{started}-{tag}-{n}",
+        std::process::id()
+    ))
+}
+
+/// How long a test waits for a file lock it has released to read as free.
+#[cfg(test)]
+pub(crate) const UNLOCK_BOUND: Duration = Duration::from_secs(10);
+
+/// Waits until nobody holds a lock on `path`. A thread of the same test
+/// process that spawns a child lends it a copy of every open file until the
+/// child execs, and a copy keeps an `flock` after its owner closed the file.
+/// A lock a test has released therefore reads as free only once the copy is
+/// gone, which takes longer on a loaded machine.
+#[cfg(test)]
+pub(crate) fn wait_unlocked(path: &std::path::Path) -> bool {
+    within(UNLOCK_BOUND, || {
+        std::fs::File::open(path).is_ok_and(|f| f.try_lock().is_ok())
+    })
+}
+
+/// Paths under a fresh scratch home, with the database inside it.
+#[cfg(test)]
+pub(crate) fn scratch_paths(name: &str) -> crate::run::Paths {
+    let dir = scratch_dir(name);
+    let mut p = crate::run::Paths::from_home(&dir);
+    p.db = dir.join("usage").join("usage.db");
+    p
+}

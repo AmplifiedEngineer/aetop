@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The tab layout of pbtop: which tabs exist and which panels each one shows.
+//! The tab layout of aetop: which tabs exist and which panels each one shows.
 //! The layout is a plain text line in the `usage.ui.layout` config key, for
 //! example `Charts=spend,tokens;Numbers=models,breakdown,projection`. Anything
 //! that does not parse falls back to the default layout, so a bad value never
-//! stops pbtop from starting.
+//! stops aetop from starting.
 
 use super::app::{ProjectsView, SpendView};
 
@@ -380,7 +380,7 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
 }
 
 impl Layout {
-    /// One tab with the panels of the single screen pbtop had before tabs, which
+    /// One tab with the panels of the single screen aetop had before tabs, which
     /// is every panel except Projection, Burnup, Hourly and the pinned view words.
     pub fn classic() -> Layout {
         Layout {

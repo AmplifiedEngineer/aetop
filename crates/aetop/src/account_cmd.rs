@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The text of `playbook usage account ...`.
+//! The text of `aetop account ...`.
 
 use crate::account_move::{self as mv, Scope};
 use crate::account_sessions as sess;
 use crate::account_store as store;
 use crate::command::AccountCommand;
 use crate::run::Paths;
-use playbook_store::Connection;
+use crate::util::store::Connection;
 
 const WEEK: i64 = 7 * 86_400;
 
@@ -103,7 +103,7 @@ pub fn run_on(conn: Connection, command: &AccountCommand) -> Result<String, Stri
             Ok(
                 match mv::assign(&conn, scope, &target, was.as_deref(), now)? {
                     Some((id, m)) => format!(
-                        "move {id}: {} events (${:.2}) and {} skill and agent records {what} {span} now belong to {target}.\nUndo with: playbook usage account undo {id}",
+                        "move {id}: {} events (${:.2}) and {} skill and agent records {what} {span} now belong to {target}.\nUndo with: aetop account undo {id}",
                         m.events, m.cost_usd, m.tool_events
                     ),
                     None => {

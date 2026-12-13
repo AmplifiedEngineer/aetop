@@ -49,7 +49,7 @@ fn last_segment(path: &str) -> String {
 
 /// Rules that need no filesystem, so they also work once a worktree is gone:
 /// a `.claude/worktrees/<name>` or `.git/<anything>` path belongs to the repo
-/// above it, and playbook's own `repos/<owner>/<repo>/...` storage names it.
+/// above it.
 fn repo_from_markers(cwd: &str) -> Option<String> {
     for marker in [CLAUDE_WORKTREES, GIT_DIR] {
         if let Some((root, _)) = cwd.split_once(marker) {
@@ -59,10 +59,7 @@ fn repo_from_markers(cwd: &str) -> Option<String> {
     if let Some(root) = cwd.strip_suffix(GIT_DIR_END) {
         return named(last_segment(root));
     }
-    let (_, rest) = cwd.split_once(super::host::repos_marker()?)?;
-    let mut parts = rest.split('/');
-    let _owner = parts.next()?;
-    named(parts.next()?.to_string())
+    None
 }
 
 fn named(name: String) -> Option<String> {
@@ -119,14 +116,10 @@ mod tests {
     #[test]
     fn markers_name_the_repo_for_deleted_worktrees() {
         let cases = [
-            ("/w/org/playbook/.claude/worktrees/agent-a165f", "playbook"),
+            ("/w/org/app/.claude/worktrees/agent-a165f", "app"),
             ("/w/org/ward/.git/review-worktrees/154-52560ea", "ward"),
             ("/w/org/ward/.git/review-worktrees/12-a/worker", "ward"),
             ("/w/org/ward/.git", "ward"),
-            (
-                "/h/.config/ae/playbook/repos/pe/playbook/wt-1/src",
-                "playbook",
-            ),
             ("/w/org/x/.claude/worktrees/enterprise-hardening/wu-1", "x"),
         ];
         for (cwd, want) in cases {

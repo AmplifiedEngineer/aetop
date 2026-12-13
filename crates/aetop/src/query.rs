@@ -9,7 +9,7 @@ use super::aggregate::civil_from_days;
 use super::db;
 use super::telemetry_db::RowScope;
 use super::{ToolInvocationEvent, UsageEvent};
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use std::collections::BTreeMap;
 
 /// The day a calendar week starts on. Monday is the default.
@@ -350,7 +350,7 @@ const HIDDEN_PLUGIN_SKILL: &str = "third-party";
 /// request made while a skill was active carries its name; the rest are not
 /// part of any skill row. Claude Code reports a skill of a plugin that is not
 /// an official one as `third-party`, the real name is hidden unless tool
-/// details are logged, which playbook's setup asks about. Data from before
+/// details are logged, which Claude Code's `OTEL_LOG_TOOL_DETAILS` setting turns on. Data from before
 /// that, or from a user who said no, still has the row, so it is relabeled
 /// and does not read as a skill with that name.
 pub fn load_skills(
@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     fn transcript_db(tag: &str) -> (Connection, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("pbtop-q-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-q-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::open_db(&dir.join("usage.db")).unwrap();

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The JSON behind `playbook usage --json`: totals, every grouping, tool
+//! The JSON behind `aetop --json`: totals, every grouping, tool
 //! counts, the live view and the period comparison. Built from the same
 //! aggregation the terminal summary uses.
 

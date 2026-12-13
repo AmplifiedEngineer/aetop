@@ -15,7 +15,7 @@
 //! the prefix `token:`. It cannot be turned back into the token.
 
 use crate::account_store::err;
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::Path;
@@ -45,7 +45,7 @@ const LOG: &str = "session-accounts.log";
 const OFFSET: &str = "session-accounts-offset";
 /// The log marker for a session that used the signed in account.
 const SIGNED_IN: &str = "-";
-const DOMAIN: &str = "playbook-account-v1:";
+const DOMAIN: &str = "amplifiedengineer-account-v1:";
 
 /// `token:` and 8 hex digits that identify `token` without revealing it.
 pub fn fingerprint(token: &str) -> String {
@@ -117,7 +117,7 @@ pub fn import(conn: &Connection, dir: &Path) -> Result<usize, String> {
 }
 
 /// A line from before lines were timed: it replaces the whole-session span.
-fn save_legacy(conn: &Connection, session: &str, key: &str) -> playbook_store::Result<usize> {
+fn save_legacy(conn: &Connection, session: &str, key: &str) -> crate::util::store::Result<usize> {
     if key == SIGNED_IN {
         conn.execute(
             "DELETE FROM session_account_spans WHERE session_id = ?1 AND since = ?2",
@@ -135,7 +135,7 @@ fn save_span(
     session: &str,
     key: &str,
     since: i64,
-) -> playbook_store::Result<usize> {
+) -> crate::util::store::Result<usize> {
     if key == SIGNED_IN {
         return Ok(0);
     }
@@ -276,7 +276,7 @@ mod tests {
             "{a}"
         );
         // A fixed vector: a change here would split every stored account.
-        assert_eq!(fingerprint("abc"), "token:4243ddb1");
+        assert_eq!(fingerprint("abc"), "token:29350e97");
     }
 
     fn account(conn: &Connection, session: &str, ts: i64) -> Option<String> {

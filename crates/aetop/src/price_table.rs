@@ -14,7 +14,7 @@
 //! longer keys and are dropped, so a lookup always lands on the bare key.
 //!
 //! Regenerate the checked-in copy from a full download with
-//! `LITELLM_FULL_JSON=<file> cargo test -p playbook-telemetry --lib regenerate_snapshot -- --ignored`.
+//! `LITELLM_FULL_JSON=<file> cargo test -p aetop --lib regenerate_snapshot -- --ignored`.
 
 use crate::pricing::Tokens;
 use serde_json::{Map, Value};

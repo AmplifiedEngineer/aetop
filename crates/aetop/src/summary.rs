@@ -16,7 +16,7 @@ const RECENT_DAYS: usize = 14;
 const TOP_TOOLS: usize = 10;
 
 const EMPTY_MESSAGE: &str =
-    "No usage recorded yet. Run a Claude Code session, then run `playbook usage` again.";
+    "No usage recorded yet. Run a Claude Code session, then run `aetop` again.";
 
 fn group_table(out: &mut String, title: &str, groups: &[Group]) {
     let _ = writeln!(out, "\nBy {title}");
@@ -47,7 +47,7 @@ fn tool_list(out: &mut String, title: &str, counts: &[(String, u64)]) {
 }
 
 /// The accounts as `(key, name)` pairs. Passing them to a render function
-/// masks the account table the way the pbtop header does.
+/// masks the account table the way the aetop header does.
 pub type MaskChoices<'a> = Option<&'a [(String, String)]>;
 
 /// Rewrites each account key to its header text, so an unnamed email shows only

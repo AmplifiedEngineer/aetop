@@ -8,7 +8,7 @@
 //! database opens, so every insert stamps it in SQL without carrying the id
 //! through each call.
 
-use playbook_store::{Connection, OptionalExtension};
+use crate::util::store::{Connection, OptionalExtension};
 
 /// The tables whose rows each belong to one machine.
 pub const MACHINE_TABLES: [&str; 6] = [

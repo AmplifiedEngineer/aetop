@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The Sessions management view (ADR-0024, stage 2): a full screen table of
-//! recent sessions over the same records as `playbook sessions`. It is read
+//! recent sessions over the same records the Sessions panel will read. It is read
 //! only. A suggestion is shown for the selected session and nothing is ever
 //! done to a session, a worktree or a pane from here.
 //!
@@ -443,8 +443,8 @@ mod tests {
         let mut view = SessionsView::default();
         view.refresh(
             vec![
-                record("aaaaaaaa11", "playbook", State::Working, 30, false),
-                record("bbbbbbbb22", "playbook", State::Done, 7200, true),
+                record("aaaaaaaa11", "projects", State::Working, 30, false),
+                record("bbbbbbbb22", "projects", State::Done, 7200, true),
                 record("cccccccc33", "other", State::Done, 9000, false),
             ],
             NOW,
@@ -468,7 +468,7 @@ mod tests {
             "order: activity",
             "working",
             "aaaaaaaa",
-            "playbook",
+            "projects",
             "feat/536-x",
             "536 (cc)",
             "PR #540 merged",
@@ -508,7 +508,7 @@ mod tests {
         let records = states
             .iter()
             .enumerate()
-            .map(|(i, state)| record(&format!("s{i}"), "playbook", *state, 10, false))
+            .map(|(i, state)| record(&format!("s{i}"), "projects", *state, 10, false))
             .collect();
         view.refresh(records, NOW);
         view.order = Order::State;
@@ -530,19 +530,19 @@ mod tests {
     #[test]
     fn every_state_draws_its_label_in_the_row() {
         let rows = [
-            (State::Working, "│working aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Waiting, "│waiting aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Idle, "│idle    aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Stale, "│stale   aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Done, "│done    aaaaaaaa playbook         feat/536-x                   536 (cc)               PR #540 merged     now   182k   $1.50     │"),
-            (State::Crashed, "│crashed aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
-            (State::Closed, "│closed  aaaaaaaa playbook         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Working, "│working aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Waiting, "│waiting aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Idle, "│idle    aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Stale, "│stale   aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Done, "│done    aaaaaaaa projects         feat/536-x                   536 (cc)               PR #540 merged     now   182k   $1.50     │"),
+            (State::Crashed, "│crashed aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
+            (State::Closed, "│closed  aaaaaaaa projects         feat/536-x                   536 (cc)               issue #536?        now   182k   $1.50     │"),
         ];
         for (state, want) in rows {
             // Arrange
             let mut view = SessionsView::default();
             view.refresh(
-                vec![record("aaaaaaaa11", "playbook", state, 30, false)],
+                vec![record("aaaaaaaa11", "projects", state, 30, false)],
                 NOW,
             );
             // Act
@@ -559,7 +559,7 @@ mod tests {
         view.key(key(KeyCode::Char('v')));
         assert_eq!(view.order, Order::Repo);
         let repos: Vec<&str> = view.records().iter().map(|r| r.repo.as_str()).collect();
-        assert_eq!(repos, ["other", "playbook", "playbook"]);
+        assert_eq!(repos, ["other", "projects", "projects"]);
     }
 
     #[test]
@@ -587,7 +587,7 @@ mod tests {
         let mut next = view.records().to_vec();
         next.insert(
             0,
-            record("dddddddd44", "playbook", State::Working, 5, false),
+            record("dddddddd44", "projects", State::Working, 5, false),
         );
         view.refresh(next, NOW + 30);
         assert_eq!(view.records()[view.selected].id, id);

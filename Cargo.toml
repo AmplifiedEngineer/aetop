@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+
+[workspace]
+resolver = "2"
+members = ["crates/aetop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+# Curated lints, run with `-D warnings` in CI. Deliberately not all of
+# `clippy::pedantic`. The `unwrap_used` and `expect_used` lints cover only
+# non-test code, so they run from the justfile and CI as a separate step.
+[workspace.lints.clippy]
+uninlined_format_args = "warn"
+manual_let_else = "warn"
+
+# Items that no other crate can reach stay pub(crate), so dead_code sees them.
+[workspace.lints.rust]
+# No unsafe code anywhere. forbid, unlike deny, cannot be lifted by an `#[allow]`.
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+
+# Measured 2026-10-09 on macOS arm64: 10.0 MB without a profile, 8.2 MB with
+# strip and thin LTO at opt-level 3, 5.8 MB with opt-level s and fat LTO, with no
+# slowdown on the hooks. panic stays unwind: abort would change the exit code of
+# a panicking hook from 101 to 134.
+[profile.release]
+opt-level = "s"
+strip = true
+lto = "fat"
+codegen-units = 1
+
+# SQLite is C code that debug builds compile with -O0. Hooks and tests open the
+# config database on every run, so build it optimized in dev and test profiles.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

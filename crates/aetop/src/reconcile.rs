@@ -18,7 +18,7 @@
 //!
 //! Never double counted: one source per session, and the totals in `--json`,
 //! `--summary` and the terminal view always sum the transcript rows, priced by
-//! playbook, so their meaning and UTC bucketing do not change. A `Complete`
+//! aetop, so their meaning and UTC bucketing do not change. A `Complete`
 //! session has verified totals, which makes its telemetry rows a valid
 //! per agent split of the same total. Telemetry rows are deduplicated by
 //! (session id, request id) when stored.
@@ -28,7 +28,7 @@
 
 use super::db::load_transcript_events_of_sessions;
 use super::telemetry_db::{set_session_source, Source};
-use playbook_store::{params, Connection};
+use crate::util::store::{params, Connection};
 
 /// Tokens may differ by this share of the transcript total.
 pub const TOKEN_TOLERANCE: f64 = 0.01;

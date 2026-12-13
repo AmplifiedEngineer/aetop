@@ -4,7 +4,7 @@
 //! Gives telemetry rows the real agent name.
 //!
 //! Claude Code reports an agent from a plugin that is not official as
-//! `custom`, so `playbook:reviewer` and the other playbook agents land in
+//! `custom`, so `tools:reviewer` and the other plugin agents land in
 //! `telemetry_requests.agent_name` as `custom`. The transcripts keep the real
 //! name: each subagent has `<session>/subagents/agent-<id>.meta.json` with
 //! `agentType`, and its transcript lines carry the same `requestId` that the
@@ -17,7 +17,7 @@
 
 use crate::claude_code::read_lines;
 use crate::otlp::safe_text;
-use playbook_store::{params, Connection};
+use crate::util::store::{params, Connection};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -226,7 +226,7 @@ mod tests {
             &dir,
             SESSION,
             "a5768ef9aeb956008",
-            "playbook:auditor",
+            "tools:auditor",
             &[
                 "req_011CgNdsCckhbg1JtfoAhChQ",
                 "req_011CgNdsnd9kWnkWnnw8VPMe",
@@ -238,11 +238,11 @@ mod tests {
         assert_eq!(changed, 2);
         assert_eq!(
             agent_of(&conn, "req_011CgNdsCckhbg1JtfoAhChQ"),
-            "playbook:auditor"
+            "tools:auditor"
         );
         assert_eq!(
             agent_of(&conn, "req_011CgNdsnd9kWnkWnnw8VPMe"),
-            "playbook:auditor"
+            "tools:auditor"
         );
         let _ = fs::remove_dir_all(dir);
     }
@@ -253,13 +253,13 @@ mod tests {
         let dir = root("agent-names-two");
         row(&conn, SESSION, "req_a", "custom");
         row(&conn, SESSION, "req_b", "custom");
-        subagent(&dir, SESSION, "a1", "playbook:reviewer", &["req_a"]);
-        subagent(&dir, SESSION, "a2", "playbook:critic", &["req_b"]);
+        subagent(&dir, SESSION, "a1", "tools:reviewer", &["req_a"]);
+        subagent(&dir, SESSION, "a2", "tools:critic", &["req_b"]);
 
         resolve_custom(&conn, &dir).unwrap();
 
-        assert_eq!(agent_of(&conn, "req_a"), "playbook:reviewer");
-        assert_eq!(agent_of(&conn, "req_b"), "playbook:critic");
+        assert_eq!(agent_of(&conn, "req_a"), "tools:reviewer");
+        assert_eq!(agent_of(&conn, "req_b"), "tools:critic");
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -270,7 +270,7 @@ mod tests {
         row(&conn, SESSION, "req_named", "Explore");
         row(&conn, SESSION, "req_missing", "custom");
         row(&conn, "other-session", "req_other", "custom");
-        subagent(&dir, SESSION, "a1", "playbook:reviewer", &["req_named"]);
+        subagent(&dir, SESSION, "a1", "tools:reviewer", &["req_named"]);
 
         let changed = resolve_custom(&conn, &dir).unwrap();
 
@@ -298,7 +298,7 @@ mod tests {
         let conn = conn();
         let dir = root("agent-names-not-custom");
         row(&conn, SESSION, "req_a", "Explore");
-        subagent(&dir, SESSION, "a1", "playbook:reviewer", &["req_a"]);
+        subagent(&dir, SESSION, "a1", "tools:reviewer", &["req_a"]);
 
         assert_eq!(resolve_custom(&conn, &dir).unwrap(), 0);
         assert_eq!(agent_of(&conn, "req_a"), "Explore");
@@ -310,7 +310,7 @@ mod tests {
         let conn = conn();
         let dir = root("agent-names-again");
         row(&conn, SESSION, "req_a", "custom");
-        subagent(&dir, SESSION, "a1", "playbook:fact-checker", &["req_a"]);
+        subagent(&dir, SESSION, "a1", "tools:fact-checker", &["req_a"]);
 
         assert_eq!(resolve_custom(&conn, &dir).unwrap(), 1);
         assert_eq!(resolve_custom(&conn, &dir).unwrap(), 0);
@@ -328,7 +328,7 @@ mod tests {
         fs::create_dir_all(&escaped).unwrap();
         fs::write(
             escaped.join("agent-x.meta.json"),
-            r#"{"agentType":"playbook:evil"}"#,
+            r#"{"agentType":"tools:evil"}"#,
         )
         .unwrap();
         fs::write(
@@ -365,7 +365,7 @@ mod tests {
             (
                 "oversized",
                 Some(format!(
-                    r#"{{"agentType":"playbook:big","pad":"{}"}}"#,
+                    r#"{{"agentType":"tools:big","pad":"{}"}}"#,
                     "a".repeat(20_000)
                 )),
             ),
@@ -394,7 +394,7 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(
             sub.join("agent-1.meta.json"),
-            r#"{"agentType":"playbook:reviewer"}"#,
+            r#"{"agentType":"tools:reviewer"}"#,
         )
         .unwrap();
 
@@ -409,13 +409,7 @@ mod tests {
         let dir = root("agent-names-wanted");
         row(&conn, SESSION, "req_a", "custom");
         row(&conn, SESSION, "req_b", "Explore");
-        subagent(
-            &dir,
-            SESSION,
-            "a1",
-            "playbook:reviewer",
-            &["req_a", "req_b"],
-        );
+        subagent(&dir, SESSION, "a1", "tools:reviewer", &["req_a", "req_b"]);
 
         assert_eq!(resolve_custom(&conn, &dir).unwrap(), 1);
         assert_eq!(agent_of(&conn, "req_b"), "Explore");
@@ -431,12 +425,12 @@ mod tests {
             &paths.claude_projects,
             SESSION,
             "a1",
-            "playbook:critic",
+            "tools:critic",
             &["req_a"],
         );
 
         crate::run::ingest_into(&paths, &conn, &mut |_, _| true).unwrap();
 
-        assert_eq!(agent_of(&conn, "req_a"), "playbook:critic");
+        assert_eq!(agent_of(&conn, "req_a"), "tools:critic");
     }
 }

@@ -11,8 +11,8 @@
 //! never stored; the receiver strips them before a row reaches this module.
 
 use crate::machine_rows::LOCAL_MACHINE_SQL;
-use playbook_store::types::ToSql;
-use playbook_store::{params, params_from_iter, Connection, OptionalExtension};
+use crate::util::store::types::ToSql;
+use crate::util::store::{params, params_from_iter, Connection, OptionalExtension};
 
 /// The one account clause. Telemetry rows have no account of their own, so a
 /// row belongs to every account that has a usage event in its session.
@@ -489,7 +489,7 @@ pub fn tool_stats(
     args.extend(scope.arg());
     let rows = stmt
         .query_map(params_from_iter(args), |r| {
-            let n = |i: usize| -> playbook_store::Result<u64> {
+            let n = |i: usize| -> crate::util::store::Result<u64> {
                 Ok(u64::try_from(r.get::<_, i64>(i)?).unwrap_or(0))
             };
             Ok(ToolStat {
@@ -698,7 +698,7 @@ pub fn prune(
     let cutoff = (retention.days > 0).then(|| now - to_i64(retention.days).saturating_mul(86_400));
     let mut out = [0u64; 4];
     for (slot, table) in out.iter_mut().zip(PRUNED_TABLES) {
-        let fail = |e: playbook_store::Error| format!("failed to prune {table}: {e}");
+        let fail = |e: crate::util::store::Error| format!("failed to prune {table}: {e}");
         let total: i64 = conn
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
             .map_err(fail)?;
@@ -878,7 +878,7 @@ fn groups(
     args.extend(scope.arg());
     let rows = stmt
         .query_map(params_from_iter(args), |r| {
-            let n = |i: usize| -> playbook_store::Result<u64> {
+            let n = |i: usize| -> crate::util::store::Result<u64> {
                 Ok(u64::try_from(r.get::<_, i64>(i)?).unwrap_or(0))
             };
             Ok(super::aggregate::Group {
@@ -1375,7 +1375,7 @@ mod tests {
 
     #[test]
     fn invocation_groups_count_transcript_agents_inside_the_window_by_kind() {
-        let dir = std::env::temp_dir().join(format!("pbtop-inv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-inv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::open_db(&dir.join("usage.db")).unwrap();
@@ -1421,9 +1421,9 @@ mod tests {
         .unwrap();
         for (id, session, ts, kind) in events {
             let name = if *kind == "agent" {
-                "playbook:reviewer"
+                "tools:reviewer"
             } else {
-                "playbook:plan"
+                "tools:plan"
             };
             conn.execute(
                 "INSERT INTO tool_invocation_events (event_id, timestamp, session_id, account, kind, name)
@@ -1461,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_live_row_wins_per_tool_use_id() {
-        // The transcript names the agent `playbook:reviewer`, the live data
+        // The transcript names the agent `tools:reviewer`, the live data
         // may say `custom`; neither name is in the key, so one id is one call.
         let conn = with_events(&[("tu1", "s1", 10, "agent"), ("tu2", "s1", 20, "agent")]);
         insert_tool(&conn, &tool("tu1", "Agent", false, 300, 11)).unwrap();

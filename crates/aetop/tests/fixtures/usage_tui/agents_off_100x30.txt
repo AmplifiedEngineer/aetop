@@ -16,8 +16,8 @@
 ╭─┤³Models├──────────────────────────────────────╮╭─┤⁴Agents├─┤v view: agents├─────────────────────╮
 │name             msgs  tokens     cost▼ share   ││No rows: telemetry is off.                      │
 │■opus-5            10  238.0K    $14.25 ■■■■■■··││Turn it on with:                                │
-│■sonnet-5           9  214.2K     $5.85 ■■······││playbook setup --only telemetry                 │
-│■haiku-5            7  166.6K     $0.17 ········││Or start sessions with `playbook cc`.           │
+│■sonnet-5           9  214.2K     $5.85 ■■······││aetop setup                                     │
+│■haiku-5            7  166.6K     $0.17 ········││                                                │
 ╰────────────────────────────────────────────────╯╰────────────────────────────────────────────────╯
 ╭─┤⁵Live sessions├─────┤hour $1.25  today $1.25├─╮╭─┤⁶Sessions per day├──────────────────────┤UTC├─╮
 │state project     model       msgs     cost ago▲││day   session  project      model          cost▼│

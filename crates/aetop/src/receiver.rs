@@ -10,11 +10,11 @@
 //! `Connection: close` to every request. Only the JSON protocol is supported.
 //! `/v1/logs` and `/v1/metrics` are parsed by `otlp` (the attribute allowlist)
 //! and stored by the writer thread; `/v1/traces` is accepted and dropped.
-//! `POST /v1/playbook/shutdown` with the token stops the collector.
+//! `POST /v1/aetop/shutdown` with the token stops the collector.
 
 use super::otlp;
 use super::writer::{self, Job, Kind};
-use playbook_store::Connection;
+use crate::util::store::Connection;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -37,7 +37,8 @@ pub const READ_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_LIVE_CONNECTIONS: usize = 64;
 /// Stops the collector when posted with the bearer token. It needs no
 /// content type, only a body length (`Content-Length: 0` will do).
-pub const SHUTDOWN_PATH: &str = "/v1/playbook/shutdown";
+pub const SHUTDOWN_PATH: &str = "/v1/aetop/shutdown";
+
 /// How long the wake up connect may take; the listener is on this host.
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -313,7 +314,7 @@ fn reason(status: u16) -> &'static str {
 
 fn respond(stream: &mut TcpStream, status: u16, body: &str) {
     let text = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nX-Playbook-Collector: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nX-Aetop-Collector: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     );
@@ -1135,7 +1136,22 @@ mod tests {
         assert_eq!(limited.len(), expected);
         assert!(limited
             .iter()
-            .all(|(_, text)| text.contains("X-Playbook-Collector: 1")));
+            .all(|(_, text)| text.contains("X-Aetop-Collector: 1")));
+    }
+
+    #[test]
+    fn an_unknown_path_under_v1_is_404_and_the_collector_keeps_serving() {
+        // Arrange
+        let (conn, _reader) = db("receiver-unknown-path");
+        let server = Server::serve(conn, token_cfg(None));
+
+        // Act
+        let (unknown, _) = post(server.port, "/v1/other/shutdown", &[AUTH], b"");
+        let (after, _) = post(server.port, "/v1/logs", &[AUTH], &logs_body("r1"));
+
+        // Assert
+        assert_eq!(unknown, 404);
+        assert_eq!(after, 200);
     }
 
     #[test]
@@ -1191,7 +1207,7 @@ mod tests {
         let statuses: Vec<u16> = replies.iter().map(|r| r.0).collect();
         assert_eq!(statuses, [200, 400, 401, 404, 401, 200]);
         for (status, text) in &replies {
-            assert!(text.contains("X-Playbook-Collector: 1"), "{status}: {text}");
+            assert!(text.contains("X-Aetop-Collector: 1"), "{status}: {text}");
         }
     }
 
@@ -1256,7 +1272,7 @@ mod tests {
         let mut client = connect(server.port);
         client.set_read_timeout(Some(PROMPT)).unwrap();
         client
-            .write_all(b"POST /v1/playbook/shutdown HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+            .write_all(b"POST /v1/aetop/shutdown HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
             .unwrap();
 
         let mut buf = [0u8; 64];
@@ -1281,7 +1297,7 @@ mod tests {
         let _ = over.read_to_string(&mut reply);
 
         assert!(reply.starts_with("HTTP/1.1 503"), "{reply}");
-        assert!(reply.contains("X-Playbook-Collector: 1"), "{reply}");
+        assert!(reply.contains("X-Aetop-Collector: 1"), "{reply}");
         drop(held);
     }
 

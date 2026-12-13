@@ -6,13 +6,13 @@
 //! projects follow the pick, while the account panels count every machine.
 
 use crate::query::short_id;
+use crate::util::store::Connection;
 use crate::UsageEvent;
-use playbook_store::Connection;
 
 /// What the user picked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum MachineSel {
-    /// The computer running pbtop.
+    /// The computer running aetop.
     #[default]
     This,
     /// One other machine, by id.

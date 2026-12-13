@@ -7,7 +7,7 @@
 //! that file is read once to carry its id over and is never changed or deleted.
 
 use crate::run::Paths;
-use playbook_store::{params, Connection, OptionalExtension};
+use crate::util::store::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -132,7 +132,7 @@ pub fn current_hostname() -> String {
     }
 }
 
-/// The text of `playbook usage machine`.
+/// The text of `aetop machine`.
 pub fn run(paths: &Paths, name: Option<&str>) -> Result<String, String> {
     let dir = paths
         .db

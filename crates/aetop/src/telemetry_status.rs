@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! One plain answer to "is telemetry on?", shown by `playbook usage status`
+//! One plain answer to "is telemetry on?", shown by `aetop status`
 //! and in the usage view's footer. It only reads: the `usage.telemetry`
 //! config key, the Claude Code settings files and environment, and the
 //! collector state. Totals always come from transcripts, so an `off` here
@@ -60,14 +60,14 @@ impl Mode {
         match self {
             Mode::OnReceiving | Mode::OnRunning | Mode::OffOwnSetup => None,
             Mode::OffNoEndpoint => Some(
-                "run `playbook setup --telemetry` (older versions: `playbook init --telemetry`) to add the OTEL_* variables to ~/.claude/settings.json, and keep `playbook usage collect` running",
+                "run `aetop setup` to add the OTEL_* variables to ~/.claude/settings.json, and keep `aetop collect` running",
             ),
-            Mode::OnCollectorDown => Some("start it with `playbook usage collect`; `cc` starts it for you"),
-            Mode::OffByConfig => Some("run `playbook config set usage.telemetry auto`"),
+            Mode::OnCollectorDown => Some("start it with `aetop collect`"),
+            Mode::OffByConfig => Some("run `aetop config set usage.telemetry auto`"),
             Mode::OffDisabled => Some(
-                "to turn it on, run `playbook setup --telemetry` (older versions: `playbook init --telemetry`), which replaces an off switch that stands alone in ~/.claude/settings.json, or remove CLAUDE_CODE_ENABLE_TELEMETRY from the env block of your Claude Code settings yourself",
+                "to turn it on, run `aetop setup`, which replaces an off switch that stands alone in ~/.claude/settings.json, or remove CLAUDE_CODE_ENABLE_TELEMETRY from the env block of your Claude Code settings yourself",
             ),
-            Mode::OffNotConfigured => Some("run `playbook setup --telemetry` (older versions: `playbook init --telemetry`), or start sessions with `cc`"),
+            Mode::OffNotConfigured => Some("run `aetop setup`"),
         }
     }
 
@@ -91,18 +91,12 @@ impl Mode {
 /// line of its own, so a short panel still shows the first fix. `None` is a
 /// status not read yet.
 pub fn empty_panel_lines(mode: Option<Mode>) -> Vec<String> {
-    empty_panel_lines_for(mode, super::host::current())
-}
-
-/// [`empty_panel_lines`] with the commands of `host`.
-pub fn empty_panel_lines_for(mode: Option<Mode>, host: &dyn super::host::Host) -> Vec<String> {
-    let setup = host.setup_command("telemetry");
+    let setup = super::program::SETUP_COMMAND.to_string();
     match mode {
         None | Some(Mode::OffNotConfigured) => vec![
             "No rows: telemetry is off.".into(),
             "Turn it on with:".into(),
             setup,
-            "Or start sessions with `playbook cc`.".into(),
         ],
         Some(Mode::OffNoEndpoint) => vec![
             "No rows: telemetry has no OTLP endpoint.".into(),
@@ -117,16 +111,16 @@ pub fn empty_panel_lines_for(mode: Option<Mode>, host: &dyn super::host::Host) -
         Some(Mode::OffByConfig) => vec![
             "No rows: usage.telemetry is off.".into(),
             "Turn it on with:".into(),
-            "playbook config set usage.telemetry auto".into(),
+            "aetop config set usage.telemetry auto".into(),
         ],
         Some(Mode::OffOwnSetup) => vec![
             "No rows: telemetry goes to your own endpoint.".into(),
-            "playbook reads transcripts instead.".into(),
+            "aetop reads transcripts instead.".into(),
         ],
         Some(Mode::OnCollectorDown) => vec![
             "No rows: the collector is not running.".into(),
             "To start it:".into(),
-            host.start_hint(),
+            super::daemon::START_HINT.to_string(),
         ],
         Some(Mode::OnRunning) => vec![
             "No rows in this range yet.".into(),
@@ -137,7 +131,7 @@ pub fn empty_panel_lines_for(mode: Option<Mode>, host: &dyn super::host::Host) -
             "No rows in this range yet.".into(),
             "Telemetry rows arrived in the last day.".into(),
             "Check the collector with:".into(),
-            host.command("usage status"),
+            super::program::command("usage status"),
         ],
     }
 }
@@ -166,9 +160,9 @@ fn endpoint_is_missing(vars: &std::collections::BTreeMap<String, String>) -> boo
 
 /// Whether the usage database holds a telemetry request from the last day.
 fn rows_recent(paths: &Paths) -> bool {
-    let Ok(conn) = playbook_store::Connection::open_with_flags(
+    let Ok(conn) = crate::util::store::Connection::open_with_flags(
         &paths.db,
-        playbook_store::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        crate::util::store::OpenFlags::SQLITE_OPEN_READ_ONLY,
     ) else {
         return false;
     };
@@ -200,15 +194,15 @@ pub fn decide(
         Configured::Other if signals.endpoint_missing => Mode::OffNoEndpoint,
         Configured::Other => Mode::OffOwnSetup,
         Configured::Nothing => Mode::OffNotConfigured,
-        Configured::Playbook if collector_running => Mode::OnRunning,
-        Configured::Playbook => Mode::OnCollectorDown,
+        Configured::Aetop if collector_running => Mode::OnRunning,
+        Configured::Aetop => Mode::OnCollectorDown,
     }
 }
 
 /// Reads the real inputs for `home` and `cwd`.
 pub fn detect(home: &Path, cwd: &Path, paths: &Paths) -> Mode {
     let config_auto = matches!(
-        super::host::config_value("usage.telemetry", home),
+        super::config::resolve(home, "usage.telemetry"),
         Some(Value::String(v)) if v == "auto"
     );
     let state: Option<State> = read_state(&state_path(paths));
@@ -230,7 +224,7 @@ pub fn detect(home: &Path, cwd: &Path, paths: &Paths) -> Mode {
 /// `detect` for the real home and the current directory.
 pub fn detect_here(paths: &Paths) -> Mode {
     let cwd = std::env::current_dir().unwrap_or_default();
-    detect(&super::host::home_dir(), &cwd, paths)
+    detect(&super::util::paths::home_dir(), &cwd, paths)
 }
 
 #[cfg(test)]
@@ -245,7 +239,7 @@ mod tests {
 
         assert!(off[0].contains("telemetry is off"), "{off:?}");
         assert!(
-            off.contains(&crate::host::setup_command("telemetry")),
+            off.contains(&crate::program::SETUP_COMMAND.to_string()),
             "{off:?}"
         );
         assert!(down[0].contains("collector is not running"), "{down:?}");
@@ -255,10 +249,6 @@ mod tests {
             "{down:?}"
         );
         assert!(quiet[1].contains("collector runs"), "{quiet:?}");
-        assert!(
-            !quiet.iter().any(|l| l.starts_with("playbook")),
-            "{quiet:?}"
-        );
         // The cause and the fix fit the four lines of a short panel.
         assert_eq!(down[2], crate::daemon::START_HINT);
         for line in off.iter().chain(&down).chain(&quiet) {
@@ -286,8 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn under_pbtop_the_cause_and_first_command_fit_a_four_row_panel() {
-        let host = crate::standalone::Standalone;
+    fn the_cause_and_first_command_fit_a_four_row_panel() {
         let modes = [
             Mode::OffNotConfigured,
             Mode::OffNoEndpoint,
@@ -300,10 +289,10 @@ mod tests {
         ];
 
         for mode in modes {
-            let lines = empty_panel_lines_for(Some(mode), &host);
+            let lines = empty_panel_lines(Some(mode));
             let first_command = lines
                 .iter()
-                .position(|l| l.starts_with("playbook ") || l.starts_with("pbtop"))
+                .position(|l| l.starts_with("aetop"))
                 .map_or(lines.len(), |i| i + 1);
             let rows: usize = lines[..first_command]
                 .iter()
@@ -320,16 +309,12 @@ mod tests {
 
         assert!(lines[1].contains("arrived in the last day"), "{lines:?}");
         assert!(!lines.iter().any(|l| l.contains("collector runs")));
-        assert_eq!(lines[3], crate::host::command("usage status"));
+        assert_eq!(lines[3], crate::program::command("usage status"));
     }
 
     #[test]
     fn the_config_key_off_wins_over_everything() {
-        for kind in [
-            Configured::Nothing,
-            Configured::Playbook,
-            Configured::Disabled,
-        ] {
+        for kind in [Configured::Nothing, Configured::Aetop, Configured::Disabled] {
             assert_eq!(
                 decide(false, kind, true, Signals::default()),
                 Mode::OffByConfig
@@ -353,17 +338,17 @@ mod tests {
     fn nothing_configured_says_off_not_configured_with_the_fix() {
         let mode = decide(true, Configured::Nothing, false, Signals::default());
         assert_eq!(mode.text(), "telemetry: off (not configured)");
-        assert!(mode.fix().unwrap().contains("playbook setup --telemetry"));
+        assert!(mode.fix().unwrap().contains("aetop setup"));
     }
 
     #[test]
     fn the_collector_state_separates_the_two_on_modes() {
         assert_eq!(
-            decide(true, Configured::Playbook, true, Signals::default()),
+            decide(true, Configured::Aetop, true, Signals::default()),
             Mode::OnRunning
         );
         assert_eq!(
-            decide(true, Configured::Playbook, false, Signals::default()),
+            decide(true, Configured::Aetop, false, Signals::default()),
             Mode::OnCollectorDown
         );
         assert_eq!(Mode::OnRunning.text(), "telemetry: on, collector running");
@@ -399,7 +384,7 @@ mod tests {
         };
 
         assert_eq!(
-            decide(false, Configured::Playbook, true, signals),
+            decide(false, Configured::Aetop, true, signals),
             Mode::OffByConfig
         );
     }
@@ -415,7 +400,7 @@ mod tests {
 
         assert_eq!(mode, Mode::OffNoEndpoint);
         assert!(mode.text().contains("OTEL_EXPORTER_OTLP_ENDPOINT"));
-        assert!(mode.fix().unwrap().contains("playbook setup --telemetry"));
+        assert!(mode.fix().unwrap().contains("aetop setup"));
     }
 
     #[test]
@@ -447,7 +432,7 @@ mod tests {
 
     #[test]
     fn rows_from_the_last_day_count_and_older_rows_do_not() {
-        let dir = std::env::temp_dir().join(format!("pbtop-rows-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-rows-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let paths = Paths::from_home(&dir);

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The interactive Agent Budget Dashboard (`playbook usage`). `data` is the snapshot it
+//! The interactive Agent Budget Dashboard (`aetop`). `data` is the snapshot it
 //! draws, `worker` keeps it fresh in the background, `app` is the state and
 //! keys, `view` draws a frame, and `run` is the terminal loop around them.
 
@@ -67,21 +67,20 @@ fn start_theme(no_color: bool) -> Theme {
     if no_color {
         return Theme::Mono;
     }
-    crate::host::config_value_now("usage.theme")
+    crate::config::resolve(&crate::util::paths::home_dir(), "usage.theme")
         .and_then(|value| value.as_str().and_then(Theme::parse))
         .unwrap_or_default()
 }
 
-/// Whether the header masks an unnamed email account: the choice pbtop stored
-/// (app tier), else the `usage.maskAccount` config key, which is off unless set.
+/// Whether the header masks an unnamed email account: the choice aetop stored, else
+/// the `usage.maskAccount` config key, which is off unless set.
 pub(crate) fn start_mask_account(home: &Path) -> bool {
     crate::config::resolve(home, MASK_ACCOUNT_KEY)
         .and_then(|value| value.as_bool())
         .unwrap_or_default()
 }
 
-/// Stores the mask choice. A missing config store keeps it for this run only,
-/// with nothing to tell the user; a failed write is the one thing worth a note.
+/// Stores the mask choice. A failed write is the one thing worth a note.
 fn save_mask_account(home: &Path, mask: bool) -> Option<String> {
     crate::config::save_app(home, MASK_ACCOUNT_KEY, &Value::from(mask))
         .err()
@@ -146,7 +145,7 @@ impl Reset<'_> {
 /// including a panic (ratatui installs the hook).
 /// Opens the view on `range` and, when given, on the account `account_key`.
 pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> Result<(), String> {
-    crate::price_refresh::spawn(&crate::host::home_dir(), &paths.price_cache);
+    crate::price_refresh::spawn(&crate::util::paths::home_dir(), &paths.price_cache);
     // Nothing may write to stderr while the screen is drawn.
     crate::say::hold();
     let mut terminal = ratatui::init();
@@ -162,7 +161,7 @@ fn event_loop(
     range: Option<Range>,
     account_key: Option<String>,
 ) -> std::io::Result<()> {
-    let home = crate::host::home_dir();
+    let home = crate::util::paths::home_dir();
     let mut saved = ui_state::load(&home);
     let week = super::entry::configured_week_start();
     let mut flag = range;
@@ -192,9 +191,9 @@ fn event_loop(
             env("LC_CTYPE").as_deref(),
             env("LANG").as_deref(),
         ],
-        env("PBTOP_ICON_WIDTH").as_deref(),
+        env("AETOP_ICON_WIDTH").as_deref(),
     );
-    app.dots_off = env("PBTOP_DOTS").is_some_and(|v| v.trim() == "0");
+    app.dots_off = env("AETOP_DOTS").is_some_and(|v| v.trim() == "0");
     app.depth = ColorDepth::detect(
         std::env::var("COLORTERM").ok().as_deref(),
         std::env::var("TERM").ok().as_deref(),
@@ -208,7 +207,7 @@ fn event_loop(
         app.machine.clone(),
         app.refresh_every,
     );
-    let mut sessions = SessionsLoop::new(paths.clone());
+    let mut sessions = SessionsLoop::new();
     while !app.quit {
         app.area = terminal.size().map(Into::into)?;
         sessions.poll();
@@ -247,7 +246,7 @@ fn event_loop(
                     }
                     Effect::ResetUsage => worker.reset(),
                     Effect::ResetPrefs => {
-                        let cleared = ui_state::reset(&home).map(|_| ());
+                        let cleared = ui_state::reset(&home);
                         let reset = Reset {
                             app: &mut app,
                             autosave: &mut autosave,
@@ -271,7 +270,7 @@ fn event_loop(
             ui_state::save_layout(&home, text)
         }) {
             Flushed::Idle | Flushed::Saved => {}
-            Flushed::Notice(text) | Flushed::Failed(text) => app.note = Some(text),
+            Flushed::Failed(text) => app.note = Some(text),
         }
         let now_state = state_to_save(&app, flag, &saved);
         if now_state != last_saved {
@@ -304,7 +303,7 @@ fn event_loop(
 /// Stores the manual monthly budget and says what happened.
 fn save_budget(home: &std::path::Path, usd: f64) -> String {
     save_budget_with(usd, |value| {
-        crate::host::set_config_value(budget_popup::KEY, value, home)
+        crate::config::save_app(home, budget_popup::KEY, value)
     })
 }
 
@@ -326,16 +325,14 @@ type Loaded = Result<(Vec<crate::session_view::Record>, i64), String>;
 /// `gh` for each branch, so it runs off the draw loop and the screen never
 /// waits on it. At most one read is in flight.
 struct SessionsLoop {
-    paths: Paths,
     view: Option<SessionsView>,
     reply: Option<std::sync::mpsc::Receiver<Loaded>>,
     last_read: Option<std::time::Instant>,
 }
 
 impl SessionsLoop {
-    fn new(paths: Paths) -> Self {
+    fn new() -> Self {
         SessionsLoop {
-            paths,
             view: None,
             reply: None,
             last_read: None,
@@ -352,11 +349,8 @@ impl SessionsLoop {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let paths = self.paths.clone();
-        std::thread::spawn(move || {
-            let home = crate::host::home_dir();
-            let _ = tx.send(crate::host::load_sessions(&paths, &home));
-        });
+        // The list has no source until the Sessions panel returns, so it is empty.
+        let _ = tx.send(Ok((Vec::new(), crate::util::time::now_secs())));
         self.reply = Some(rx);
         self.last_read = Some(std::time::Instant::now());
     }
@@ -412,13 +406,7 @@ mod tests {
     }
 
     fn store(tag: &str) -> std::path::PathBuf {
-        let home = crate::util::scratch_dir(tag);
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let conn = playbook_store::Connection::open(playbook_data::config::db_in(&data)).unwrap();
-        conn.execute_batch(playbook_data::config::SCHEMA_SQL)
-            .unwrap();
-        home
+        crate::util::scratch_dir(tag)
     }
 
     #[test]
@@ -431,14 +419,7 @@ mod tests {
     #[test]
     fn the_config_key_turns_the_mask_on() {
         let home = store("mask-config");
-        let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        playbook_store::Connection::open(db)
-            .unwrap()
-            .execute(
-                "INSERT INTO config VALUES ('global','',?1,'true',1)",
-                [MASK_ACCOUNT_KEY],
-            )
-            .unwrap();
+        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(true));
 
         assert!(start_mask_account(&home));
     }
@@ -446,14 +427,7 @@ mod tests {
     #[test]
     fn a_toggle_is_stored_and_wins_over_the_config_key_on_the_next_start() {
         let home = store("mask-toggle");
-        let db = playbook_data::config::db_in(&crate::config::root(&home).join("data"));
-        playbook_store::Connection::open(db)
-            .unwrap()
-            .execute(
-                "INSERT INTO config VALUES ('global','',?1,'true',1)",
-                [MASK_ACCOUNT_KEY],
-            )
-            .unwrap();
+        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(true));
         let mut app = App::new(Range::All);
         app.mask_account = start_mask_account(&home);
 
@@ -470,32 +444,28 @@ mod tests {
     }
 
     #[test]
-    fn without_a_config_store_the_toggle_writes_nothing_and_says_nothing() {
+    fn without_a_config_file_the_toggle_creates_it_and_says_nothing() {
         let home = crate::util::scratch_dir("mask-no-store");
 
         let note = save_mask_account(&home, true);
 
         assert_eq!(note, None);
-        assert!(!crate::config::root(&home).join("data").exists());
-        assert!(!start_mask_account(&home));
+        assert!(crate::config::root(&home).join("config.json").is_file());
+        assert!(start_mask_account(&home));
     }
 
     #[test]
     fn a_failed_write_says_the_mask_was_not_saved() {
         let home = crate::util::scratch_dir("mask-failed-write");
-        let data = crate::config::root(&home).join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(
-            playbook_data::config::db_in(&data),
-            b"not a database at all",
-        )
-        .unwrap();
+        let root = crate::config::root(&home);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("config.json"), b"not json at all").unwrap();
 
         let note = save_mask_account(&home, true);
 
         assert!(
             note.is_some_and(|n| n.starts_with("Account mask not saved:")),
-            "a store that cannot be opened must say so"
+            "a file that cannot be read must say so"
         );
     }
 
@@ -602,7 +572,7 @@ mod tests {
             finish_reset(&mut app, Some(Range::Today), Err("locked".into()));
 
         // Assert
-        let flushed = autosave.flush(Instant::now(), true, |_| Ok(true));
+        let flushed = autosave.flush(Instant::now(), true, |_| Ok(()));
         assert_eq!(flushed, Flushed::Saved);
         assert_eq!(effect, Effect::None);
         assert_eq!(flag, Some(Range::Today));

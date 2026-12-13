@@ -645,10 +645,13 @@ fn budget_lines(s: &limits_source::Sources, usage_dir: &Path, now: i64, raw: boo
         }
     }
     if figure.as_ref().is_some_and(|m| m.own_budget) {
-        out.push("  your usage.budget.monthlyUsd is lower than that limit: pbtop keeps the Claude limit and the statusline budget line uses yours".to_string());
+        out.push("  your usage.budget.monthlyUsd is lower than that limit: aetop keeps the Claude limit and the statusline budget line uses yours".to_string());
     }
     if figure.is_some() {
-        out.push("  to compare with this machine's own cost for the month, run `playbook usage --summary`".to_string());
+        out.push(
+            "  to compare with this machine's own cost for the month, run `aetop --summary`"
+                .to_string(),
+        );
     }
     let has_five_hour = s.snapshot.as_ref().is_some_and(|sn| sn.five_hour.is_some())
         || s.account
@@ -682,7 +685,7 @@ fn statusline_lines(usage_dir: &Path, now: i64) -> Vec<String> {
     let Some(s) = limits_source::load(usage_dir) else {
         return vec![
             "  Statusline reading (rate_limits.json): not found".to_string(),
-            "    it appears after a session that uses `playbook statusline` on a plan with usage windows".to_string(),
+            "    it appears after a statusline writes the shared limits file (see docs/rate-limits-file-v1.md)".to_string(),
         ];
     };
     let age = (now - s.oldest_read()).max(0);
@@ -704,7 +707,7 @@ fn verdict_lines(s: &limits_source::Sources, now: i64) -> Vec<String> {
     use crate::limits::Origin;
     use crate::query::WeekStart;
     let limits = limits_source::all_limits(s, &[], now, WeekStart::default());
-    let mut out = vec!["What pbtop will show".to_string()];
+    let mut out = vec!["What aetop will show".to_string()];
     for (period, name) in [
         (LimitPeriod::FiveHour, "5 hour window"),
         (LimitPeriod::SevenDay, "weekly window"),
@@ -747,7 +750,7 @@ fn verdict_lines(s: &limits_source::Sources, now: i64) -> Vec<String> {
     out
 }
 
-/// The text of `playbook usage doctor`: which sources of limits exist on this
+/// The text of `aetop doctor`: which sources of limits exist on this
 /// machine. It lists field names, ages, the plan label, window percentages and
 /// manual budgets. Values of the plan fields and the cached spend limit appear
 /// only with `raw`. Emails, names, ids and organization names are never read
@@ -759,7 +762,7 @@ pub fn report(
     now: i64,
     raw: bool,
 ) -> String {
-    let mut out = vec!["Where pbtop can read limits on this machine".to_string()];
+    let mut out = vec!["Where aetop can read limits on this machine".to_string()];
     match load(claude_json) {
         None => out.push("  Claude config file: not found or not readable".to_string()),
         Some(root) => {
@@ -819,7 +822,8 @@ mod tests {
 
     impl Home {
         fn new(name: &str, body: &str) -> Home {
-            let dir = std::env::temp_dir().join(format!("pb-plan-{}-{name}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("aetop-plan-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join(".claude.json"), body).unwrap();
             Home(dir)
@@ -1242,14 +1246,14 @@ mod tests {
     }
 
     #[test]
-    fn the_report_ends_with_what_pbtop_will_show() {
+    fn the_report_ends_with_what_aetop_will_show() {
         let spend =
             r#"{"enabled":true,"limit":{"amount_minor":50000,"currency":"USD","exponent":2}}"#;
         let home = Home::new("verdict", &cache_body((NOW - 600) * 1000, spend));
 
         let text = report_of(&home, NOW, false);
 
-        assert!(text.contains("What pbtop will show"), "{text}");
+        assert!(text.contains("What aetop will show"), "{text}");
         assert!(
             text.contains("5 hour window: from the Claude Code cache"),
             "{text}"
@@ -1286,7 +1290,7 @@ mod tests {
 
     #[test]
     fn a_missing_config_file_is_reported_without_failing() {
-        let dir = std::env::temp_dir().join(format!("pb-plan-{}-none", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aetop-plan-{}-none", std::process::id()));
 
         let text = report(&dir.join(".claude.json"), &dir, &[], NOW, false);
 
@@ -1365,8 +1369,10 @@ mod tests {
 
     #[test]
     fn a_missing_file_reads_as_unknown_through_the_cache_too() {
-        let missing =
-            std::env::temp_dir().join(format!("pb-plan-{}-gone/.claude.json", std::process::id()));
+        let missing = std::env::temp_dir().join(format!(
+            "aetop-plan-{}-gone/.claude.json",
+            std::process::id()
+        ));
 
         assert_eq!(read_cached(&missing), Account::default());
     }

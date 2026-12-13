@@ -26,7 +26,7 @@
 
 use super::db::get_watermark;
 use super::{CostSource, UsageEvent};
-use playbook_store::{params, Connection};
+use crate::util::store::{params, Connection};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Set by the backfill that filled `request_id` on rows stored before it.

@@ -20,7 +20,7 @@
 ╭─┤³Models├───────────────────────┤vs yesterday├─╮╭─┤⁴Tools├─┤v view: tools├───────────────────────╮
 │name             cost▼     prev   change       %││No rows: the collector is not running.          │
 │■opus-5          $1.25    $0.00   +$1.25     new││To start it:                                    │
-│                                                ││run any playbook command or start a session     │
+│                                                ││aetop collect                                   │
 │                                                ││                                                │
 │                                                ││                                                │
 │                                                ││                                                │

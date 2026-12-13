@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "aetop-sync"
+version.workspace = true
+edition.workspace = true
+description = "Opt-in usage sync helper for aetop"
+license.workspace = true
+repository = "https://github.com/amplifiedengineer/aetop"
+publish = false
+
+[lib]
+name = "aetop_sync"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aetop-sync"
+path = "src/main.rs"
+
+[dependencies]
+aetop-common = { path = "../common" }
+aetop-data = { path = "../data" }
+aetop-store = { path = "../store" }
+serde_json = "=1.0.157"
+sha2 = "=0.11.0"
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+
+[lints]
+workspace = true

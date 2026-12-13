@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The local tables sync reads and writes, and the view that merges synced
-//! rows from other machines into the local events. Playbook creates them on
+//! rows from other machines into the local events. aetop creates them on
 //! first open. Until a pull stores rows in `usage_events_remote` the view
 //! returns exactly the local events.
 
-use playbook_store::Connection;
+use crate::util::store::Connection;
 
 /// The account of a synced row whose hash has no alias is this prefix plus the
 /// first `UNRESOLVED_HASH_DIGITS` digits of the hash.
