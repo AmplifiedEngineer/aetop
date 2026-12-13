@@ -27,7 +27,7 @@ Every entry has `kind`, `owner` and `state`. The other fields depend on the kind
 
 | Field | Meaning |
 |---|---|
-| `kind` | `value`, `array_element` or `unrestorable`. |
+| `kind` | `value` or `array_element`. |
 | `file` | The edited file as a path below the home folder with a leading `~/`, for example `~/.claude/settings.json`. Never absolute, never with `..`. |
 | `format` | `json` or `toml`. |
 | `key_path` | A JSON array of strings, the keys from the top of the file, for example `["env", "OTEL_EXPORTER_OTLP_ENDPOINT"]`. |
@@ -35,7 +35,6 @@ Every entry has `kind`, `owner` and `state`. The other fields depend on the kind
 | `written` | What setup put there, as a JSON value. |
 | `accepted` | On a `value` entry, the earlier `written` values that a crashed re-run may have left in the file. A JSON array, absent when empty. |
 | `command` | The exact command string an `array_element` runs. |
-| `description` | The one line an `unrestorable` entry prints on uninstall. |
 | `created_file` | `true` on the first entry of a file that did not exist before setup. Absent otherwise. Uninstall deletes such a file once nothing else is left in it. |
 | `owner` | `aetop`, the program that made the change. |
 | `state` | `pending` or `applied`. |
@@ -47,10 +46,6 @@ One key's whole value. Fields: `kind`, `file`, `format`, `key_path`, `prior`, `w
 ### `array_element`
 
 One element of the array at `key_path`, found again by the exact `command` string it runs. For Claude Code hooks the element is the matcher group whose `hooks` list holds only that command. Fields: `kind`, `file`, `format`, `key_path`, `command`, `written` (the element), `owner`, `state`. It has no `prior`, because the array did not hold the element before. Only JSON files take array elements.
-
-### `unrestorable`
-
-A change uninstall cannot undo. Fields: `kind`, `description`, `owner`, `state`. It has no `file`, `format` or `key_path`, so a reader that looks entries up by file and key path must skip an entry that lacks them.
 
 ## How an edit proceeds
 
@@ -67,7 +62,6 @@ Setup run again on the same key keeps the entry's `prior`, and only updates `wri
 
 - `value`: set the key back to `prior` (remove it when `prior` is absent) only while its current value equals `written` or one of the `accepted` values. When it equals `prior` already, nothing is done. Otherwise the key is left alone and one line names it. The line never shows a value.
 - `array_element`: remove the element that runs `command`, wherever it now sits in the array. A group that runs only that command goes whole. In a group the user added hooks to, only that command's own hook goes. The user's other elements keep their order.
-- `unrestorable`: print `description`, change nothing.
 
 A table or array that restore leaves empty is removed too, so an undone change leaves no stub behind. After the entries are restored, a file whose first entry has `created_file` is deleted when nothing is left in it, and so is its folder when that is empty. A file the user has added to since stays, and one line says so. A file that existed before setup is never deleted.
 

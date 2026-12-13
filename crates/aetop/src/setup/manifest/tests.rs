@@ -398,28 +398,6 @@ fn an_array_element_with_no_file_yet_round_trips_to_the_original() {
     assert_eq!(fs::read_to_string(&settings).expect("read"), CLAUDE);
 }
 
-#[test]
-fn an_unrestorable_entry_prints_its_line_and_changes_nothing() {
-    // Arrange
-    let home = scratch_home("unrestorable");
-    let settings = put(&home, ".claude/settings.json", CLAUDE);
-    let mut setup = open(&home);
-    setup
-        .record_unrestorable("replaced a file that uninstall cannot put back")
-        .expect("record");
-
-    // Act
-    let lines = setup.restore_all();
-
-    // Assert
-    assert_eq!(lines, ["replaced a file that uninstall cannot put back"]);
-    assert_eq!(fs::read_to_string(&settings).expect("read"), CLAUDE);
-    assert_eq!(
-        manifest_on_disk(&home)["entries"][0]["kind"],
-        json!("unrestorable")
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn the_backups_folder_is_private_and_so_are_the_backup_and_the_manifest() {
@@ -534,13 +512,6 @@ fn a_setup_on_the_fixture_home_writes_the_shared_manifest_fixture() {
 
     // Act
     for entry in fixture["entries"].as_array().expect("entries") {
-        if entry["kind"] == "unrestorable" {
-            let description = entry["description"].as_str().expect("description");
-            setup
-                .record_unrestorable(description)
-                .expect("record the removal");
-            continue;
-        }
         let target = Target {
             file: entry["file"].as_str().expect("file").to_string(),
             format: Format::Json,

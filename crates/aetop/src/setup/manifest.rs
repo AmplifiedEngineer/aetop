@@ -90,8 +90,6 @@ pub enum Change {
         command: String,
         written: Value,
     },
-    /// A change uninstall cannot undo; `description` is the line it prints.
-    Unrestorable { description: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,28 +257,8 @@ impl Setup {
         }
     }
 
-    /// Records a change uninstall cannot undo.
-    pub fn record_unrestorable(&mut self, description: &str) -> Result<(), String> {
-        let known = self.manifest.entries.iter().any(
-            |e| matches!(&e.change, Change::Unrestorable { description: d } if d == description),
-        );
-        if known {
-            return Ok(());
-        }
-        self.manifest.entries.push(Entry {
-            change: Change::Unrestorable {
-                description: description.to_string(),
-            },
-            owner: Owner::Aetop,
-            state: State::Applied,
-            created_file: false,
-        });
-        self.save()
-    }
-
     /// Puts back every entry, latest first. Returns the lines to show the
-    /// user: a key left alone, an entry that could not be restored, and each
-    /// unrestorable change.
+    /// user: a key left alone, and an entry that could not be restored.
     pub fn restore_all(&self) -> Vec<String> {
         self.restore_reporting_failures().0
     }
@@ -315,7 +293,6 @@ impl Setup {
                 Change::Value { file, format, .. } | Change::ArrayElement { file, format, .. } => {
                     remove_if_blank(&self.home, file, *format).err()
                 }
-                Change::Unrestorable { .. } => None,
             })
             .collect()
     }
@@ -507,7 +484,6 @@ impl Change {
     fn file(&self) -> Option<&str> {
         match self {
             Change::Value { file, .. } | Change::ArrayElement { file, .. } => Some(file),
-            Change::Unrestorable { .. } => None,
         }
     }
 }
@@ -613,7 +589,6 @@ fn remove_if_blank(home: &Path, file: &str, format: Format) -> Result<(), String
 /// overwritten. Returns a line to show when something stays as it is.
 fn restore_entry(home: &Path, entry: &Entry) -> Result<Option<String>, String> {
     match &entry.change {
-        Change::Unrestorable { description } => Ok(Some(description.clone())),
         Change::Value {
             file,
             format,
