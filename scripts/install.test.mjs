@@ -47,7 +47,7 @@ function scratch(ghBody) {
   return { root, bin, argsFile };
 }
 
-function runVerify(ghBody) {
+function runVerify(ghBody, extraEnv = {}) {
   const { root, bin, argsFile } = scratch(ghBody);
   const artifact = join(root, 'aetop.tar.gz');
   writeFileSync(artifact, 'x');
@@ -55,7 +55,7 @@ function runVerify(ghBody) {
     bin + '/bash',
     ['-c', `. '${INSTALL_SH}'; RESOLVED_TAG='${TAG}'; verify_attestation '${artifact}'`],
     {
-      env: { PATH: bin, HOME: root, AETOP_INSTALL_SOURCE_ONLY: '1' },
+      env: { PATH: bin, HOME: root, AETOP_INSTALL_SOURCE_ONLY: '1', ...extraEnv },
       encoding: 'utf8',
     },
   );
@@ -89,6 +89,26 @@ test('no attestations found wrapped in a failed to fetch message still fails', (
   const result = runVerify(gh);
   // Assert
   assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no build attestation was found/);
+});
+
+test('gh failing with only failed to fetch warns and succeeds', () => {
+  // Arrange
+  const gh = `printf '%s\\n' 'failed to fetch attestations' >&2\nexit 1`;
+  // Act
+  const result = runVerify(gh);
+  // Assert
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /checksum only/);
+});
+
+test('AETOP_REQUIRE_ATTESTATION=1 with no gh fails', () => {
+  // Arrange: no gh stub
+  // Act
+  const result = runVerify(undefined, { AETOP_REQUIRE_ATTESTATION: '1' });
+  // Assert
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /AETOP_REQUIRE_ATTESTATION=1/);
 });
 
 test('a passing gh receives the release tag as the source ref', () => {

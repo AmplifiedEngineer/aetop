@@ -238,11 +238,32 @@ mod tests {
         !stat.is_empty() && !stat.starts_with('Z')
     }
 
+    /// Generous so a loaded runner writes the pid file before the timeout.
+    const GRANDCHILD_TEST_TIMEOUT: Duration = Duration::from_millis(1500);
+
+    /// Removes the pid file and kills any surviving grandchild, even when an
+    /// assertion panics.
+    struct GrandchildCleanup(PathBuf);
+
+    impl Drop for GrandchildCleanup {
+        fn drop(&mut self) {
+            if let Some(pid) = std::fs::read_to_string(&self.0)
+                .ok()
+                .and_then(|raw| raw.trim().parse::<i32>().ok())
+                .and_then(rustix::process::Pid::from_raw)
+            {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            }
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
     #[test]
     fn a_grandchild_is_killed_with_a_child_that_times_out() {
         // Arrange
         let pid_file =
             std::env::temp_dir().join(format!("aetop-grandchild-{}", std::process::id()));
+        let _cleanup = GrandchildCleanup(pid_file.clone());
         let spec = CommandSpec {
             program: PathBuf::from("sh"),
             args: vec![
@@ -251,7 +272,7 @@ mod tests {
             ],
             env: Vec::new(),
             cwd: None,
-            timeout: Duration::from_millis(500),
+            timeout: GRANDCHILD_TEST_TIMEOUT,
         };
 
         // Act
@@ -267,18 +288,13 @@ mod tests {
             .trim()
             .parse()
             .expect("the grandchild pid should be a number");
-        let _ = std::fs::remove_file(&pid_file);
         let pid = rustix::process::Pid::from_raw(raw).expect("a valid pid");
         let deadline = Instant::now() + GRANDCHILD_GONE_WITHIN;
         while is_running(pid) && Instant::now() < deadline {
             std::thread::sleep(POLL);
         }
-        let survived = is_running(pid);
-        if survived {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-        }
         assert!(
-            !survived,
+            !is_running(pid),
             "grandchild {raw} was still running after the timeout"
         );
     }

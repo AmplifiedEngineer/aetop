@@ -155,7 +155,7 @@ verify_attestation() {
     # gh can wrap this text in a fetch error, so check it before the lenient
     # pattern below. A missing attestation is a refusal, whatever the strict flag.
     if printf '%s' "$err" | grep -qi 'no attestations found'; then
-        die "no build attestation was found for $name on the $RESOLVED_TAG release, so the install is refused even when AETOP_REQUIRE_ATTESTATION is unset. If this repository is private, run 'gh auth login' with an account that can see its attestations; otherwise install a release that has one."
+        die "no build attestation was found for $name on the $RESOLVED_TAG release, so the install is refused whether or not AETOP_REQUIRE_ATTESTATION is set, and there is no override. If this repository is private, run 'gh auth login' with an account that can see its attestations; otherwise install a release that has one."
     fi
     # A gh that is not logged in is a gap, not a mismatch.
     if [ "$strict" != "1" ] && printf '%s' "$err" | grep -qiE 'failed to fetch|gh auth login|GH_TOKEN|HTTP 401'; then
@@ -235,13 +235,10 @@ cleanup() {
     if [ -n "$BIN_TMP" ]; then rm -f "$BIN_TMP"; fi
     return 0
 }
+# Tests set AETOP_INSTALL_SOURCE_ONLY to load the functions without installing.
 if [ -z "${AETOP_INSTALL_SOURCE_ONLY:-}" ]; then
     trap cleanup EXIT
     trap 'exit 1' INT TERM
-fi
-
-# Tests set AETOP_INSTALL_SOURCE_ONLY to load the functions without installing.
-if [ -z "${AETOP_INSTALL_SOURCE_ONLY:-}" ]; then
     resolve_release
     install_aetop
 fi
