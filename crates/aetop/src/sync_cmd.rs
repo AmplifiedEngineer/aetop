@@ -220,7 +220,10 @@ mod tests {
         let result = agent_for(REMOTE, None).unwrap().get(&url).call();
 
         // Assert
-        assert!(result.is_err());
+        assert!(
+            matches!(result, Err(ureq::Error::RequireHttpsOnly(_))),
+            "{result:?}"
+        );
         assert!(seen.try_recv().is_err());
     }
 

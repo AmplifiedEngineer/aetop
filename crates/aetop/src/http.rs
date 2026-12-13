@@ -225,7 +225,34 @@ mod tests {
         let result = client.get_text(&url, LIMIT);
 
         // Assert
-        assert!(result.is_err());
+        let message = result.unwrap_err();
+        assert!(
+            message.starts_with("the scheme policy does not allow"),
+            "{message}"
+        );
+        assert!(seen.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_https_only_agent_refuses_plain_http_without_connecting() {
+        // Arrange
+        let (url, seen) = serve(200, "ok");
+        let agent = build_agent(
+            SchemePolicy::HttpsOnly,
+            None,
+            Redirects::Follow,
+            OVERALL_TIMEOUT,
+        )
+        .unwrap();
+
+        // Act
+        let result = agent.get(&url).call();
+
+        // Assert
+        assert!(
+            matches!(result, Err(ureq::Error::RequireHttpsOnly(_))),
+            "{result:?}"
+        );
         assert!(seen.try_recv().is_err());
     }
 
