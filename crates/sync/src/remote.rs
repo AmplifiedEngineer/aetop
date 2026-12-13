@@ -178,10 +178,13 @@ fn add_missing_column(
         "SELECT 1 FROM pragma_table_info('{}') WHERE name = '{column}'",
         table.remote_table
     );
-    if !transport.execute(&[statement(probe, vec![])])?[0]
-        .rows
-        .is_empty()
-    {
+    let found = transport.execute(&[statement(probe, vec![])])?;
+    let Some(result) = found.first() else {
+        return Err(RemoteError::Malformed {
+            what: "column probe",
+        });
+    };
+    if !result.rows.is_empty() {
         return Ok(());
     }
     let alter = format!(

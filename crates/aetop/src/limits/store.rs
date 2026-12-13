@@ -16,6 +16,9 @@ const LIMITS_FRESH_SECONDS: i64 = LIMITS_FRESH_MINUTES * SECONDS_PER_MINUTE;
 /// Readings are kept this long, for the history a later view can draw.
 const LIMITS_KEEP_DAYS: i64 = 7;
 
+/// The retention in seconds, which bounds how far back stored readings reach.
+pub const LIMITS_KEEP_SECONDS: i64 = LIMITS_KEEP_DAYS * SECONDS_PER_DAY;
+
 pub const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS limits (
     harness TEXT NOT NULL,
@@ -135,7 +138,7 @@ pub fn is_fresh(read_at: i64, now: i64) -> bool {
 
 /// Deletes the readings older than the keep time, as of `now`.
 pub fn prune(conn: &Connection, now: i64) -> Result<(), String> {
-    let oldest = now.saturating_sub(LIMITS_KEEP_DAYS * SECONDS_PER_DAY);
+    let oldest = now.saturating_sub(LIMITS_KEEP_SECONDS);
     conn.execute("DELETE FROM limits WHERE read_at < ?1", params![oldest])
         .map(drop)
         .map_err(|e| format!("cannot prune the limit readings: {e}"))

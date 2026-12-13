@@ -4,7 +4,6 @@
 //! The `aetop` commands' shared steps: resolve where the local data
 //! lives, ingest incrementally, render.
 
-use super::aggregate::SECONDS_PER_DAY;
 use super::db::{load_tool_events, load_usage_events, open_db};
 use super::harness;
 use super::ingest::IngestStats;
@@ -167,9 +166,6 @@ pub fn run_summary(
     Ok(text)
 }
 
-/// How far back the burn-up history reaches: the weekly window.
-const HISTORY_REACH_SECONDS: i64 = 7 * SECONDS_PER_DAY;
-
 /// The stored plan limits, the manual budgets from the config and what
 /// Claude Code caches in its config file.
 ///
@@ -191,7 +187,7 @@ pub fn limit_sources(
     sources.history = super::limits::store::history_rows(
         conn,
         super::harness::claude_code::ID,
-        now.saturating_sub(HISTORY_REACH_SECONDS),
+        now.saturating_sub(super::limits::store::LIMITS_KEEP_SECONDS),
     )
     .unwrap_or_default();
     sources.rate_limited = super::telemetry_db::rate_limited_at(conn, since, now.saturating_add(1))

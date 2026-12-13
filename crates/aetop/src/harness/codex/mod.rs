@@ -68,3 +68,30 @@ impl Harness for Codex {
         Ok(ingested)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::scratch_paths;
+
+    #[test]
+    fn ingest_skips_and_stores_nothing_when_the_sessions_folder_is_missing() {
+        // Arrange
+        let paths = scratch_paths("codex-ingest-missing-sessions");
+        let conn = Connection::open_in_memory().unwrap();
+        crate::limits::store::SCHEMA_SQL
+            .split(';')
+            .filter(|s| !s.trim().is_empty())
+            .for_each(|s| conn.execute_batch(&format!("{s};")).unwrap());
+
+        // Act
+        let stats = Codex.ingest(&paths, &conn, &mut |_, _| true).unwrap();
+
+        // Assert
+        assert_eq!(stats, IngestStats::default());
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM limits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+}
