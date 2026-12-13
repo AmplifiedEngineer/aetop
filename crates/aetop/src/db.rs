@@ -286,6 +286,10 @@ fn remote_has_agent_column(conn: &Connection) -> Result<bool, String> {
     .map_err(|e| format!("failed to inspect usage_events_remote: {e}"))
 }
 
+fn normalized_sql(sql: &str) -> &str {
+    sql.trim().trim_end_matches(';').trim()
+}
+
 fn remote_agent_and_view_current(conn: &Connection) -> Result<bool, String> {
     if !remote_has_agent_column(conn)? {
         return Ok(false);
@@ -298,7 +302,8 @@ fn remote_agent_and_view_current(conn: &Connection) -> Result<bool, String> {
         )
         .optional()
         .map_err(|e| format!("failed to inspect the synced view: {e}"))?;
-    Ok(view.is_some_and(|sql| sql.contains(super::sync_tables::VIEW_AGENT_MARKER)))
+    let expected = super::sync_tables::view_sql();
+    Ok(view.is_some_and(|sql| normalized_sql(&sql) == normalized_sql(&expected)))
 }
 
 /// Adds `request_id` to a database created before it existed, with the index
@@ -1033,6 +1038,11 @@ mod tests {
 
         // Act
         let conn = open_db(&path).unwrap();
+        conn.execute(
+            "UPDATE usage_events_remote SET agent = 'codex' WHERE event_id = 'old'",
+            [],
+        )
+        .unwrap();
 
         // Assert
         let agent: String = conn
@@ -1042,11 +1052,34 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(agent, "");
+        assert_eq!(agent, "codex");
         assert_eq!(
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
+    }
+
+    #[test]
+    fn a_failed_view_rebuild_rolls_back_the_added_column() {
+        // Arrange: a version 9 database whose view name is taken by a table.
+        let path = scratch_dir("usage-v9-rebuild-fails").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "DROP VIEW usage_events_all;
+             ALTER TABLE usage_events_remote DROP COLUMN agent;
+             CREATE TABLE usage_events_all (x INTEGER);
+             UPDATE meta SET value = '9' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let result = open_db(&path);
+
+        // Assert
+        assert!(result.is_err());
+        let conn = Connection::open(&path).unwrap();
+        assert!(!remote_has_agent_column(&conn).unwrap());
     }
 
     #[test]

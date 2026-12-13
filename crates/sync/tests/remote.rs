@@ -117,3 +117,35 @@ fn two_clients_converge_on_the_first_salt() {
     assert_eq!(first, "salt-a");
     assert_eq!(second, "salt-a");
 }
+
+#[test]
+fn a_remote_table_created_before_the_agent_column_gains_it_and_accepts_a_pushed_agent() {
+    // Arrange
+    let fake = SqliteFake::new();
+    fake.seed(
+        "CREATE TABLE shared_usage_events (machine TEXT NOT NULL, event_id TEXT NOT NULL,
+         timestamp INTEGER NOT NULL, account TEXT NOT NULL, repo TEXT NOT NULL,
+         model TEXT NOT NULL, effort TEXT NOT NULL, input_tokens INTEGER NOT NULL,
+         output_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,
+         cache_read_tokens INTEGER NOT NULL, cache_creation_1h_tokens INTEGER NOT NULL,
+         cost_usd REAL NOT NULL, pushed_at INTEGER NOT NULL, schema_version INTEGER NOT NULL,
+         PRIMARY KEY (machine, event_id));
+         INSERT INTO shared_usage_events VALUES ('m', 'old', 1, 'a', 'r', 'opus', 'high',
+         1, 1, 1, 1, 1, 1.0, 1, 1);",
+    );
+    // Act
+    ensure_schema(&fake, &[usage_events()], NOW).unwrap();
+    ensure_schema(&fake, &[usage_events()], NOW + 1).unwrap();
+    fake.seed(
+        "INSERT INTO shared_usage_events (machine, event_id, timestamp, account, repo, model,
+         effort, agent, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
+         cache_creation_1h_tokens, cost_usd, pushed_at, schema_version)
+         VALUES ('m', 'new', 1, 'a', 'r', 'opus', 'high', 'codex', 1, 1, 1, 1, 1, 1.0, 1, 1)",
+    );
+    // Assert
+    let agents = fake.query("SELECT event_id, agent FROM shared_usage_events ORDER BY event_id");
+    assert_eq!(
+        agents,
+        [[text("new"), text("codex")], [text("old"), text("")]]
+    );
+}

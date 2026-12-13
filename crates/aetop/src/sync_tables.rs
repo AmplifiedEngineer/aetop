@@ -84,9 +84,6 @@ CREATE TABLE IF NOT EXISTS account_aliases (
 /// The name of the merged view, which must be dropped before it is rebuilt.
 pub const VIEW_NAME: &str = "usage_events_all";
 
-/// The text a current view carries that an older one lacks.
-pub const VIEW_AGENT_MARKER: &str = "r.agent";
-
 /// One whole row per event: the larger `output_tokens` wins and the local row
 /// wins a tie, then the later push, so columns are never mixed across rows.
 pub fn view_sql() -> String {
