@@ -322,9 +322,14 @@ fn save_budget_with(
 
 type Loaded = Result<(Vec<crate::session_view::Record>, i64), String>;
 
+/// How long a Sessions read waits on a writer before it gives up.
+const SESSIONS_READ_WAIT: Duration = Duration::from_millis(300);
+
+/// Reads without schema work: the Sessions panel refreshes often and must not
+/// migrate or create the store.
 fn read_sessions(db: &std::path::Path) -> Loaded {
-    let conn = crate::db::open_db(db)?;
-    let records = crate::sessions::recent(&conn, crate::sessions::RECENT_LIMIT)?;
+    let conn = crate::db::open_read_only(db, SESSIONS_READ_WAIT)?;
+    let records = crate::sessions::recent_or_usage(&conn, crate::sessions::RECENT_LIMIT)?;
     Ok((records, crate::util::time::now_secs()))
 }
 
@@ -589,5 +594,108 @@ mod tests {
         assert_eq!(flag, Some(Range::Today));
         assert_eq!(stored, saved(Some("30d")));
         assert_eq!(last_saved, saved(Some("30d")));
+    }
+
+    fn usage_event(session: &str) -> crate::UsageEvent {
+        crate::UsageEvent {
+            event_id: format!("{session}-1"),
+            timestamp: 1_788_400_000,
+            session_id: session.into(),
+            agent: "claude-code".into(),
+            ..crate::UsageEvent::default()
+        }
+    }
+
+    fn db_without_session_state(tag: &str) -> std::path::PathBuf {
+        let path = store(tag).join("usage.db");
+        let conn = crate::db::open_db(&path).unwrap();
+        crate::db::upsert_usage_event(&conn, &usage_event("old")).unwrap();
+        conn.execute_batch("DROP TABLE session_state; PRAGMA user_version = 6;")
+            .unwrap();
+        drop(conn);
+        path
+    }
+
+    fn user_version(path: &std::path::Path) -> i64 {
+        let conn = crate::util::store::Connection::open_with_flags(
+            path,
+            crate::util::store::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_database_made_by_open_db_gives_its_sessions() {
+        // Arrange
+        let path = store("read-sessions-ok").join("usage.db");
+        let conn = crate::db::open_db(&path).unwrap();
+        crate::db::upsert_usage_event(&conn, &usage_event("s1")).unwrap();
+        drop(conn);
+
+        // Act
+        let (records, _) = read_sessions(&path).unwrap();
+
+        // Assert
+        let ids: Vec<_> = records.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["s1"]);
+    }
+
+    #[test]
+    fn no_database_file_is_an_error_and_creates_nothing() {
+        // Arrange
+        let path = store("read-sessions-missing").join("usage.db");
+
+        // Act
+        let got = read_sessions(&path);
+
+        // Assert
+        assert!(got.is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_database_without_session_state_gives_the_sessions_from_usage() {
+        // Arrange
+        let path = db_without_session_state("read-sessions-old");
+
+        // Act
+        let (records, _) = read_sessions(&path).unwrap();
+
+        // Assert
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].id, "old");
+        assert_eq!(records[0].agent, "claude-code");
+        assert_eq!(records[0].state, None);
+    }
+
+    #[test]
+    fn reading_an_older_schema_changes_neither_its_version_nor_its_bytes() {
+        // Arrange
+        let path = db_without_session_state("read-sessions-untouched");
+        let before = std::fs::read(&path).unwrap();
+
+        // Act
+        read_sessions(&path).unwrap();
+
+        // Assert
+        assert_eq!(user_version(&path), 6);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_database_is_an_error_not_a_fallback() {
+        // Arrange
+        let dir = store("read-sessions-garbage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("usage.db");
+        std::fs::write(&path, b"this is not a sqlite database, only text padding").unwrap();
+
+        // Act
+        let got = read_sessions(&path);
+
+        // Assert
+        assert!(got.is_err());
     }
 }
