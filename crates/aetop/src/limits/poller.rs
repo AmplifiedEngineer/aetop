@@ -7,6 +7,7 @@
 use super::activity::{is_active, Activity};
 use super::source::LimitsSource;
 use super::store::{insert, is_fresh, prune, LimitRow};
+use crate::session_state;
 use crate::util::store::Connection;
 use crate::util::time::{Clock, SharedClock};
 use std::time::Duration;
@@ -99,6 +100,7 @@ pub fn store_first_fresh(
             }
         }
         let _ = prune(conn, now);
+        let _ = session_state::prune(conn, now);
         return true;
     }
     false
@@ -107,9 +109,10 @@ pub fn store_first_fresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::SECONDS_PER_DAY;
     use crate::limits::activity::{ACTIVITY_WINDOW_MINUTES, OPEN_SESSION_MAX_HOURS};
     use crate::limits::store::{fresh_rows, LimitRow, Source, Window};
-    use crate::session_state::{upsert, Status};
+    use crate::session_state::{upsert, Status, SESSION_STATE_KEEP_DAYS};
     use crate::util::time::{Clock, FakeClock};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -339,6 +342,30 @@ mod tests {
 
         // Assert
         assert_eq!(rig.called(0), 1);
+    }
+
+    #[test]
+    fn a_poll_that_stores_readings_also_prunes_old_session_states() {
+        // Arrange
+        let mut rig = rig("poller-prune-states", &[Some((Source::Probe, 0))]);
+        let stale = SESSION_STATE_KEEP_DAYS * SECONDS_PER_DAY + 1;
+        rig.session("stale", HARNESS, Status::Stopped, stale);
+        rig.session("live", HARNESS, Status::Working, 0);
+
+        // Act
+        let tick = rig.poller.tick();
+
+        // Assert
+        let ids: Vec<String> = rig
+            .reader
+            .prepare("SELECT session_id FROM session_state")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(tick, Tick::Polled { stored: true });
+        assert_eq!(ids, vec!["live"]);
     }
 
     #[test]
