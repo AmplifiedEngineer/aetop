@@ -646,3 +646,139 @@ fn a_symlinked_settings_file_stays_a_link_and_its_target_is_written() {
     assert!(fs::symlink_metadata(&link).expect("meta").is_symlink());
     assert!(fs::read_to_string(&real).expect("read").contains("FOO"));
 }
+
+/// Applies `value` to `env.KEY` over a settings file that starts as `{}`.
+fn applied_home(tag: &str, prior: &str, value: &str) -> (PathBuf, PathBuf) {
+    let home = scratch_home(tag);
+    let settings = put(
+        &home,
+        ".claude/settings.json",
+        &format!("{{\"env\": {{\"KEY\": \"{prior}\"}}}}\n"),
+    );
+    open(&home)
+        .apply_value(&env_key("KEY"), &json!(value), Owner::Aetop)
+        .expect("the first setup");
+    (home, settings)
+}
+
+/// A re-run that stages `value` and stops before it writes the file.
+fn crash_before_write(home: &Path, value: &str) {
+    let mut setup = open(home);
+    let pending = setup
+        .begin_value(&env_key("KEY"), &json!(value), Owner::Aetop)
+        .expect("begin");
+    drop(pending);
+}
+
+/// A re-run that stages `value` and writes the file, then stops before `commit`.
+fn crash_after_write(home: &Path, settings: &Path, value: &str) {
+    let mut setup = open(home);
+    let pending = setup
+        .begin_value(&env_key("KEY"), &json!(value), Owner::Aetop)
+        .expect("begin")
+        .expect("a change to make");
+    fs::write(settings, pending.new_text.as_deref().expect("new text")).expect("the write lands");
+}
+
+fn key_in(settings: &Path) -> Value {
+    let text = fs::read_to_string(settings).expect("read");
+    serde_json::from_str::<Value>(&text).expect("JSON")["env"]["KEY"].clone()
+}
+
+#[test]
+fn a_rerun_that_crashed_before_its_write_still_restores_the_prior_value() {
+    // Arrange
+    let (home, settings) = applied_home("rerun-crash-before-write", "P", "W1");
+    crash_before_write(&home, "W2");
+
+    // Act
+    let lines = open(&home).restore_all();
+
+    // Assert
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(key_in(&settings), json!("P"));
+}
+
+#[test]
+fn a_value_the_user_set_after_a_crashed_rerun_is_left_alone_and_named() {
+    // Arrange
+    let (home, settings) = applied_home("rerun-crash-user-edit", "P", "W1");
+    crash_before_write(&home, "W2");
+    let edited = fs::read_to_string(&settings)
+        .expect("read")
+        .replace("W1", "U");
+    fs::write(&settings, &edited).expect("the user edits the file");
+
+    // Act
+    let lines = open(&home).restore_all();
+
+    // Assert
+    assert_eq!(fs::read_to_string(&settings).expect("read"), edited);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("env.KEY"), "{lines:?}");
+}
+
+#[test]
+fn two_reruns_that_crashed_before_their_writes_still_restore_the_prior_value() {
+    // Arrange
+    let (home, settings) = applied_home("rerun-crash-twice", "P", "W1");
+    crash_before_write(&home, "W2");
+    crash_before_write(&home, "W3");
+
+    // Act
+    let lines = open(&home).restore_all();
+
+    // Assert
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(key_in(&settings), json!("P"));
+}
+
+#[test]
+fn a_crash_after_a_write_then_another_crashed_rerun_still_restores_the_prior_value() {
+    // Arrange
+    let (home, settings) = applied_home("rerun-crash-after-write", "P", "W1");
+    crash_after_write(&home, &settings, "W2");
+    crash_before_write(&home, "W3");
+
+    // Act
+    let lines = open(&home).restore_all();
+
+    // Assert
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(key_in(&settings), json!("P"));
+}
+
+#[test]
+fn a_rerun_that_commits_leaves_no_accepted_values_in_the_manifest() {
+    // Arrange
+    let (home, _settings) = applied_home("rerun-commits", "P", "W1");
+    crash_before_write(&home, "W2");
+
+    // Act
+    open(&home)
+        .apply_value(&env_key("KEY"), &json!("W3"), Owner::Aetop)
+        .expect("the re-run");
+
+    // Assert
+    let entry = &manifest_on_disk(&home)["entries"][0];
+    assert_eq!(entry["written"], json!("W3"));
+    assert_eq!(entry["state"], json!("applied"));
+    assert!(entry.get("accepted").is_none(), "{entry}");
+}
+
+#[test]
+fn a_manifest_written_before_accepted_existed_loads_unchanged() {
+    // Arrange
+    let home = scratch_home("old-manifest");
+    let text = r#"{"version":1,"entries":[{"kind":"value","file":"~/.claude/settings.json","format":"json","key_path":["env","KEY"],"prior":"P","written":"W1","owner":"aetop","state":"applied"}]}"#;
+    put(&home, ".config/ae/aetop/setup.json", text);
+
+    // Act
+    let setup = open(&home);
+
+    // Assert
+    assert!(matches!(
+        &setup.manifest().entries[0].change,
+        Change::Value { written, .. } if *written == json!("W1")
+    ));
+}
