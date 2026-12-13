@@ -21,7 +21,7 @@ use std::time::Duration;
 /// `session_state` table, 8 the `limits` table, 9 the `agent` column of
 /// `telemetry_requests`). A database without the row counts as version 0 and
 /// is stamped on open.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS usage_events (
@@ -170,9 +170,12 @@ fn open_prepared(path: &Path) -> Result<Connection, String> {
         BUSY_TIMEOUT,
     )
     .map_err(|e| format!("failed to create account move tables: {e}"))?;
-    let sync_sql = super::sync_tables::schema_sql();
-    retry_busy(|| conn.execute_batch(&sync_sql), BUSY_TIMEOUT)
-        .map_err(|e| format!("failed to create the sync tables: {e}"))?;
+    retry_busy(
+        || conn.execute_batch(super::sync_tables::schema_sql()),
+        BUSY_TIMEOUT,
+    )
+    .map_err(|e| format!("failed to create the sync tables: {e}"))?;
+    ensure_remote_agent_and_view(&conn)?;
     retry_busy(
         || conn.execute_batch(super::session_state::SCHEMA_SQL),
         BUSY_TIMEOUT,
@@ -230,6 +233,72 @@ fn ensure_agent_column(conn: &Connection) -> Result<(), String> {
         Err(e) if e.to_string().contains("duplicate column") => Ok(()),
         Err(e) => Err(format!("failed to add agent: {e}")),
     }
+}
+
+/// Adds `agent` to the synced rows and rebuilds the merged view over it, in one
+/// transaction so a crash cannot leave the column without the new view. Does
+/// nothing, and writes nothing, when both are already current.
+fn ensure_remote_agent_and_view(conn: &Connection) -> Result<(), String> {
+    if remote_agent_and_view_current(conn)? {
+        return Ok(());
+    }
+    let fail = |e: crate::util::store::Error| format!("failed to upgrade the synced view: {e}");
+    retry_busy(|| conn.execute_batch("BEGIN IMMEDIATE"), BUSY_TIMEOUT).map_err(fail)?;
+    let rebuilt = rebuild_remote_agent_and_view(conn);
+    let finish = match rebuilt {
+        Ok(()) => conn.execute_batch("COMMIT"),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(e);
+        }
+    };
+    finish.map_err(fail)
+}
+
+fn rebuild_remote_agent_and_view(conn: &Connection) -> Result<(), String> {
+    // Checked again under the write lock, because another process may have won.
+    if remote_agent_and_view_current(conn)? {
+        return Ok(());
+    }
+    let fail = |e: crate::util::store::Error| format!("failed to upgrade the synced view: {e}");
+    if !remote_has_agent_column(conn)? {
+        conn.execute(
+            "ALTER TABLE usage_events_remote ADD COLUMN agent TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(fail)?;
+    }
+    conn.execute_batch(&format!(
+        "DROP VIEW IF EXISTS {};{}",
+        super::sync_tables::VIEW_NAME,
+        super::sync_tables::view_sql()
+    ))
+    .map_err(fail)
+}
+
+fn remote_has_agent_column(conn: &Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('usage_events_remote')
+                       WHERE name = 'agent')",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("failed to inspect usage_events_remote: {e}"))
+}
+
+fn remote_agent_and_view_current(conn: &Connection) -> Result<bool, String> {
+    if !remote_has_agent_column(conn)? {
+        return Ok(false);
+    }
+    let view: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = ?1",
+            [super::sync_tables::VIEW_NAME],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("failed to inspect the synced view: {e}"))?;
+    Ok(view.is_some_and(|sql| sql.contains(super::sync_tables::VIEW_AGENT_MARKER)))
 }
 
 /// Adds `request_id` to a database created before it existed, with the index
@@ -829,7 +898,7 @@ mod tests {
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
-        assert_eq!(SCHEMA_VERSION, 9);
+        assert_eq!(SCHEMA_VERSION, 10);
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE name LIKE 'sync_%' OR name IN ('usage_events_remote', 'account_aliases', 'usage_events_all') ORDER BY name")
             .unwrap()
@@ -934,7 +1003,85 @@ mod tests {
             stored_schema_version(&path),
             Some(SCHEMA_VERSION.to_string())
         );
-        assert_eq!(SCHEMA_VERSION, 9);
+        assert_eq!(SCHEMA_VERSION, 10);
+    }
+
+    const VIEW_SQL_QUERY: &str = "SELECT sql FROM sqlite_master WHERE name = 'usage_events_all'";
+
+    fn schema_cookie(conn: &Connection) -> i64 {
+        conn.query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_version_9_database_gains_the_remote_agent_column_and_the_new_view() {
+        // Arrange: a database as version 9 left it, without the remote agent column.
+        let path = scratch_dir("usage-schema-v9").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO usage_events_remote (machine, event_id, timestamp, account, model,
+                effort, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
+                cost_usd, pushed_at)
+             VALUES ('m2', 'old', 1, 'ab', 'm', '', 1, 1, 0, 0, 0.5, 1);
+             DROP VIEW usage_events_all;
+             ALTER TABLE usage_events_remote DROP COLUMN agent;
+             CREATE VIEW usage_events_all AS SELECT event_id, agent FROM usage_events;
+             UPDATE meta SET value = '9' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let conn = open_db(&path).unwrap();
+
+        // Assert
+        let agent: String = conn
+            .query_row(
+                "SELECT agent FROM usage_events_all WHERE event_id = 'old'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(agent, "");
+        assert_eq!(
+            stored_schema_version(&path),
+            Some(SCHEMA_VERSION.to_string())
+        );
+    }
+
+    #[test]
+    fn a_database_with_the_column_but_the_old_view_gets_the_new_view() {
+        // Arrange
+        let path = scratch_dir("usage-old-view").join("usage.db");
+        let conn = open_db(&path).unwrap();
+        conn.execute_batch(
+            "DROP VIEW usage_events_all;
+             CREATE VIEW usage_events_all AS SELECT event_id, agent FROM usage_events;",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Act
+        let conn = open_db(&path).unwrap();
+
+        // Assert
+        let sql: String = conn.query_row(VIEW_SQL_QUERY, [], |r| r.get(0)).unwrap();
+        assert!(sql.contains("r.agent"));
+    }
+
+    #[test]
+    fn opening_a_current_database_again_does_not_recreate_the_view() {
+        // Arrange
+        let path = scratch_dir("usage-view-once").join("usage.db");
+        let first = open_db(&path).unwrap();
+        let cookie = schema_cookie(&first);
+        drop(first);
+
+        // Act
+        let second = open_db(&path).unwrap();
+
+        // Assert
+        assert_eq!(schema_cookie(&second), cookie);
     }
 
     #[test]

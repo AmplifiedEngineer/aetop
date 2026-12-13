@@ -10,7 +10,7 @@ use aetop_sync::transport::Value;
 use sqlite_fake::SqliteFake;
 
 const NOW: i64 = 1_800_000_000;
-const NEVER_REMOTE: [&str; 5] = ["session_id", "agent", "branch", "cwd", "email"];
+const NEVER_REMOTE: [&str; 4] = ["session_id", "branch", "cwd", "email"];
 
 fn text(s: &str) -> Value {
     Value::Text(s.to_string())

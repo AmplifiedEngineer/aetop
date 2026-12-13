@@ -179,7 +179,7 @@ fn a_path_repo_leaves_only_its_hash_remotely() {
 }
 
 #[test]
-fn no_statement_carries_the_session_agent_branch_or_raw_email() {
+fn no_statement_carries_the_session_branch_or_raw_email() {
     // Arrange
     let (local, fake) = (local::open(), SqliteFake::new());
     local::insert(&local, "e1", OLD, 10);
@@ -188,15 +188,7 @@ fn no_statement_carries_the_session_agent_branch_or_raw_email() {
     run(&local, &probe, NOW).unwrap();
     // Assert
     let sent = probe.everything_sent();
-    for banned in [
-        SESSION,
-        BRANCH,
-        ACCOUNT,
-        "session_id",
-        "agent",
-        "branch",
-        "claude-code",
-    ] {
+    for banned in [SESSION, BRANCH, ACCOUNT, "session_id", "branch"] {
         assert!(!sent.contains(&banned.to_lowercase()), "{banned}");
     }
 }
@@ -225,7 +217,7 @@ fn a_larger_remote_duplicate_is_kept_and_a_smaller_one_is_replaced_only_by_growt
         ensure_schema(&fake, &[usage_events()], NOW).unwrap();
         fake.seed(&format!(
             "INSERT INTO shared_usage_events VALUES ('{MACHINE}', 'e1', {OLD}, 'a', 'r', 'opus',
-             'high', 7, {remote_output}, 7, 7, 7, 9.0, 1, 1)"
+             'high', 'claude-code', 7, {remote_output}, 7, 7, 7, 9.0, 1, 1)"
         ));
         // Act
         run(&local, &fake, NOW).unwrap();

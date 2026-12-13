@@ -24,6 +24,7 @@ CREATE TABLE sync_cursors (
 CREATE TABLE usage_events_remote (
     machine TEXT NOT NULL, event_id TEXT NOT NULL, timestamp INTEGER NOT NULL,
     account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT '',
     repo TEXT NOT NULL DEFAULT '', repo_hash TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '', input_tokens INTEGER NOT NULL,
     output_tokens INTEGER NOT NULL, cache_creation_tokens INTEGER NOT NULL,

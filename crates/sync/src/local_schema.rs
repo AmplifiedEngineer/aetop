@@ -13,7 +13,7 @@ use crate::store::Connection;
 /// The newest `usage.db` layout this aetop understands. A database stamped
 /// above it may have changed a table that sync reads or writes. An `aetop`
 /// test keeps it equal to the layout `aetop` writes.
-pub const MAX_USAGE_DB_SCHEMA_VERSION: i64 = 9;
+pub const MAX_USAGE_DB_SCHEMA_VERSION: i64 = 10;
 /// The first `usage.db` layout that has the sync tables.
 pub const MIN_USAGE_DB_SCHEMA_VERSION: i64 = 5;
 
