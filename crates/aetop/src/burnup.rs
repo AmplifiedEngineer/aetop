@@ -408,8 +408,10 @@ pub fn burnups_for(
             let own: Vec<(i64, f64)> = s
                 .history
                 .iter()
-                .filter(|(period, _, _)| *period == l.period)
-                .map(|(_, at, p)| (*at, *p))
+                // A reading whose reset falls at or before this window's start
+                // belongs to a window that has ended, whatever its read time.
+                .filter(|r| r.period == l.period && r.resets_at > l.start)
+                .map(|r| (r.read_at, r.used_percent))
                 .collect();
             let inputs = Inputs {
                 events,
@@ -426,6 +428,7 @@ pub fn burnups_for(
 mod tests {
     use super::*;
     use crate::aggregate::SECONDS_PER_DAY;
+    use crate::limits::store::HistoryReading;
     use crate::limits::{CrossState, Origin};
 
     const D: i64 = SECONDS_PER_DAY;
@@ -494,12 +497,50 @@ mod tests {
     }
 
     fn history_burnup(history: Vec<(LimitPeriod, i64, f64)>) -> Burnup {
+        let l = window(JAN, 40.0);
+        let history = history
+            .into_iter()
+            .map(|(period, read_at, used_percent)| HistoryReading {
+                period,
+                read_at,
+                used_percent,
+                resets_at: l.end,
+            })
+            .collect();
+        burnup_of(history, l)
+    }
+
+    fn burnup_of(history: Vec<HistoryReading>, l: Limit) -> Burnup {
         let s = Sources {
             history,
             ..Sources::default()
         };
-        let l = window(JAN, 40.0);
         burnups_for(&s, &[l], &[], JAN + 4_000).remove(0).unwrap()
+    }
+
+    #[test]
+    fn a_reading_of_the_window_before_does_not_set_the_floor() {
+        let l = window(JAN, 4.0);
+        let ended = HistoryReading {
+            period: LimitPeriod::FiveHour,
+            read_at: JAN + 600,
+            used_percent: 92.0,
+            resets_at: JAN,
+        };
+        let current = HistoryReading {
+            used_percent: 3.0,
+            read_at: JAN + 1_200,
+            resets_at: l.end,
+            ..ended
+        };
+
+        let b = burnup_of(vec![ended, current], l);
+
+        assert_eq!(
+            b.points,
+            vec![(JAN, 0.0), (JAN + 1_200, 3.0), (JAN + 4_000, 4.0)]
+        );
+        assert_eq!(b.total, 4.0);
     }
 
     #[test]

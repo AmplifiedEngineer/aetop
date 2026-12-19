@@ -191,17 +191,27 @@ pub fn fresh_rows(conn: &Connection, harness: &str, now: i64) -> Result<Vec<Limi
     Ok(newest)
 }
 
+/// One stored reading for a burn-up. `resets_at` names the window it belongs
+/// to, so a reading of a window that has ended can be told apart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HistoryReading {
+    pub period: LimitPeriod,
+    pub read_at: i64,
+    pub used_percent: f64,
+    pub resets_at: i64,
+}
+
 /// Every stored reading of the five hour and weekly windows of `harness` read
-/// at or after `since`, as `(period, read_at, used_percent)`, oldest first.
+/// at or after `since`, oldest first.
 pub fn history_rows(
     conn: &Connection,
     harness: &str,
     since: i64,
-) -> Result<Vec<(LimitPeriod, i64, f64)>, String> {
+) -> Result<Vec<HistoryReading>, String> {
     let failed = |e| format!("cannot read the {harness} limit history: {e}");
     let mut statement = conn
         .prepare(
-            "SELECT window, read_at, used_percent FROM limits
+            "SELECT window, read_at, used_percent, resets_at FROM limits
              WHERE harness = ?1 AND read_at >= ?2
              ORDER BY read_at, rowid",
         )
@@ -212,15 +222,21 @@ pub fn history_rows(
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, f64>(2)?,
+                r.get::<_, i64>(3)?,
             ))
         })
         .map_err(failed)?;
     let mut history = Vec::new();
     for found in found {
-        let (window, read_at, used_percent) = found.map_err(failed)?;
+        let (window, read_at, used_percent, resets_at) = found.map_err(failed)?;
         // A row this build cannot name is left out rather than guessed.
         if let Some(window) = Window::parse(&window) {
-            history.push((window.period(), read_at, used_percent));
+            history.push(HistoryReading {
+                period: window.period(),
+                read_at,
+                used_percent,
+                resets_at,
+            });
         }
     }
     Ok(history)
@@ -238,6 +254,15 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA_SQL).unwrap();
         conn
+    }
+
+    fn hist(period: LimitPeriod, read_at: i64, used_percent: f64) -> HistoryReading {
+        HistoryReading {
+            period,
+            read_at,
+            used_percent,
+            resets_at: NOW + 3_600,
+        }
     }
 
     fn reading(window: Window, source: Source, used: f64, read_at: i64) -> LimitRow {
@@ -457,10 +482,10 @@ mod tests {
         assert_eq!(
             history,
             vec![
-                (LimitPeriod::SevenDay, NOW - 3_000, 10.0),
-                (LimitPeriod::FiveHour, NOW - 2_000, 5.0),
-                (LimitPeriod::SevenDay, NOW - 1_000, 20.0),
-                (LimitPeriod::SevenDay, NOW - 10, 30.0),
+                hist(LimitPeriod::SevenDay, NOW - 3_000, 10.0),
+                hist(LimitPeriod::FiveHour, NOW - 2_000, 5.0),
+                hist(LimitPeriod::SevenDay, NOW - 1_000, 20.0),
+                hist(LimitPeriod::SevenDay, NOW - 10, 30.0),
             ]
         );
     }
@@ -494,6 +519,6 @@ mod tests {
         let history = history_rows(&conn, HARNESS, since).unwrap();
 
         // Assert
-        assert_eq!(history, vec![(LimitPeriod::SevenDay, since, 8.0)]);
+        assert_eq!(history, vec![hist(LimitPeriod::SevenDay, since, 8.0)]);
     }
 }

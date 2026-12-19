@@ -238,7 +238,7 @@ mod claude_dir_tests {
 #[cfg(test)]
 mod limit_reading_tests {
     use super::*;
-    use crate::limits::store::{insert, LimitRow, Source, Window};
+    use crate::limits::store::{insert, HistoryReading, LimitRow, Source, Window};
     use crate::limits::LimitPeriod;
 
     const NOW: i64 = 1_800_000_000;
@@ -349,11 +349,16 @@ mod limit_reading_tests {
         // Assert
         assert_eq!(
             sources.history,
-            vec![
-                (LimitPeriod::SevenDay, NOW - 7_200, 10.0),
-                (LimitPeriod::SevenDay, NOW - 3_600, 20.0),
-                (LimitPeriod::SevenDay, NOW - 60, 30.0),
-            ]
+            [NOW - 7_200, NOW - 3_600, NOW - 60]
+                .iter()
+                .zip([10.0, 20.0, 30.0])
+                .map(|(&read_at, used_percent)| HistoryReading {
+                    period: LimitPeriod::SevenDay,
+                    read_at,
+                    used_percent,
+                    resets_at: NOW + 86_400,
+                })
+                .collect::<Vec<_>>()
         );
     }
 

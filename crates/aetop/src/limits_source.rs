@@ -14,7 +14,7 @@
 //! Manual limits come from the `usage.budget.*` config keys.
 
 use super::burnup::burnups_for;
-use super::limits::store::LimitRow;
+use super::limits::store::{HistoryReading, LimitRow};
 use super::limits::{Burn, CrossState, Crossing, Limit, LimitPeriod, Origin, State, Unit};
 use super::period::Period;
 use super::plan::Account;
@@ -264,10 +264,9 @@ pub struct Sources {
     /// store. Set by the caller that holds the connection (`run::limit_sources`);
     /// empty until then.
     pub rate_limited: Vec<i64>,
-    /// The window readings of the `limits` table as `(window, time, percent)`,
-    /// oldest first. Set by the caller that draws burn-ups
-    /// (`run::limit_sources`); empty until then.
-    pub history: Vec<(LimitPeriod, i64, f64)>,
+    /// The window readings of the `limits` table, oldest first. Set by the
+    /// caller that draws burn-ups (`run::limit_sources`); empty until then.
+    pub history: Vec<HistoryReading>,
     /// The fresh readings of the `limits` table for Claude Code. Set by the
     /// caller that holds the connection (`run::limit_sources`).
     pub readings: Vec<LimitRow>,
