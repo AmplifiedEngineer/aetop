@@ -51,7 +51,7 @@ fn a_probe_run_exits_zero_and_prints_nothing() {
     let out = hook(&home, "start", r#"{"session_id":"s1"}"#, Some("1"));
 
     assert_quiet_success(&out, "probe");
-    assert!(!home.join(".config/ae/aetop").exists());
+    assert!(!home.join(".ae/aetop").exists());
 }
 
 #[test]

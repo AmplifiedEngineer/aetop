@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Every test runs in a scratch home with scripted answers. None reads or
-//! writes a real `~/.claude`, `~/.codex` or `~/.config`.
+//! writes a real `~/.claude`, `~/.codex` or `~/.ae`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

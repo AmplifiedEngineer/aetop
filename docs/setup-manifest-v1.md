@@ -6,7 +6,7 @@
 
 ## Where it lives
 
-`~/.config/ae/aetop/setup.json`, mode 0600, in a folder of mode 0700. The `prior` and `written` values can hold the collector's bearer token, so the file is never world readable. Backups of the edited files sit beside it in `~/.config/ae/aetop/backups/`, with the same modes (see Backups).
+`~/.ae/aetop/setup.json`, mode 0600, in a folder of mode 0700. The `prior` and `written` values can hold the collector's bearer token, so the file is never world readable. Backups of the edited files sit beside it in `~/.ae/aetop/backups/`, with the same modes (see Backups).
 
 ## Shape
 

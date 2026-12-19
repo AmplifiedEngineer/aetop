@@ -743,7 +743,7 @@ fn a_manifest_written_before_accepted_existed_loads_unchanged() {
     // Arrange
     let home = scratch_home("old-manifest");
     let text = r#"{"version":1,"entries":[{"kind":"value","file":"~/.claude/settings.json","format":"json","key_path":["env","KEY"],"prior":"P","written":"W1","owner":"aetop","state":"applied"}]}"#;
-    put(&home, ".config/ae/aetop/setup.json", text);
+    put(&home, ".ae/aetop/setup.json", text);
 
     // Act
     let setup = open(&home);

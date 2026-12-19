@@ -26,10 +26,10 @@ pub(crate) fn set_test_home(home: &Path) {
     TEST_HOME.with(|h| *h.borrow_mut() = Some(home.to_path_buf()));
 }
 
-/// `<home>/.config/ae/aetop`, the root for every file the tool owns. Takes
+/// `<home>/.ae/aetop`, the root for every file the tool owns. Takes
 /// `home` explicitly so tests resolve it without the real `$HOME`.
 pub fn root_from(home: &Path) -> PathBuf {
-    home.join(".config").join("ae").join("aetop")
+    home.join(".ae").join("aetop")
 }
 
 /// `<home>/.config/ae/shared`, where tools of the same family leave files for
@@ -51,6 +51,6 @@ mod tests {
         let root = root_from(home);
 
         // Assert
-        assert_eq!(root, Path::new("/home/a/.config/ae/aetop"));
+        assert_eq!(root, Path::new("/home/a/.ae/aetop"));
     }
 }
