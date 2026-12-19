@@ -16,6 +16,7 @@ const KEY_CREATED_AT: &str = "created_at";
 pub(crate) const KEY_SALT: &str = "salt";
 const COLUMN_MACHINE: &str = "machine";
 const COLUMN_AGENT: &str = "agent";
+const LATE_TEXT_DEFAULT: &str = " DEFAULT ''";
 const COLUMN_PUSHED_AT: &str = "pushed_at";
 const UPDATE_HINT: &str = "update aetop";
 
@@ -99,12 +100,14 @@ fn remote_version(transport: &dyn Transport) -> Result<Option<u32>, RemoteError>
 
 fn create_table_sql(table: &TableDef) -> String {
     let mut columns = vec![format!("{COLUMN_MACHINE} TEXT NOT NULL")];
-    columns.extend(
-        table
-            .columns
-            .iter()
-            .map(|c| format!("{} {} NOT NULL", c.name, c.kind.sql())),
-    );
+    columns.extend(table.columns.iter().map(|c| {
+        format!(
+            "{} {} NOT NULL{}",
+            c.name,
+            c.kind.sql(),
+            column_default(c.name)
+        )
+    }));
     columns.push(format!("{COLUMN_PUSHED_AT} INTEGER NOT NULL"));
     columns.push(format!("{KEY_SCHEMA_VERSION} INTEGER NOT NULL"));
     let key = table.key_columns.join(", ");
@@ -113,6 +116,17 @@ fn create_table_sql(table: &TableDef) -> String {
         table.remote_table,
         columns.join(", ")
     )
+}
+
+/// A column added after the first remote layout gets the same default here as
+/// `add_missing_column` gives it, so a fresh remote and an upgraded one accept
+/// the same inserts, including those from a client that does not send it.
+fn column_default(name: &str) -> &'static str {
+    if name == COLUMN_AGENT {
+        LATE_TEXT_DEFAULT
+    } else {
+        ""
+    }
 }
 
 fn create_index_sql(table: &TableDef) -> String {
@@ -185,7 +199,7 @@ fn add_missing_column(
         return Ok(());
     }
     let alter = format!(
-        "ALTER TABLE {} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE {} ADD COLUMN {column} TEXT NOT NULL{LATE_TEXT_DEFAULT}",
         table.remote_table
     );
     match transport.execute(&[statement(alter, vec![])]) {

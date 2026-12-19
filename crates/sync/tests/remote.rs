@@ -149,3 +149,20 @@ fn a_remote_table_created_before_the_agent_column_gains_it_and_accepts_a_pushed_
         [[text("new"), text("codex")], [text("old"), text("")]]
     );
 }
+
+#[test]
+fn a_fresh_remote_accepts_a_push_from_a_client_that_does_not_send_the_agent() {
+    // Arrange
+    let fake = SqliteFake::new();
+    ensure_schema(&fake, &[usage_events()], NOW).unwrap();
+    // Act
+    fake.seed(
+        "INSERT INTO shared_usage_events (machine, event_id, timestamp, account, repo, model,
+         effort, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
+         cache_creation_1h_tokens, cost_usd, pushed_at, schema_version)
+         VALUES ('m', 'old-client', 1, 'a', 'r', 'opus', 'high', 1, 1, 1, 1, 1, 1.0, 1, 1)",
+    );
+    // Assert
+    let agents = fake.query("SELECT event_id, agent FROM shared_usage_events");
+    assert_eq!(agents, [[text("old-client"), text("")]]);
+}
