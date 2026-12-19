@@ -145,26 +145,36 @@ impl SettingsStore for ConfigSettings<'_> {
         })
     }
 
-    /// Sync turns off first and on last, so a write that stops half way never
-    /// leaves sync on with settings the person did not give.
+    /// All five keys land in one atomic write, so a failure never leaves a
+    /// half-written set of settings.
     fn save(&self, settings: &Settings) -> Result<(), String> {
-        let write = |key: &str, value: Value| config::write_key(self.home, key, &value);
-        if !settings.enabled {
-            write(ENABLED_KEY, Value::from(false))?;
-        }
-        if settings.remote.is_none() {
-            config::remove_key(self.home, REMOTE_KEY)?;
-        }
-        write(ACCOUNTS_KEY, Value::from(settings.accounts.clone()))?;
-        write(TOKEN_ENV_KEY, Value::from(settings.token_env.clone()))?;
-        write(RESET_WATERMARK_KEY, Value::from(settings.reset_watermark))?;
-        if let Some(remote) = &settings.remote {
-            write(REMOTE_KEY, Value::from(remote.clone()))?;
-        }
-        if settings.enabled {
-            write(ENABLED_KEY, Value::from(true))?;
-        }
-        Ok(())
+        config::update(self.home, |doc| {
+            config::insert(doc, ENABLED_KEY, Value::from(settings.enabled));
+            match &settings.remote {
+                Some(remote) => config::insert(doc, REMOTE_KEY, Value::from(remote.clone())),
+                None => config::remove(doc, REMOTE_KEY),
+            }
+            config::insert(doc, ACCOUNTS_KEY, Value::from(settings.accounts.clone()));
+            config::insert(doc, TOKEN_ENV_KEY, Value::from(settings.token_env.clone()));
+            config::insert(
+                doc,
+                RESET_WATERMARK_KEY,
+                Value::from(settings.reset_watermark),
+            );
+            Ok(())
+        })
+    }
+
+    fn clear_reset_watermark(&self, pushed: &Settings) -> Result<(), String> {
+        config::update(self.home, |doc| {
+            let accounts: Vec<String> = config::lookup(doc, ACCOUNTS_KEY)
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            if accounts == pushed.accounts {
+                config::insert(doc, RESET_WATERMARK_KEY, Value::from(false));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -264,6 +274,90 @@ mod tests {
 
     fn stored(paths: &Paths, key: &str) -> Option<serde_json::Value> {
         crate::config::stored_strict(&paths.home, key).unwrap()
+    }
+
+    #[test]
+    fn save_writes_all_five_keys_in_one_call() {
+        // Arrange
+        let paths = paths("sync-save-all");
+        let settings = Settings {
+            remote: Some(REMOTE.to_string()),
+            enabled: true,
+            accounts: vec!["a".to_string()],
+            token_env: "TOKEN_VAR".to_string(),
+            reset_watermark: true,
+        };
+        let store = ConfigSettings { home: &paths.home };
+
+        // Act
+        let saved = store.save(&settings);
+
+        // Assert
+        assert_eq!(saved, Ok(()));
+        assert_eq!(stored(&paths, REMOTE_KEY), Some(Value::from(REMOTE)));
+        assert_eq!(stored(&paths, ENABLED_KEY), Some(Value::from(true)));
+        assert_eq!(stored(&paths, ACCOUNTS_KEY), Some(Value::from(vec!["a"])));
+        assert_eq!(
+            stored(&paths, TOKEN_ENV_KEY),
+            Some(Value::from("TOKEN_VAR"))
+        );
+        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
+    }
+
+    fn pushed_with_reset(accounts: &[&str]) -> Settings {
+        Settings {
+            remote: Some(REMOTE.to_string()),
+            enabled: true,
+            accounts: accounts.iter().map(|a| a.to_string()).collect(),
+            token_env: "TOKEN_VAR".to_string(),
+            reset_watermark: true,
+        }
+    }
+
+    #[test]
+    fn clearing_the_reset_after_a_push_keeps_a_disable_that_ran_during_it() {
+        // Arrange
+        let paths = paths("sync-clear-keeps-disable");
+        let store = ConfigSettings { home: &paths.home };
+        let pushed = pushed_with_reset(&["a"]);
+        store.save(&pushed).unwrap();
+        store
+            .save(&Settings {
+                enabled: false,
+                ..pushed.clone()
+            })
+            .unwrap();
+
+        // Act
+        let cleared = store.clear_reset_watermark(&pushed);
+
+        // Assert
+        assert_eq!(cleared, Ok(()));
+        assert_eq!(stored(&paths, ENABLED_KEY), Some(Value::from(false)));
+        assert_eq!(
+            stored(&paths, RESET_WATERMARK_KEY),
+            Some(Value::from(false))
+        );
+    }
+
+    #[test]
+    fn clearing_the_reset_keeps_it_when_the_accounts_changed_during_the_push() {
+        // Arrange
+        let paths = paths("sync-clear-keeps-reset");
+        let store = ConfigSettings { home: &paths.home };
+        let pushed = pushed_with_reset(&["a"]);
+        store.save(&pushed_with_reset(&["a", "b"])).unwrap();
+
+        // Act
+        let cleared = store.clear_reset_watermark(&pushed);
+
+        // Assert
+        assert_eq!(cleared, Ok(()));
+        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
+        assert_eq!(
+            stored(&paths, ACCOUNTS_KEY),
+            Some(Value::from(vec!["a", "b"]))
+        );
     }
 
     #[test]

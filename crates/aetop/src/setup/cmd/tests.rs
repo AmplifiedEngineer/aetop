@@ -85,10 +85,9 @@ fn manifest_files(home: &Path) -> Vec<String> {
         .manifest()
         .entries
         .iter()
-        .filter_map(|e| match &e.change {
+        .map(|e| match &e.change {
             crate::setup::manifest::Change::Value { file, .. }
-            | crate::setup::manifest::Change::ArrayElement { file, .. } => Some(file.clone()),
-            crate::setup::manifest::Change::Unrestorable { .. } => None,
+            | crate::setup::manifest::Change::ArrayElement { file, .. } => file.clone(),
         })
         .collect();
     files.dedup();
@@ -211,27 +210,6 @@ fn a_harness_flag_skips_the_pick() {
     // Assert
     assert!(result.is_ok(), "{result:?}");
     assert!(script.asked.is_empty(), "{:?}", script.asked);
-}
-
-#[test]
-fn uninstall_prints_an_unrestorable_line_and_succeeds() {
-    // Arrange
-    let home = scratch_home("cmd-unrestorable");
-    let mut setup = Setup::open(&home, clock()).expect("open");
-    setup
-        .record_unrestorable("removed the old collector service; reinstall it by hand")
-        .expect("record");
-
-    // Act
-    let result = run_uninstall(&home, clock());
-
-    // Assert
-    let output = result.expect("uninstall succeeds");
-    assert!(
-        output.contains("removed the old collector service; reinstall it by hand"),
-        "{output}"
-    );
-    assert!(!Setup::manifest_path(&home).exists());
 }
 
 #[test]

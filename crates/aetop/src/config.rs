@@ -170,12 +170,12 @@ fn load_doc(home: &Path) -> Result<Option<Value>, String> {
 }
 
 /// The value at the dotted `key` of `doc`.
-fn lookup<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn lookup<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
     key.split('.').try_fold(doc, |node, part| node.get(part))
 }
 
 /// Sets the dotted `key` of `doc`, replacing any non-object on the way.
-fn insert(doc: &mut Value, key: &str, value: Value) {
+pub(crate) fn insert(doc: &mut Value, key: &str, value: Value) {
     let mut node = doc;
     for part in key.split('.') {
         if !node.is_object() {
@@ -246,35 +246,66 @@ pub(crate) fn stored_strict(home: &Path, key: &str) -> Result<Option<Value>, Str
     Ok(load_doc(home)?.and_then(|doc| lookup(&doc, key).cloned()))
 }
 
-/// Writes `value` at the dotted `key`, creating the file when it is missing.
-/// A file that cannot be read is left alone and the write fails.
-pub(crate) fn write_key(home: &Path, key: &str, value: &Value) -> Result<(), String> {
+/// Guards every read-modify-write of the settings file across threads and
+/// processes.
+const LOCK_FILE: &str = "config.lock";
+
+/// Owner-only, like the settings file it guards.
+#[cfg(unix)]
+const LOCK_MODE: u32 = 0o600;
+
+/// Opens the lock file, creating the root folder and the file when missing.
+fn open_lock(home: &Path) -> Result<std::fs::File, String> {
+    let path = root(home).join(LOCK_FILE);
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(LOCK_MODE);
+    }
+    crate::util::atomic::ensure_private_dir(&root(home))
+        .and_then(|()| options.open(&path))
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))
+}
+
+/// Loads the settings document (an empty one when the file is missing), runs
+/// `change` on it and writes it back, all under the lock so two writers never
+/// lose each other's keys. A file that cannot be read is left alone and the
+/// update fails. The lock drops when the lock file closes.
+pub(crate) fn update(
+    home: &Path,
+    change: impl FnOnce(&mut Value) -> Result<(), String>,
+) -> Result<(), String> {
+    let lock = open_lock(home)?;
+    lock.lock()
+        .map_err(|e| format!("cannot lock {}: {e}", root(home).join(LOCK_FILE).display()))?;
     let mut doc = load_doc(home)?.unwrap_or_else(|| Value::Object(Default::default()));
-    insert(&mut doc, key, value.clone());
+    change(&mut doc)?;
     write_doc(home, &doc)
 }
 
-/// Removes the dotted `key`, leaving the objects around it. A missing file or
-/// key is already what the caller wants.
-pub(crate) fn remove_key(home: &Path, key: &str) -> Result<(), String> {
-    let Some(mut doc) = load_doc(home)? else {
-        return Ok(());
-    };
+/// Writes `value` at the dotted `key`, creating the file when it is missing.
+/// A file that cannot be read is left alone and the write fails.
+pub(crate) fn write_key(home: &Path, key: &str, value: &Value) -> Result<(), String> {
+    update(home, |doc| {
+        insert(doc, key, value.clone());
+        Ok(())
+    })
+}
+
+/// Removes the dotted `key` from `doc`, leaving the objects around it.
+pub(crate) fn remove(doc: &mut Value, key: &str) {
     let (parents, leaf) = key.rsplit_once('.').unwrap_or(("", key));
     let holder = if parents.is_empty() {
-        Some(&mut doc)
+        Some(doc)
     } else {
         parents
             .split('.')
-            .try_fold(&mut doc, |node, part| node.get_mut(part))
+            .try_fold(doc, |node, part| node.get_mut(part))
     };
-    let removed = holder
-        .and_then(Value::as_object_mut)
-        .is_some_and(|map| map.remove(leaf).is_some());
-    if removed {
-        write_doc(home, &doc)
-    } else {
-        Ok(())
+    if let Some(map) = holder.and_then(Value::as_object_mut) {
+        map.remove(leaf);
     }
 }
 
@@ -305,6 +336,29 @@ mod tests {
         let h = scratch_dir(tag);
         std::fs::create_dir_all(root(&h)).unwrap();
         h
+    }
+
+    #[test]
+    fn a_failing_update_changes_nothing_and_releases_the_lock() {
+        // Arrange
+        let h = home("cfg-update-err");
+        write_key(&h, "usage.theme", &Value::from("dark")).unwrap();
+        let before = std::fs::read_to_string(config_path(&h)).unwrap();
+
+        // Act
+        let failed = update(&h, |doc| {
+            insert(doc, "usage.theme", Value::from("light"));
+            Err("refused".to_string())
+        });
+        let next = write_key(&h, "usage.weekStart", &Value::from("sunday"));
+
+        // Assert
+        assert_eq!(failed, Err("refused".to_string()));
+        assert_eq!(next, Ok(()));
+        let after = std::fs::read_to_string(config_path(&h)).unwrap();
+        assert!(after.contains("\"dark\""), "{after}");
+        assert!(!after.contains("light"), "{after}");
+        assert_ne!(after, before);
     }
 
     #[test]
@@ -488,6 +542,39 @@ mod tests {
         // Assert
         assert_eq!(during, Some(Value::from("dark")));
         assert_eq!(after, Some(Value::from("light")));
+    }
+
+    const WRITER_THREADS: usize = 8;
+    const WRITES_PER_THREAD: usize = 20;
+
+    #[test]
+    fn concurrent_writes_to_different_keys_all_land() {
+        // Arrange
+        let h = home("cfg-concurrent");
+
+        // Act
+        let writers: Vec<_> = (0..WRITER_THREADS)
+            .map(|thread| {
+                let h = h.clone();
+                std::thread::spawn(move || {
+                    for round in 0..WRITES_PER_THREAD {
+                        write_key(&h, &format!("race.k{thread}"), &Value::from(round)).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+
+        // Assert
+        for thread in 0..WRITER_THREADS {
+            assert_eq!(
+                stored_strict(&h, &format!("race.k{thread}")).unwrap(),
+                Some(Value::from(WRITES_PER_THREAD - 1)),
+                "key k{thread}"
+            );
+        }
     }
 
     #[test]

@@ -87,7 +87,7 @@ pub fn run(kind: Kind, args: &[String], ctx: &mut Context) -> u8 {
 /// shared salt, then the push and the pull. A command with no remote set stops
 /// at the gate, before any transport is built.
 fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String> {
-    let mut settings = ctx.settings.load()?;
+    let settings = ctx.settings.load()?;
     let Some(remote) = settings.active_remote().map(str::to_string) else {
         return Ok(SYNC_OFF.to_string());
     };
@@ -103,7 +103,7 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
     let salt = shared_salt(&local, &*transport, now)?;
     let mut totals = Totals::default();
     if kind != Kind::Pull {
-        totals.pushed = push_tables(&local, &*transport, &mut settings, ctx, &machine, &salt)?;
+        totals.pushed = push_tables(&local, &*transport, &settings, ctx, &machine, &salt)?;
     }
     if kind != Kind::Push {
         let pull_settings = PullSettings {
@@ -158,7 +158,7 @@ fn shared_salt(local: &Connection, transport: &dyn Transport, now: i64) -> Resul
 fn push_tables(
     local: &Connection,
     transport: &dyn Transport,
-    settings: &mut Settings,
+    settings: &Settings,
     ctx: &Context,
     machine: &str,
     salt: &str,
@@ -182,8 +182,7 @@ fn push_tables(
             .rows_sent;
     }
     if settings.reset_watermark {
-        settings.reset_watermark = false;
-        ctx.settings.save(settings)?;
+        ctx.settings.clear_reset_watermark(settings)?;
     }
     Ok(sent)
 }

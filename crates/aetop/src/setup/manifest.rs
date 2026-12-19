@@ -69,13 +69,17 @@ fn is_false(flag: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
-    /// One key's whole value.
+    /// One key's whole value. `accepted` holds earlier `written` values a
+    /// crashed re-run may have left in the file, which restore treats like
+    /// `written`.
     Value {
         file: String,
         format: Format,
         key_path: Vec<String>,
         prior: Prior,
         written: Value,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        accepted: Vec<Value>,
     },
     /// One element of the array at `key_path`, found again by the exact
     /// `command` it runs. Its `written` is the element itself.
@@ -86,8 +90,6 @@ pub enum Change {
         command: String,
         written: Value,
     },
-    /// A change uninstall cannot undo; `description` is the line it prints.
-    Unrestorable { description: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,28 +257,8 @@ impl Setup {
         }
     }
 
-    /// Records a change uninstall cannot undo.
-    pub fn record_unrestorable(&mut self, description: &str) -> Result<(), String> {
-        let known = self.manifest.entries.iter().any(
-            |e| matches!(&e.change, Change::Unrestorable { description: d } if d == description),
-        );
-        if known {
-            return Ok(());
-        }
-        self.manifest.entries.push(Entry {
-            change: Change::Unrestorable {
-                description: description.to_string(),
-            },
-            owner: Owner::Aetop,
-            state: State::Applied,
-            created_file: false,
-        });
-        self.save()
-    }
-
     /// Puts back every entry, latest first. Returns the lines to show the
-    /// user: a key left alone, an entry that could not be restored, and each
-    /// unrestorable change.
+    /// user: a key left alone, and an entry that could not be restored.
     pub fn restore_all(&self) -> Vec<String> {
         self.restore_reporting_failures().0
     }
@@ -311,7 +293,6 @@ impl Setup {
                 Change::Value { file, format, .. } | Change::ArrayElement { file, format, .. } => {
                     remove_if_blank(&self.home, file, *format).err()
                 }
-                Change::Unrestorable { .. } => None,
             })
             .collect()
     }
@@ -334,9 +315,14 @@ impl Setup {
                 if *file == target.file && *key_path == target.key_path)
         });
         let kept = known.map(|i| &self.manifest.entries[i]);
-        let prior = match kept.map(|e| &e.change) {
-            Some(Change::Value { prior, .. }) => prior.clone(),
-            _ => Prior::from_current(current.clone()),
+        let (prior, accepted) = match kept.map(|e| &e.change) {
+            Some(Change::Value {
+                prior,
+                written: old,
+                accepted,
+                ..
+            }) => (prior.clone(), accepted_after(accepted, old, written)),
+            _ => (Prior::from_current(current.clone()), Vec::new()),
         };
         if kept.is_some_and(|e| e.state == State::Applied) && current.as_ref() == Some(written) {
             return Ok(None);
@@ -349,6 +335,7 @@ impl Setup {
                 key_path: target.key_path.clone(),
                 prior,
                 written: written.clone(),
+                accepted,
             },
             owner: kept.map_or(owner, |e| e.owner),
             state: State::Pending,
@@ -410,7 +397,11 @@ impl Setup {
         if let Some(text) = &pending.new_text {
             write_target(&pending.path, &pending.file, text)?;
         }
-        self.manifest.entries[pending.entry].state = State::Applied;
+        let entry = &mut self.manifest.entries[pending.entry];
+        if let Change::Value { accepted, .. } = &mut entry.change {
+            accepted.clear();
+        }
+        entry.state = State::Applied;
         self.save()
     }
 
@@ -493,9 +484,20 @@ impl Change {
     fn file(&self) -> Option<&str> {
         match self {
             Change::Value { file, .. } | Change::ArrayElement { file, .. } => Some(file),
-            Change::Unrestorable { .. } => None,
         }
     }
+}
+
+/// The values a re-run that replaces `old` with `new` must still accept: the
+/// ones already accepted plus `old`, whose write may or may not have landed.
+fn accepted_after(accepted: &[Value], old: &Value, new: &Value) -> Vec<Value> {
+    let mut kept: Vec<Value> = Vec::new();
+    for value in accepted.iter().chain(std::iter::once(old)) {
+        if value != new && !kept.contains(value) {
+            kept.push(value.clone());
+        }
+    }
+    kept
 }
 
 fn parse_manifest(text: &str) -> Result<Manifest, String> {
@@ -583,17 +585,17 @@ fn remove_if_blank(home: &Path, file: &str, format: Format) -> Result<(), String
 }
 
 /// Puts one entry back. A key goes back to `prior` only while it still holds
-/// `written`, so a value the user set since is never overwritten. Returns a
-/// line to show when something stays as it is.
+/// `written` or an `accepted` value, so a value the user set since is never
+/// overwritten. Returns a line to show when something stays as it is.
 fn restore_entry(home: &Path, entry: &Entry) -> Result<Option<String>, String> {
     match &entry.change {
-        Change::Unrestorable { description } => Ok(Some(description.clone())),
         Change::Value {
             file,
             format,
             key_path,
             prior,
             written,
+            accepted,
         } => {
             let path = resolve(home, file)?;
             let text = read_text(&path, file)?;
@@ -603,7 +605,10 @@ fn restore_entry(home: &Path, entry: &Entry) -> Result<Option<String>, String> {
             if current.as_ref() == want {
                 return Ok(None);
             }
-            if current.as_ref() != Some(written) {
+            let ours = current
+                .as_ref()
+                .is_some_and(|value| value == written || accepted.contains(value));
+            if !ours {
                 return Ok(Some(format!(
                     "left {} in {file} as it is: it changed after setup",
                     key_path.join(".")
