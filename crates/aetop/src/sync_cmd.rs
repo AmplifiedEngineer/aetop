@@ -334,7 +334,10 @@ mod tests {
         // Assert
         assert_eq!(cleared, Ok(()));
         assert_eq!(stored(&paths, ENABLED_KEY), Some(Value::from(false)));
-        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(false)));
+        assert_eq!(
+            stored(&paths, RESET_WATERMARK_KEY),
+            Some(Value::from(false))
+        );
     }
 
     #[test]
