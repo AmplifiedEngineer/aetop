@@ -4,7 +4,7 @@
 //! `aetop setup` and `aetop uninstall` as a user runs them, on a scratch home.
 //! Every run answers its own questions (`--yes` or piped answers), so nothing
 //! waits on a terminal, and no run reaches a real `~/.claude`, `~/.codex`,
-//! `~/.config` or the Keychain.
+//! `~/.ae` or the Keychain.
 
 use std::fs;
 use std::io::Write;
