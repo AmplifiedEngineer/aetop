@@ -4,18 +4,14 @@
 //! The `aetop` commands' shared steps: resolve where the local data
 //! lives, ingest incrementally, render.
 
-use super::account::{account_label, UNKNOWN_ACCOUNT};
-use super::backfill;
 use super::db::{load_tool_events, load_usage_events, open_db};
-use super::harness::{self, claude_code, codex};
-use super::ingest::{ingest, ingest_claude, IngestStats};
-use super::limits::poller::store_first_fresh;
+use super::harness;
+use super::ingest::IngestStats;
 use super::limits_source;
 use super::query::Range;
 use super::summary;
-use super::{UsageEvent, UsageSource};
+use super::UsageEvent;
 use crate::util::store::Connection;
-use crate::util::time::SystemClock;
 use std::path::{Path, PathBuf};
 
 /// Where Claude Code's and Codex's data and the usage store live for one home.
@@ -92,41 +88,13 @@ pub fn ingest_into(
 ) -> Result<IngestStats, String> {
     let mut stats = IngestStats::default();
     for harness in harness::registry() {
-        let source = harness.transcripts(paths);
-        let ingested = match harness.id() {
-            claude_code::ID => ingest_claude_code(paths, &*source, conn, on_batch)?,
-            codex::ID if paths.codex_sessions.is_dir() => {
-                let ingested = ingest(&*source, UNKNOWN_ACCOUNT, conn)?;
-                // The rollouts carry the plan windows too, so they are read
-                // with the transcripts instead of on a timer.
-                store_first_fresh(conn, &harness.limits(paths), &SystemClock);
-                ingested
-            }
-            codex::ID => IngestStats::default(),
-            other => return Err(format!("no ingest steps for the harness `{other}`")),
-        };
+        let ingested = harness.ingest(paths, conn, on_batch)?;
         stats.add(&ingested);
     }
     // Telemetry never changes the totals; a failure here leaves transcripts as the source.
     let _ = super::agent_names::resolve_custom(conn, &paths.claude_projects);
     let _ = super::reconcile::reconcile(conn, crate::util::time::now_secs());
     Ok(stats)
-}
-
-fn ingest_claude_code(
-    paths: &Paths,
-    source: &dyn UsageSource,
-    conn: &Connection,
-    on_batch: &mut dyn FnMut(usize, usize) -> bool,
-) -> Result<IngestStats, String> {
-    backfill::run_once(source, conn)?;
-    backfill::run_request_ids_once(source, conn)?;
-    if let Some(dir) = paths.db.parent() {
-        super::session_account::import(conn, dir)?;
-        super::session_account::repair_joined_keys(conn)?;
-    }
-    let account = account_label(&paths.claude_json);
-    ingest_claude(source, &account, conn, on_batch)
 }
 
 /// The account key behind an `--account` value, or `None` without the flag.
@@ -203,7 +171,7 @@ pub fn run_summary(
 ///
 /// The 429 times from `since` through `now` come from the usage store and are
 /// left empty when it cannot be read: the marker is a hint, never an error.
-/// The window readings come from `rate_limits.jsonl`.
+/// The window readings for the burn-ups come from the `limits` table.
 pub fn limit_sources(
     paths: &Paths,
     conn: &Connection,
@@ -215,10 +183,13 @@ pub fn limit_sources(
         &paths.claude_json,
         &super::util::paths::home_dir(),
     );
-    sources.history = paths
-        .db
-        .parent()
-        .map_or_else(Vec::new, super::limits_history::load);
+    // The table keeps a week, the longest window a burn-up draws.
+    sources.history = super::limits::store::history_rows(
+        conn,
+        super::harness::claude_code::ID,
+        now.saturating_sub(super::limits::store::LIMITS_KEEP_SECONDS),
+    )
+    .unwrap_or_default();
     sources.rate_limited = super::telemetry_db::rate_limited_at(conn, since, now.saturating_add(1))
         .unwrap_or_default();
     // Only Claude Code's windows have a place in the budget view today.
@@ -267,7 +238,8 @@ mod claude_dir_tests {
 #[cfg(test)]
 mod limit_reading_tests {
     use super::*;
-    use crate::limits::store::{insert, LimitRow, Source, Window};
+    use crate::limits::store::{insert, HistoryReading, LimitRow, Source, Window};
+    use crate::limits::LimitPeriod;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -346,5 +318,60 @@ mod limit_reading_tests {
             .query_row("SELECT COUNT(*) FROM limits", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stored, 0);
+    }
+
+    #[test]
+    fn the_burn_up_history_holds_the_stored_claude_code_readings_oldest_first() {
+        // Arrange
+        let paths = crate::util::scratch_paths("limit-history");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+        let weekly = |harness: &str, used_percent: f64, read_at: i64| LimitRow {
+            harness: harness.to_string(),
+            window: Window::SevenDay,
+            source: Source::Token,
+            used_percent,
+            resets_at: NOW + 86_400,
+            read_at,
+        };
+        for row in [
+            weekly("claude-code", 30.0, NOW - 60),
+            weekly("claude-code", 10.0, NOW - 7_200),
+            weekly("claude-code", 20.0, NOW - 3_600),
+            weekly("codex", 99.0, NOW - 30),
+            weekly("claude-code", 1.0, NOW - 7 * 86_400 - 1),
+        ] {
+            insert(&conn, &row).unwrap();
+        }
+
+        // Act
+        let sources = limit_sources(&paths, &conn, 0, NOW);
+
+        // Assert
+        assert_eq!(
+            sources.history,
+            [NOW - 7_200, NOW - 3_600, NOW - 60]
+                .iter()
+                .zip([10.0, 20.0, 30.0])
+                .map(|(&read_at, used_percent)| HistoryReading {
+                    period: LimitPeriod::SevenDay,
+                    read_at,
+                    used_percent,
+                    resets_at: NOW + 86_400,
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_burn_up_history_of_an_empty_table_is_empty() {
+        // Arrange
+        let paths = crate::util::scratch_paths("limit-history-empty");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+
+        // Act
+        let sources = limit_sources(&paths, &conn, 0, NOW);
+
+        // Assert
+        assert!(sources.history.is_empty());
     }
 }

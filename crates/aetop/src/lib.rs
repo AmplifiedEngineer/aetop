@@ -31,7 +31,6 @@ pub mod hook;
 pub mod http;
 pub mod ingest;
 pub mod limits;
-pub mod limits_history;
 pub mod limits_source;
 pub mod local_total;
 pub mod machine;

@@ -8,9 +8,11 @@ pub mod claude_code;
 pub mod codex;
 pub mod telemetry;
 
+use crate::ingest::IngestStats;
 use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
+use crate::util::store::Connection;
 use crate::UsageSource;
 use telemetry::TelemetryDecoder;
 
@@ -36,6 +38,14 @@ pub trait Harness {
     fn limits(&self, paths: &Paths) -> Vec<Box<dyn LimitsSource>>;
     /// Reads the OTLP bodies this agent posts to the collector.
     fn telemetry(&self) -> Box<dyn TelemetryDecoder>;
+    /// Reads this agent's new history into the store. `on_batch(done, total)`
+    /// reports the first-run backfill after each committed batch.
+    fn ingest(
+        &self,
+        paths: &Paths,
+        conn: &Connection,
+        on_batch: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<IngestStats, String>;
 }
 
 /// Every harness, in the order they are ingested.
