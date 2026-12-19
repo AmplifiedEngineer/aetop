@@ -26,5 +26,9 @@ docs-check:
     node scripts/check-docs.mjs
     node --test scripts/check-docs.test.mjs
 
+# The installer's attestation check, against a stub gh. No network.
+install-check:
+    node --test scripts/install.test.mjs
+
 # Everything the ci workflow runs.
-check: lint test docs-check
+check: lint test docs-check install-check

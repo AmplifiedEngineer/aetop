@@ -129,8 +129,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # The check reads files only and makes no network request.
-      - name: docs link check
+      # The checks read files only and make no network request.
+      - name: docs link and installer check
         run: |
           node scripts/check-docs.mjs
           node --test scripts/check-docs.test.mjs
+          node --test scripts/install.test.mjs

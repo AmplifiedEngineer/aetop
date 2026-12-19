@@ -136,8 +136,9 @@ release_target() {
     esac
 }
 
-# Checks the build attestation of file $1. Without a gh that has `attestation`,
-# it warns and goes on, unless AETOP_REQUIRE_ATTESTATION=1.
+# Checks the build attestation of file $1 against the $RESOLVED_TAG tag. Without
+# a gh that has `attestation`, it warns and goes on, unless
+# AETOP_REQUIRE_ATTESTATION=1. A release with no attestation always fails.
 verify_attestation() {
     local file="$1" name="${1##*/}" strict="${AETOP_REQUIRE_ATTESTATION:-0}" err
     if ! { command -v gh >/dev/null 2>&1 && gh attestation --help >/dev/null 2>&1; }; then
@@ -146,12 +147,18 @@ verify_attestation() {
         return 0
     fi
     if err="$(gh attestation verify "$file" --repo "$RELEASE_REPO" \
-        --signer-workflow "$RELEASE_REPO/.github/workflows/release.yml" 2>&1)"; then
+        --signer-workflow "$RELEASE_REPO/.github/workflows/release.yml" \
+        --source-ref "refs/tags/$RESOLVED_TAG" 2>&1)"; then
         log "Verified the build attestation for $name"
         return 0
     fi
+    # gh can wrap this text in a fetch error, so check it before the lenient
+    # pattern below. A missing attestation is a refusal, whatever the strict flag.
+    if printf '%s' "$err" | grep -qi 'no attestations found'; then
+        die "no build attestation was found for $name on the $RESOLVED_TAG release, so the install is refused whether or not AETOP_REQUIRE_ATTESTATION is set, and there is no override. If this repository is private, run 'gh auth login' with an account that can see its attestations; otherwise install a release that has one."
+    fi
     # A gh that is not logged in is a gap, not a mismatch.
-    if [ "$strict" != "1" ] && printf '%s' "$err" | grep -qiE 'no attestations found|failed to fetch|gh auth login|GH_TOKEN|HTTP 401'; then
+    if [ "$strict" != "1" ] && printf '%s' "$err" | grep -qiE 'failed to fetch|gh auth login|GH_TOKEN|HTTP 401'; then
         warn "checksum only, provenance not verified: $(printf '%s' "$err" | head -n 1)"
         return 0
     fi
@@ -228,8 +235,10 @@ cleanup() {
     if [ -n "$BIN_TMP" ]; then rm -f "$BIN_TMP"; fi
     return 0
 }
-trap cleanup EXIT
-trap 'exit 1' INT TERM
-
-resolve_release
-install_aetop
+# Tests set AETOP_INSTALL_SOURCE_ONLY to load the functions without installing.
+if [ -z "${AETOP_INSTALL_SOURCE_ONLY:-}" ]; then
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
+    resolve_release
+    install_aetop
+fi

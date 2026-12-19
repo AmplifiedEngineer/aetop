@@ -34,7 +34,7 @@ Or use the install script. It checks the archive against `SHA256SUMS`, checks th
 curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash
 ```
 
-The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. It supports macOS and Linux on arm64 and x86_64.
+The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. For a private repository, log in with `gh auth login` first. It supports macOS and Linux on arm64 and x86_64.
 
 Or download `aetop-<version>-<target>.tar.gz` for your platform from the latest release. For Windows (x86_64) there is an archive only. Check it before you unpack it:
 
