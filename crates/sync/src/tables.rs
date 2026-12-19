@@ -83,6 +83,7 @@ const USAGE_EVENTS: TableDef = TableDef {
         col("repo", ColumnKind::Text, Transform::HashRepo),
         copy("model", ColumnKind::Text),
         copy("effort", ColumnKind::Text),
+        copy("agent", ColumnKind::Text),
         growing("input_tokens", ColumnKind::Integer),
         growing("output_tokens", ColumnKind::Integer),
         growing("cache_creation_tokens", ColumnKind::Integer),
@@ -124,7 +125,7 @@ mod tests {
         "agent",
         "machine",
     ];
-    const NEVER_SENT: [&str; 5] = ["session_id", "agent", "branch", "cwd", "email"];
+    const NEVER_SENT: [&str; 4] = ["session_id", "branch", "cwd", "email"];
 
     #[test]
     fn the_allowlist_excludes_identifying_columns() {

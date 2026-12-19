@@ -381,14 +381,21 @@ fn a_local_writer_between_pages_commits_without_error() {
 }
 
 #[test]
-fn pulled_rows_carry_no_session_or_agent() {
+fn pulled_rows_carry_the_agent_and_no_session() {
     // Arrange
     let remote = SqliteFake::new();
-    let _a = pushed(1, MACHINE_A, &remote);
+    let a = local::open();
+    local::insert_for(&a, "codex-0001", NOW, 10, local::ACCOUNT, MACHINE_A);
+    a.execute("UPDATE usage_events SET agent = 'codex'", [])
+        .unwrap();
+    push_as(&a, &remote, MACHINE_A, &[local::ACCOUNT]);
     let b = local::open();
     // Act
     pull_as(&b, &remote, MACHINE_B).unwrap();
     // Assert
+    let agent: String = b
+        .query_row("SELECT agent FROM usage_events_remote", [], |r| r.get(0))
+        .unwrap();
     let dump: String = b
         .query_row(
             "SELECT machine || repo || branch || repo_hash || account FROM usage_events_remote",
@@ -403,7 +410,8 @@ fn pulled_rows_carry_no_session_or_agent() {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    assert!(!columns.iter().any(|c| c == "session_id" || c == "agent"));
+    assert_eq!(agent, "codex");
+    assert!(!columns.iter().any(|c| c == "session_id"));
     assert!(
         !dump.contains(local::SESSION)
             && !dump.contains(local::REPO)

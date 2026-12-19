@@ -203,7 +203,7 @@ fn show_consent(ctx: &mut Context, args: &EnableArgs) {
         columns.join(", ")
     ));
     ctx.say("account and repo leave as salted 128-bit hashes.");
-    ctx.say("Never sent: session id, agent, branch, path or raw email.");
+    ctx.say("Never sent: session id, branch, path or raw email.");
     if args.accounts.is_empty() {
         ctx.say("Accounts that will sync: none. Nothing will sync until you run `aetop sync enable` again with --account KEY.");
     } else {

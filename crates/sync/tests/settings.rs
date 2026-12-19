@@ -187,7 +187,7 @@ fn the_consent_text_lists_what_leaves_and_what_does_not() {
         "secret-db-name.turso.io",
         "event_id, timestamp, account, repo, model",
         "salted 128-bit hashes",
-        "Never sent: session id, agent, branch, path or raw email",
+        "Never sent: session id, branch, path or raw email",
         "Accounts that will sync: a@x.io",
     ] {
         assert!(

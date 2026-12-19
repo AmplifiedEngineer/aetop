@@ -35,11 +35,9 @@ pub fn has_remote_rows(conn: &Connection) -> bool {
     .unwrap_or(false)
 }
 
-/// One whole row per event: the larger `output_tokens` wins and the local row
-/// wins a tie, then the later push, so columns are never mixed across rows.
-pub fn schema_sql() -> String {
-    format!(
-        "
+/// The tables sync reads and writes, created on every open.
+pub fn schema_sql() -> &'static str {
+    "
 CREATE TABLE IF NOT EXISTS sync_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -62,6 +60,7 @@ CREATE TABLE IF NOT EXISTS usage_events_remote (
     account TEXT NOT NULL,
     model TEXT NOT NULL,
     effort TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT '',
     repo TEXT NOT NULL DEFAULT '',
     repo_hash TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '',
@@ -79,7 +78,18 @@ CREATE TABLE IF NOT EXISTS account_aliases (
     hash TEXT PRIMARY KEY,
     key TEXT NOT NULL
 );
-CREATE VIEW IF NOT EXISTS usage_events_all AS
+"
+}
+
+/// The name of the merged view, which must be dropped before it is rebuilt.
+pub const VIEW_NAME: &str = "usage_events_all";
+
+/// One whole row per event: the larger `output_tokens` wins and the local row
+/// wins a tie, then the later push, so columns are never mixed across rows.
+pub fn view_sql() -> String {
+    format!(
+        "
+CREATE VIEW {VIEW_NAME} AS
 SELECT event_id, timestamp, session_id, account, model, effort, repo, branch,
        input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
        cost_usd, cache_creation_1h_tokens, agent, machine
@@ -100,7 +110,7 @@ FROM (
                    '{UNRESOLVED_PREFIX}' || lower(substr(r.account, 1, {UNRESOLVED_HASH_DIGITS}))),
                r.model, r.effort, '{NOT_SYNCED}', '{NOT_SYNCED}',
                r.input_tokens, r.output_tokens, r.cache_creation_tokens,
-               r.cache_read_tokens, r.cost_usd, r.cache_creation_1h_tokens, '',
+               r.cache_read_tokens, r.cost_usd, r.cache_creation_1h_tokens, r.agent,
                r.machine, 0, r.pushed_at
         FROM usage_events_remote r
     )
@@ -270,5 +280,20 @@ mod tests {
             (NOT_SYNCED, NOT_SYNCED)
         );
         assert_eq!((e.session_id.as_str(), e.agent.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn a_remote_row_shows_the_harness_it_was_pushed_with() {
+        // Arrange
+        let c = conn("sync-remote-agent");
+        remote(&c, "m2", "e", "ab", 1, 1.0);
+        c.execute("UPDATE usage_events_remote SET agent = 'codex'", [])
+            .unwrap();
+
+        // Act
+        let e = &load_account_events(&c).unwrap()[0];
+
+        // Assert
+        assert_eq!(e.agent, "codex");
     }
 }
