@@ -66,13 +66,13 @@ Setup asks which harness to set up, then makes these changes:
 
 Setup asks before it replaces something that is not aetop's, such as a program Codex already runs at the end of a turn. For Claude Code it also asks whether aetop may read your login token to fetch plan limits (see Plan limits). Pass `--harness claude`, `--harness codex` or `--yes` to skip the questions. `--yes` takes the default answer and never replaces anything.
 
-Setup records every change in a manifest, `~/.config/ae/aetop/setup.json`. To undo setup, run:
+Setup records every change in a manifest, `~/.ae/aetop/setup.json`. To undo setup, run:
 
 ```sh
 aetop uninstall
 ```
 
-It puts back each value setup changed, removes the files setup created, and deletes the manifest. Backups of the edited files stay in `~/.config/ae/aetop/backups/`. The manifest format is in [docs/setup-manifest-v1.md](docs/setup-manifest-v1.md).
+It puts back each value setup changed, removes the files setup created, and deletes the manifest. Backups of the edited files stay in `~/.ae/aetop/backups/`. The manifest format is in [docs/setup-manifest-v1.md](docs/setup-manifest-v1.md).
 
 ## Use
 
@@ -133,7 +133,7 @@ When a plan has no 5 hour and weekly windows, the header says so and shows no ze
 
 ## Where it keeps its data
 
-Everything lives in `~/.config/ae/aetop/`, in a folder of mode `0700`:
+Everything lives in `~/.ae/aetop/`, in a folder of mode `0700`:
 
 - `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
 - `config.json`, the settings.

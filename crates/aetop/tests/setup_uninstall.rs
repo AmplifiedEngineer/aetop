@@ -16,7 +16,7 @@ const CODEX: &str = include_str!("fixtures/setup/codex-config.toml");
 const CODEX_WITH_NOTIFY: &str = include_str!("fixtures/setup/codex-config-notify.toml");
 const SETTINGS_REL: &str = ".claude/settings.json";
 const CODEX_REL: &str = ".codex/config.toml";
-const MANIFEST_REL: &str = ".config/ae/aetop/setup.json";
+const MANIFEST_REL: &str = ".ae/aetop/setup.json";
 
 fn scratch_home(tag: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!("aetop-setup-{}-{tag}", std::process::id()));

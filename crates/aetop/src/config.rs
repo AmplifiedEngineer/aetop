@@ -3,7 +3,7 @@
 
 //! The settings: the keys, their defaults and the values they accept.
 //! This module is the source of truth for them. They live in this tool's own
-//! `~/.config/ae/aetop/config.json`, a nested JSON object, and `save_app` is
+//! `~/.ae/aetop/config.json`, a nested JSON object, and `save_app` is
 //! the one write.
 
 use serde_json::Value;
@@ -145,7 +145,7 @@ pub fn claude_command(home: &Path) -> Option<PathBuf> {
 /// The file holding every setting, as one nested JSON object.
 const CONFIG_FILE: &str = "config.json";
 
-/// `~/.config/ae/aetop`, where this tool keeps its settings and its data.
+/// `~/.ae/aetop`, where this tool keeps its settings and its data.
 pub fn root(home: &Path) -> PathBuf {
     crate::util::paths::root_from(home)
 }

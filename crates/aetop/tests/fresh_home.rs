@@ -42,7 +42,7 @@ fn every_command_creates_the_data_file_and_stays_quiet() {
             "{tag}: stderr was {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let db = home.join(".config/ae/aetop/usage.db");
+        let db = home.join(".ae/aetop/usage.db");
         assert!(db.is_file(), "{tag}: no data file");
         #[cfg(unix)]
         {

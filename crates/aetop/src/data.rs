@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Where data lives: the databases and the other files the tool owns sit in
-//! one folder, `~/.config/ae/aetop`, next to its settings. This is the only
+//! one folder, `~/.ae/aetop`, next to its settings. This is the only
 //! place that names the folder.
 
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ mod tests {
         let (db, cache) = (usage_db(home), cache_dir(home));
 
         // Assert
-        assert_eq!(db, Path::new("/h/.config/ae/aetop/usage.db"));
-        assert_eq!(cache, Path::new("/h/.config/ae/aetop/cache"));
+        assert_eq!(db, Path::new("/h/.ae/aetop/usage.db"));
+        assert_eq!(cache, Path::new("/h/.ae/aetop/cache"));
     }
 }
