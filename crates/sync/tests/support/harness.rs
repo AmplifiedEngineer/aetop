@@ -98,6 +98,11 @@ impl Machine {
         self.settings.set(settings);
     }
 
+    /// How many full saves the commands made.
+    pub(crate) fn saves(&self) -> usize {
+        self.settings.saves()
+    }
+
     /// How many times a command asked for a transport.
     pub(crate) fn transports_built(&self) -> usize {
         self.transports_built.get()

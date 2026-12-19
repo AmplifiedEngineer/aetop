@@ -124,6 +124,24 @@ fn reset_watermark_re_sends_every_row_and_is_cleared_only_after_success() {
 }
 
 #[test]
+fn clearing_the_reset_after_a_push_writes_no_other_setting() {
+    // Arrange
+    let remote = Remote::start();
+    let machine = machine_with_rows("reset-narrow", "m1", 2);
+    machine.enable(&remote.url, &[ACCOUNT]);
+    let mut settings = machine.settings();
+    settings.reset_watermark = true;
+    machine.set_settings(settings);
+    let saves_before = machine.saves();
+    // Act
+    let pushed = machine.pb(&["push"]);
+    // Assert
+    assert_eq!(pushed.code, EXIT_OK, "{}", pushed.stderr);
+    assert!(!machine.settings().reset_watermark);
+    assert_eq!(machine.saves(), saves_before);
+}
+
+#[test]
 fn two_machines_converge_through_one_remote() {
     // Arrange
     let remote = Remote::start();

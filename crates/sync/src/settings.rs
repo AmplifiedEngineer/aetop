@@ -48,4 +48,9 @@ pub trait SettingsStore {
     fn load(&self) -> Result<Settings, String>;
     /// Writes every field.
     fn save(&self, settings: &Settings) -> Result<(), String>;
+    /// Clears the pending watermark reset and writes nothing else, so a
+    /// `disable` or `enable` that ran during the push stands. The reset stays
+    /// when the account list no longer matches `pushed`, because the new list
+    /// still needs a full push.
+    fn clear_reset_watermark(&self, pushed: &Settings) -> Result<(), String>;
 }

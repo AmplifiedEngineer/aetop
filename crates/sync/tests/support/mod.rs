@@ -70,6 +70,17 @@ impl SettingsStore for MemorySettings {
         self.set(settings.clone());
         Ok(())
     }
+
+    fn clear_reset_watermark(&self, pushed: &Settings) -> Result<(), String> {
+        if let Some(reason) = &self.unreadable {
+            return Err(reason.clone());
+        }
+        let mut current = self.current.borrow_mut();
+        if current.accounts == pushed.accounts {
+            current.reset_watermark = false;
+        }
+        Ok(())
+    }
 }
 
 /// Placeholder in a reply body, replaced by the received Authorization header.

@@ -164,6 +164,18 @@ impl SettingsStore for ConfigSettings<'_> {
             Ok(())
         })
     }
+
+    fn clear_reset_watermark(&self, pushed: &Settings) -> Result<(), String> {
+        config::update(self.home, |doc| {
+            let accounts: Vec<String> = config::lookup(doc, ACCOUNTS_KEY)
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            if accounts == pushed.accounts {
+                config::insert(doc, RESET_WATERMARK_KEY, Value::from(false));
+            }
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -290,6 +302,59 @@ mod tests {
             Some(Value::from("TOKEN_VAR"))
         );
         assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
+    }
+
+    fn pushed_with_reset(accounts: &[&str]) -> Settings {
+        Settings {
+            remote: Some(REMOTE.to_string()),
+            enabled: true,
+            accounts: accounts.iter().map(|a| a.to_string()).collect(),
+            token_env: "TOKEN_VAR".to_string(),
+            reset_watermark: true,
+        }
+    }
+
+    #[test]
+    fn clearing_the_reset_after_a_push_keeps_a_disable_that_ran_during_it() {
+        // Arrange
+        let paths = paths("sync-clear-keeps-disable");
+        let store = ConfigSettings { home: &paths.home };
+        let pushed = pushed_with_reset(&["a"]);
+        store.save(&pushed).unwrap();
+        store
+            .save(&Settings {
+                enabled: false,
+                ..pushed.clone()
+            })
+            .unwrap();
+
+        // Act
+        let cleared = store.clear_reset_watermark(&pushed);
+
+        // Assert
+        assert_eq!(cleared, Ok(()));
+        assert_eq!(stored(&paths, ENABLED_KEY), Some(Value::from(false)));
+        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(false)));
+    }
+
+    #[test]
+    fn clearing_the_reset_keeps_it_when_the_accounts_changed_during_the_push() {
+        // Arrange
+        let paths = paths("sync-clear-keeps-reset");
+        let store = ConfigSettings { home: &paths.home };
+        let pushed = pushed_with_reset(&["a"]);
+        store.save(&pushed_with_reset(&["a", "b"])).unwrap();
+
+        // Act
+        let cleared = store.clear_reset_watermark(&pushed);
+
+        // Assert
+        assert_eq!(cleared, Ok(()));
+        assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
+        assert_eq!(
+            stored(&paths, ACCOUNTS_KEY),
+            Some(Value::from(vec!["a", "b"]))
+        );
     }
 
     #[test]

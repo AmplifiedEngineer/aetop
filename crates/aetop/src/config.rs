@@ -170,7 +170,7 @@ fn load_doc(home: &Path) -> Result<Option<Value>, String> {
 }
 
 /// The value at the dotted `key` of `doc`.
-fn lookup<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn lookup<'a>(doc: &'a Value, key: &str) -> Option<&'a Value> {
     key.split('.').try_fold(doc, |node, part| node.get(part))
 }
 
