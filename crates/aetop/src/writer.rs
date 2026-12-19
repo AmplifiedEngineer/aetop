@@ -14,6 +14,7 @@ use super::otlp::Parsed;
 use super::telemetry_db::{
     insert_error, insert_metric, insert_request, insert_tool, prune, Retention, TelemetryMetric,
 };
+use crate::session_state;
 use crate::util::store::Connection;
 use crate::util::time::SharedClock;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -103,6 +104,7 @@ fn run(
                 if let Some(r) = retention {
                     let _ = prune(conn, now.now_secs(), r, false);
                 }
+                let _ = session_state::prune(conn, now.now_secs());
                 continue;
             }
         };

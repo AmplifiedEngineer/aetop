@@ -11,7 +11,7 @@ use crate::cost_merge::{merge, Extent};
 use crate::machine_rows::LOCAL_MACHINE_SQL;
 use crate::sync_tables::account_source;
 use crate::util::atomic::{ensure_private_dir, make_db_file_private};
-use crate::util::store::{params, Connection, OptionalExtension};
+use crate::util::store::{params, Connection, OpenFlags, OptionalExtension};
 use std::path::Path;
 use std::time::Duration;
 
@@ -99,6 +99,17 @@ pub fn open_db(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
         super::machine_rows::adopt_local_machine(&conn, parent)?;
     }
+    Ok(conn)
+}
+
+/// Opens the usage database that already exists at `path` for reading only:
+/// nothing is created, migrated or written, and a lock held by a writer is
+/// waited on for at most `wait`.
+pub fn open_read_only(path: &Path, wait: Duration) -> Result<Connection, String> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("failed to open usage database at {}: {e}", path.display()))?;
+    conn.busy_timeout(wait)
+        .map_err(|e| format!("failed to set busy_timeout: {e}"))?;
     Ok(conn)
 }
 
