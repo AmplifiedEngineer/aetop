@@ -95,7 +95,7 @@ fn setup_yes(home: &Path) -> Result<Vec<String>, String> {
 }
 
 #[test]
-fn a_fresh_install_writes_the_env_the_hooks_and_the_token_answer() {
+fn a_fresh_install_writes_the_env_and_the_hooks() {
     // Arrange
     let home = home_with_state("fresh");
     put(&home, SETTINGS_REL, &claude_settings());
@@ -131,7 +131,6 @@ fn a_fresh_install_writes_the_env_the_hooks_and_the_token_answer() {
         ["notify-send done", "aetop hook stop"]
     );
     assert_eq!(hook_commands("Notification"), ["aetop hook waiting"]);
-    assert_eq!(token_fetch(&home), Some(json!(true)));
     assert!(lines.is_empty(), "{lines:?}");
 }
 
@@ -182,20 +181,24 @@ fn a_re_run_adds_no_hook_and_changes_nothing() {
 }
 
 #[test]
-fn yes_stores_the_token_answer_as_true_without_asking() {
+fn yes_leaves_the_token_question_open_for_a_later_setup() {
     // Arrange
     let home = home_with_state("yes-token");
+    let mut script = Script::new(&["y"]);
 
     // Act
     setup_yes(&home).expect("setup");
+    let after_yes = token_fetch(&home);
+    run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("second setup");
 
     // Assert
+    assert_eq!(after_yes, None);
     assert_eq!(token_fetch(&home), Some(json!(true)));
 }
 
 #[test]
-fn the_token_question_takes_the_typed_answer_and_an_empty_one_means_yes() {
-    for (typed, stored) in [("", true), ("y", true), ("n", false), ("no", false)] {
+fn the_token_question_takes_the_typed_answer_and_an_empty_one_means_no() {
+    for (typed, stored) in [("", false), ("y", true), ("n", false), ("no", false)] {
         // Arrange
         let home = home_with_state("token-answer");
         let mut script = Script::new(&[typed]);

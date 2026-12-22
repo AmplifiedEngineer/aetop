@@ -64,7 +64,7 @@ Setup asks which harness to set up, then makes these changes:
 - Claude Code: in `~/.claude/settings.json` it adds the telemetry `env` keys that point at aetop's local collector, and three hooks (`SessionStart`, `Stop` and `Notification`) that run `aetop hook`.
 - Codex: in `~/.codex/config.toml` it sets `notify` to `aetop hook turn`, and fills `[otel]` so Codex sends its logs to the collector. It turns the trace exporter off and keeps prompt logging off.
 
-Setup asks before it replaces something that is not aetop's, such as a program Codex already runs at the end of a turn. For Claude Code it also asks whether aetop may read your login token to fetch plan limits (see Plan limits). Pass `--harness claude`, `--harness codex` or `--yes` to skip the questions. `--yes` takes the default answer and never replaces anything.
+Setup asks before it replaces something that is not aetop's, such as a program Codex already runs at the end of a turn. For Claude Code it also asks whether aetop may read your login token to fetch plan limits (see Plan limits). Pass `--harness claude`, `--harness codex` or `--yes` to skip the questions. `--yes` takes the default answer: it replaces nothing and leaves the login token off.
 
 Setup records every change in a manifest, `~/.ae/aetop/setup.json`. To undo setup, run:
 
@@ -159,8 +159,9 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 | `collector.idleMinutes` | `30` | minutes of silence before the collector stops, 0 for never |
 | `limits.claude.command` | empty | path of the `claude` program for the probe, empty to search `PATH` |
 | `limits.claude.intervalMinutes` | `5` | minutes between two limit reads |
+| `limits.claude.tokenFetch` | `false` | true or false |
 
-Setup keeps the answer to the login token question as `limits.claude.tokenFetch`. Unset means off. Run `aetop setup` again to change it.
+`limits.claude.tokenFetch` lets aetop read the Claude Code login token. `aetop setup` asks for it, and `aetop setup --yes` leaves it off. Run `aetop config set limits.claude.tokenFetch false` to turn it off. `aetop uninstall` turns it off too.
 
 ## Telemetry receiver
 

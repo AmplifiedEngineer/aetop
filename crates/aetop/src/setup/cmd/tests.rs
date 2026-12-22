@@ -213,6 +213,29 @@ fn a_harness_flag_skips_the_pick() {
 }
 
 #[test]
+fn uninstall_withdraws_the_token_consent_even_when_an_entry_cannot_be_restored() {
+    for broken in [false, true] {
+        // Arrange
+        let home = home_with_state("uninstall-token");
+        setup_yes(&home, Some(HarnessChoice::Claude)).expect("setup");
+        config::save_app(&home, config::TOKEN_FETCH_KEY, &true.into()).expect("consent");
+        assert!(config::token_fetch_enabled(&home));
+        if broken {
+            put(&home, SETTINGS_REL, "{\"env\": ");
+        }
+
+        // Act
+        let result = run_uninstall(&home, clock());
+
+        // Assert
+        assert_eq!(result.is_err(), broken, "{result:?}");
+        assert!(!config::token_fetch_enabled(&home));
+        let kept = config::stored_strict(&home, config::TOKEN_FETCH_KEY).expect("read");
+        assert_eq!(kept, None);
+    }
+}
+
+#[test]
 fn uninstall_with_no_manifest_prints_one_line_and_changes_nothing() {
     // Arrange
     let home = scratch_home("cmd-no-manifest");
