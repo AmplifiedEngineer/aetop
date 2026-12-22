@@ -45,7 +45,6 @@ pub mod pricing;
 pub mod program;
 pub mod query;
 pub mod receiver;
-pub mod reconcile;
 pub mod repo;
 pub mod run;
 pub mod say;

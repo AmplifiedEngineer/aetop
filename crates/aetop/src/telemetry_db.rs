@@ -12,7 +12,7 @@
 
 use crate::machine_rows::LOCAL_MACHINE_SQL;
 use crate::util::store::types::ToSql;
-use crate::util::store::{params, params_from_iter, Connection, OptionalExtension};
+use crate::util::store::{params, params_from_iter, Connection};
 
 /// The one account clause. Telemetry rows have no account of their own, so a
 /// row belongs to every account that has a usage event in its session.
@@ -83,21 +83,6 @@ CREATE TABLE IF NOT EXISTS telemetry_requests (
 );
 CREATE INDEX IF NOT EXISTS telemetry_requests_by_time
     ON telemetry_requests (timestamp, session_id, request_id);
-CREATE TABLE IF NOT EXISTS session_sources (
-    session_id TEXT PRIMARY KEY,
-    source TEXT NOT NULL CHECK(source IN ('telemetry','transcript')),
-    updated_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS session_reconcile (
-    session_id TEXT PRIMARY KEY,
-    state TEXT NOT NULL CHECK(state IN ('complete','partial','disagree')),
-    telemetry_tokens INTEGER NOT NULL,
-    transcript_tokens INTEGER NOT NULL,
-    telemetry_cost REAL NOT NULL,
-    transcript_cost REAL NOT NULL,
-    note TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS telemetry_tools (
     session_id TEXT NOT NULL,
     tool_use_id TEXT NOT NULL,
@@ -142,31 +127,6 @@ DROP INDEX IF EXISTS telemetry_errors_by_time;
 DROP TABLE IF EXISTS telemetry_errors;
 DROP INDEX IF EXISTS telemetry_metrics_by_time;
 DROP TABLE IF EXISTS telemetry_metrics;";
-
-/// Where a session's numbers come from. A session with no recorded source is
-/// read from transcripts, so history before telemetry needs no backfill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    Telemetry,
-    Transcript,
-}
-
-impl Source {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Source::Telemetry => "telemetry",
-            Source::Transcript => "transcript",
-        }
-    }
-
-    fn parse(text: &str) -> Source {
-        if text == "telemetry" {
-            Source::Telemetry
-        } else {
-            Source::Transcript
-        }
-    }
-}
 
 /// One API request as reported by telemetry.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -762,35 +722,6 @@ pub fn count_requests(conn: &Connection) -> Result<i64, String> {
         .map_err(|e| format!("failed to count telemetry requests: {e}"))
 }
 
-/// Records which source a session uses.
-pub fn set_session_source(
-    conn: &Connection,
-    session_id: &str,
-    source: Source,
-    now: i64,
-) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO session_sources (session_id, source, updated_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(session_id) DO UPDATE SET source = excluded.source,
-            updated_at = excluded.updated_at",
-        params![session_id, source.as_str(), now],
-    )
-    .map(|_| ())
-    .map_err(|e| format!("failed to set the source of {session_id}: {e}"))
-}
-
-/// The source of a session; transcripts when none was recorded.
-pub fn session_source(conn: &Connection, session_id: &str) -> Result<Source, String> {
-    conn.query_row(
-        "SELECT source FROM session_sources WHERE session_id = ?1",
-        [session_id],
-        |r| r.get::<_, String>(0),
-    )
-    .optional()
-    .map(|found| found.map_or(Source::Transcript, |s| Source::parse(&s)))
-    .map_err(|e| format!("failed to read the source of {session_id}: {e}"))
-}
-
 /// Telemetry requests in `[since, until)` grouped by agent name, sorted by
 /// name. The main session (no agent name) is `main`.
 pub fn agent_groups(
@@ -974,30 +905,6 @@ mod tests {
     }
 
     #[test]
-    fn a_session_without_a_record_reads_from_transcripts() {
-        let conn = mem();
-        assert_eq!(session_source(&conn, "none").unwrap(), Source::Transcript);
-    }
-
-    #[test]
-    fn the_session_source_can_change_and_is_kept_per_session() {
-        let conn = mem();
-        set_session_source(&conn, "s1", Source::Telemetry, 1).unwrap();
-        set_session_source(&conn, "s2", Source::Transcript, 1).unwrap();
-        assert_eq!(session_source(&conn, "s1").unwrap(), Source::Telemetry);
-        set_session_source(&conn, "s1", Source::Transcript, 2).unwrap();
-        assert_eq!(session_source(&conn, "s1").unwrap(), Source::Transcript);
-        assert_eq!(session_source(&conn, "s2").unwrap(), Source::Transcript);
-    }
-
-    #[test]
-    fn the_source_column_rejects_an_unknown_value() {
-        let conn = mem();
-        let err = conn.execute("INSERT INTO session_sources VALUES ('s', 'guess', 1)", []);
-        assert!(err.is_err());
-    }
-
-    #[test]
     fn migrate_up_is_idempotent_and_down_removes_only_telemetry_tables() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE usage_events (event_id TEXT);")
@@ -1011,8 +918,6 @@ mod tests {
         migrate_down(&conn).unwrap();
 
         assert!(!table_exists(&conn, "telemetry_requests"));
-        assert!(!table_exists(&conn, "session_sources"));
-        assert!(!table_exists(&conn, "session_reconcile"));
         assert!(!table_exists(&conn, "telemetry_tools"));
         assert!(!table_exists(&conn, "telemetry_errors"));
         assert!(table_exists(&conn, "usage_events"));
@@ -1036,7 +941,6 @@ mod tests {
         upsert_usage_event(&conn, &event).unwrap();
         assert_eq!(count_usage_events(&conn).unwrap(), 1);
         assert_eq!(count_requests(&conn).unwrap(), 0);
-        assert_eq!(session_source(&conn, "s1").unwrap(), Source::Transcript);
     }
     #[test]
     fn agent_groups_sum_cost_per_agent_inside_the_window_and_name_the_main_session() {
