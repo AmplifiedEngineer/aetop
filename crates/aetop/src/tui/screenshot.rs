@@ -135,8 +135,6 @@ struct Shot {
     setup: fn(&mut App),
 }
 
-fn no_setup(_: &mut App) {}
-
 /// The views of the aetop page, each drawn in both themes. The stem is the
 /// start of the file name under `docs/images/aetop/`.
 struct View {
@@ -220,7 +218,7 @@ fn shots() -> Vec<Shot> {
         label: "aetop monthly charts view with sample data".to_string(),
         theme: Theme::Standard,
         range: Range::CurrentMonth,
-        setup: no_setup,
+        setup: charts,
     }];
     for view in VIEWS {
         for theme in [Theme::Dark, Theme::Light] {

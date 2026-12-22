@@ -11,7 +11,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. Nothing else releas
 
 1. `test` runs `cargo test --locked --workspace` on Linux and macOS.
 2. `draft` checks that the tag matches the version in `Cargo.toml` and that the tagged commit is on the default branch, then opens a draft release. While the repository is private, `draft` is skipped, so nothing is drafted, built or published, and the jobs after it are skipped too.
-3. `build` builds five targets, ad-hoc signs the macOS binaries, packs `aetop-X.Y.Z-<target>.tar.gz` and attests it. The targets are `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `x86_64-pc-windows-msvc`.
+3. `build` builds four targets, ad-hoc signs the macOS binaries, packs `aetop-X.Y.Z-<target>.tar.gz` and attests it. The targets are `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-musl`.
 4. `publish` checks every archive against its attestation, writes and attests `SHA256SUMS`, and publishes the release as the latest.
 5. `verify` downloads the published release on Linux and macOS, checks the checksums and attestations, runs `install.sh` into a temporary folder and runs `aetop --version`.
 6. `homebrew` starts the tap workflow and waits until `Formula/aetop.rb` points at the release. It is skipped while the repository is private, because the tap cannot read a private repository's releases.

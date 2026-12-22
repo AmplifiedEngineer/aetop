@@ -18,14 +18,12 @@
 # moved. A bad release is marked as a pre-release and the fix ships as the
 # next patch tag (docs/releasing.md).
 #
-# Five targets, built on the host that matches them:
+# Four targets, built on the host that matches them:
 #   aarch64-apple-darwin        macos-latest, native
 #   x86_64-apple-darwin         macos-latest, cross
 #   x86_64-unknown-linux-musl   ubuntu-latest, native musl-gcc and rust-lld
 #   aarch64-unknown-linux-musl  ubuntu-24.04-arm, native musl-gcc and rust-lld
-#   x86_64-pc-windows-msvc      windows-latest
-# Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary
-# (aetop.exe on Windows).
+# Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary.
 #
 # rusqlite's `bundled` feature compiles SQLite's C source and needs a real C
 # compiler, which is why both musl legs install musl-tools and still link
@@ -54,7 +52,6 @@ env:
     x86_64-apple-darwin
     x86_64-unknown-linux-musl
     aarch64-unknown-linux-musl
-    x86_64-pc-windows-msvc
   TAP: amplifiedengineer/homebrew-tap
   TAP_FORMULA: Formula/aetop.rb
   TAP_WORKFLOW: release.yml
@@ -166,9 +163,6 @@ jobs:
             os: ubuntu-24.04-arm
             linker: rust-lld
             cc: musl-gcc
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            ext: .exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:

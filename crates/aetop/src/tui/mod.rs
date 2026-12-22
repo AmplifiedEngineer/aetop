@@ -74,11 +74,11 @@ fn start_theme(no_color: bool) -> Theme {
 }
 
 /// Whether the header masks an unnamed email account: the choice aetop stored, else
-/// the `usage.maskAccount` config key, which is off unless set.
+/// the `usage.maskAccount` config key, which is on unless set.
 pub(crate) fn start_mask_account(home: &Path) -> bool {
     crate::config::resolve(home, MASK_ACCOUNT_KEY)
         .and_then(|value| value.as_bool())
-        .unwrap_or_default()
+        .unwrap_or(true)
 }
 
 /// Stores the mask choice. A failed write is the one thing worth a note.
@@ -458,18 +458,18 @@ mod tests {
     }
 
     #[test]
-    fn the_mask_is_off_when_nothing_is_set() {
+    fn the_mask_is_on_when_nothing_is_set() {
         let home = store("mask-default");
 
-        assert!(!start_mask_account(&home));
+        assert!(start_mask_account(&home));
     }
 
     #[test]
-    fn the_config_key_turns_the_mask_on() {
+    fn the_config_key_turns_the_mask_off() {
         let home = store("mask-config");
-        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(true));
+        crate::config::put_unchecked(&home, MASK_ACCOUNT_KEY, Value::from(false));
 
-        assert!(start_mask_account(&home));
+        assert!(!start_mask_account(&home));
     }
 
     #[test]
