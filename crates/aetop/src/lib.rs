@@ -44,6 +44,7 @@ pub mod price_table;
 pub mod pricing;
 pub mod program;
 pub mod query;
+pub mod read_progress;
 pub mod receiver;
 pub mod repo;
 pub mod run;
@@ -191,6 +192,15 @@ pub trait UsageSource {
     /// Events with `timestamp >= watermark` (epoch seconds). The boundary is
     /// inclusive: a re-read of the boundary second is absorbed by dedup.
     fn events_since(&self, watermark: i64) -> Result<Events, String>;
+    /// The events added since the pass that left `progress`, which this call
+    /// moves on. A source that keeps no progress gives all of `events_since`.
+    fn new_events(
+        &self,
+        watermark: i64,
+        _progress: &mut read_progress::SourceProgress,
+    ) -> Result<Events, String> {
+        self.events_since(watermark)
+    }
     /// This source as a `FileBatches`, when it can read its history a few files
     /// at a time. The first read of a large history uses it to commit as it goes.
     fn file_batches(&self) -> Option<&dyn FileBatches> {

@@ -14,6 +14,7 @@ use super::{Harness, JoinKey};
 use crate::account::account_label;
 use crate::ingest::{ingest_claude, IngestStats};
 use crate::limits::source::LimitsSource;
+use crate::read_progress::ReadProgress;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::command::ProcessRunner;
@@ -54,6 +55,7 @@ impl Harness for ClaudeCode {
         &self,
         paths: &Paths,
         conn: &Connection,
+        progress: &mut ReadProgress,
         on_batch: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<IngestStats, String> {
         let source = self.transcripts(paths);
@@ -64,6 +66,6 @@ impl Harness for ClaudeCode {
             crate::session_account::repair_joined_keys(conn)?;
         }
         let account = account_label(&paths.claude_json);
-        ingest_claude(&*source, &account, conn, on_batch)
+        ingest_claude(&*source, &account, conn, progress.of(ID), on_batch)
     }
 }

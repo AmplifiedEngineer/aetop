@@ -11,9 +11,10 @@ pub mod telemetry;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::UNKNOWN_ACCOUNT;
-use crate::ingest::{ingest, IngestStats};
+use crate::ingest::{ingest_new, IngestStats};
 use crate::limits::poller::store_first_fresh;
 use crate::limits::source::LimitsSource;
+use crate::read_progress::ReadProgress;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::store::Connection;
@@ -55,16 +56,20 @@ impl Harness for Codex {
         &self,
         paths: &Paths,
         conn: &Connection,
+        progress: &mut ReadProgress,
         _on_batch: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<IngestStats, String> {
         if !paths.codex_sessions.is_dir() {
             return Ok(IngestStats::default());
         }
         let source = self.transcripts(paths);
-        let ingested = ingest(&*source, UNKNOWN_ACCOUNT, conn)?;
+        let progress = progress.of(ID);
+        let ingested = ingest_new(&*source, UNKNOWN_ACCOUNT, conn, progress)?;
         // The rollouts carry the plan windows too, so they are read
         // with the transcripts instead of on a timer.
-        store_first_fresh(conn, &self.limits(paths), &SystemClock);
+        if progress.read_any() {
+            store_first_fresh(conn, &self.limits(paths), &SystemClock);
+        }
         Ok(ingested)
     }
 }
@@ -85,7 +90,11 @@ mod tests {
             .for_each(|s| conn.execute_batch(&format!("{s};")).unwrap());
 
         // Act
-        let stats = Codex.ingest(&paths, &conn, &mut |_, _| true).unwrap();
+        let stats = Codex
+            .ingest(&paths, &conn, &mut ReadProgress::default(), &mut |_, _| {
+                true
+            })
+            .unwrap();
 
         // Assert
         assert_eq!(stats, IngestStats::default());

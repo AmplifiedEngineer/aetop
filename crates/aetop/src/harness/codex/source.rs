@@ -14,8 +14,9 @@
 //! `last_token_usage`. Compressed `.jsonl.zst` rollouts are not read.
 
 use crate::harness::claude_code::source::{
-    collect_jsonl, map_files, modified_before, parse_iso8601_utc, read_lines, token, worker_count,
+    collect_jsonl, map_files, modified_before, parse_iso8601_utc, token, worker_count,
 };
+use crate::read_progress::{read_new_lines, FileProgress, SessionContext, SourceProgress};
 use crate::repo::RepoResolver;
 use crate::{Events, UsageEvent, UsageSource};
 use serde_json::Value;
@@ -39,6 +40,16 @@ impl UsageSource for CodexSource {
     fn events_since(&self, watermark: i64) -> Result<Events, String> {
         Ok(self.events_since_with(watermark, worker_count()))
     }
+
+    fn new_events(&self, watermark: i64, progress: &mut SourceProgress) -> Result<Events, String> {
+        let mut files = self.files();
+        progress.retain_unread(&mut files, watermark);
+        let (events, read) = self.scan(&files, watermark, worker_count(), progress);
+        for (path, at) in read {
+            progress.record(path, at);
+        }
+        Ok(events)
+    }
 }
 
 impl CodexSource {
@@ -47,35 +58,55 @@ impl CodexSource {
     /// threads and joined in file order, which makes the result the same for
     /// any thread count.
     pub(crate) fn events_since_with(&self, watermark: i64, threads: usize) -> Events {
+        let mut files = self.files();
+        files.retain(|f| !modified_before(f, watermark));
+        self.scan(&files, watermark, threads, &SourceProgress::default())
+            .0
+    }
+
+    /// Every rollout under the root, sorted by path.
+    fn files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
         collect_jsonl(&self.root, &mut files);
-        files.retain(|f| is_rollout(f) && !modified_before(f, watermark));
+        files.retain(|f| is_rollout(f));
         files.sort();
+        files
+    }
 
-        let usage = map_files(
-            &files,
+    /// The events of `files` past `progress`, and how far each file was read.
+    fn scan(
+        &self,
+        files: &[PathBuf],
+        watermark: i64,
+        threads: usize,
+        progress: &SourceProgress,
+    ) -> (Events, Vec<(PathBuf, FileProgress)>) {
+        let scanned = map_files(
+            files,
             threads,
             || (),
             |file, repos, _| {
-                let mut state = Session {
+                let fresh = || SessionContext {
                     id: file_session_id(file),
-                    ..Session::default()
+                    ..SessionContext::default()
                 };
                 let mut out = Vec::new();
-                read_lines(file, &mut |line| {
+                let at = read_new_lines(file, progress.known(file), fresh, &mut |line, session| {
                     if let Ok(value) = serde_json::from_str::<Value>(line) {
-                        if let Some(event) = state.apply(&value, watermark, repos) {
+                        if let Some(event) = session.apply(&value, watermark, repos) {
                             out.push(event);
                         }
                     }
                 });
-                out
+                vec![(at.map(|at| (file.to_path_buf(), at)), out)]
             },
         );
-        Events {
-            usage,
+        let (read, usage): (Vec<_>, Vec<_>) = scanned.into_iter().unzip();
+        let events = Events {
+            usage: usage.into_iter().flatten().collect(),
             tools: Vec::new(),
-        }
+        };
+        (events, read.into_iter().flatten().collect())
     }
 }
 
@@ -97,17 +128,7 @@ fn file_session_id(path: &std::path::Path) -> String {
     }
 }
 
-#[derive(Default)]
-struct Session {
-    id: String,
-    cwd: String,
-    branch: String,
-    model: String,
-    effort: String,
-    last_total: Option<u64>,
-}
-
-impl Session {
+impl SessionContext {
     fn apply(
         &mut self,
         line: &Value,

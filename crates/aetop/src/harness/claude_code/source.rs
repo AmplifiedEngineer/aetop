@@ -9,6 +9,7 @@
 //! content block), each repeating the same `usage`. Events are therefore
 //! deduped by `message.id` (usage) and `tool_use.id` (tools), not by line.
 
+use crate::read_progress::{read_new_lines, FileProgress, SessionContext, SourceProgress};
 use crate::repo::RepoResolver;
 use crate::{Events, FileBatches, ToolInvocationEvent, ToolKind, UsageEvent, UsageSource};
 use serde_json::Value;
@@ -34,6 +35,16 @@ impl UsageSource for ClaudeCodeSource {
 
     fn events_since(&self, watermark: i64) -> Result<Events, String> {
         Ok(self.events_since_with(watermark, worker_count()))
+    }
+
+    fn new_events(&self, watermark: i64, progress: &mut SourceProgress) -> Result<Events, String> {
+        let mut files = self.files();
+        progress.retain_unread(&mut files, watermark);
+        let (events, read) = self.scan(&files, watermark, worker_count(), progress);
+        for (path, at) in read {
+            progress.record(path, at);
+        }
+        Ok(events)
     }
 
     fn file_batches(&self) -> Option<&dyn FileBatches> {
@@ -89,21 +100,35 @@ impl ClaudeCodeSource {
         watermark: i64,
         threads: usize,
     ) -> Events {
-        let records = map_files(files, threads, Dedup::default, |file, repos, seen| {
+        self.scan(files, watermark, threads, &SourceProgress::default())
+            .0
+    }
+
+    /// The events of `files` past `progress`, and how far each file was read.
+    fn scan(
+        &self,
+        files: &[PathBuf],
+        watermark: i64,
+        threads: usize,
+        progress: &SourceProgress,
+    ) -> (Events, Vec<(PathBuf, FileProgress)>) {
+        let scanned = map_files(files, threads, Dedup::default, |file, repos, seen| {
             let mut out = Vec::new();
-            read_lines(file, &mut |line| {
+            let known = progress.known(file);
+            let at = read_new_lines(file, known, SessionContext::default, &mut |line, _| {
                 if let Some(record) = line_record(line, watermark, repos, seen) {
                     out.push(record);
                 }
             });
-            out
+            vec![(at.map(|at| (file.to_path_buf(), at)), out)]
         });
+        let (read, records): (Vec<_>, Vec<_>) = scanned.into_iter().unzip();
 
         let mut usage: Vec<UsageEvent> = Vec::new();
         let mut usage_index: HashMap<String, usize> = HashMap::new();
         let mut tools: Vec<ToolInvocationEvent> = Vec::new();
         let mut tool_seen: HashMap<String, ()> = HashMap::new();
-        for record in records {
+        for record in records.into_iter().flatten() {
             if let Some(event) = record.usage {
                 match usage_index.get(&event.event_id) {
                     Some(&i) if event.output_tokens > usage[i].output_tokens => {
@@ -125,7 +150,10 @@ impl ClaudeCodeSource {
                 }
             }
         }
-        Events { usage, tools }
+        (
+            Events { usage, tools },
+            read.into_iter().flatten().collect(),
+        )
     }
 }
 
@@ -286,33 +314,46 @@ pub(crate) fn read_lines(path: &Path, f: &mut dyn FnMut(&str)) {
     let Ok(file) = fs::File::open(path) else {
         return;
     };
-    let mut reader = BufReader::new(file);
+    read_lines_in(&mut BufReader::new(file), f);
+}
+
+/// [`read_lines`] on an open reader. Returns the bytes up to the end of the
+/// last whole line, which leaves out a line still being written.
+pub(crate) fn read_lines_in(reader: &mut impl BufRead, f: &mut dyn FnMut(&str)) -> u64 {
     let mut buf: Vec<u8> = Vec::new();
+    let mut whole = 0;
     loop {
         buf.clear();
-        let read = (&mut reader)
+        let read = (&mut *reader)
             .take(MAX_LINE_BYTES as u64 + 1)
             .read_until(b'\n', &mut buf);
         match read {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => return whole,
             Ok(_) => {}
         }
         if buf.len() > MAX_LINE_BYTES && !buf.ends_with(b"\n") {
-            if skip_to_newline(&mut reader).is_err() {
-                return;
+            match skip_to_newline(reader) {
+                Ok(Some(skipped)) => whole += buf.len() as u64 + skipped,
+                Ok(None) | Err(_) => return whole,
             }
             continue;
+        }
+        if buf.ends_with(b"\n") {
+            whole += buf.len() as u64;
         }
         f(String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']));
     }
 }
 
-fn skip_to_newline(reader: &mut impl BufRead) -> std::io::Result<()> {
+/// Skips past the next newline and returns the bytes skipped, `None` when the
+/// input ends first.
+fn skip_to_newline(reader: &mut impl BufRead) -> std::io::Result<Option<u64>> {
+    let mut skipped = 0;
     loop {
         let (found, used) = {
             let available = reader.fill_buf()?;
             if available.is_empty() {
-                return Ok(());
+                return Ok(None);
             }
             match available.iter().position(|&b| b == b'\n') {
                 Some(i) => (true, i + 1),
@@ -320,8 +361,9 @@ fn skip_to_newline(reader: &mut impl BufRead) -> std::io::Result<()> {
             }
         };
         reader.consume(used);
+        skipped += used as u64;
         if found {
-            return Ok(());
+            return Ok(Some(skipped));
         }
     }
 }

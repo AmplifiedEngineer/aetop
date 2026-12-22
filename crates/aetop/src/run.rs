@@ -9,6 +9,7 @@ use super::harness;
 use super::ingest::IngestStats;
 use super::limits_source;
 use super::query::Range;
+use super::read_progress::ReadProgress;
 use super::summary;
 use super::UsageEvent;
 use crate::util::store::Connection;
@@ -86,13 +87,24 @@ pub fn ingest_into(
     conn: &Connection,
     on_batch: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<IngestStats, String> {
+    ingest_added(paths, conn, &mut ReadProgress::default(), on_batch)
+}
+
+/// [`ingest_into`] for a process that ingests again and again: it reads only
+/// what was added since the pass that left `progress`.
+pub fn ingest_added(
+    paths: &Paths,
+    conn: &Connection,
+    progress: &mut ReadProgress,
+    on_batch: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<IngestStats, String> {
     let mut stats = IngestStats::default();
     for harness in harness::registry() {
-        let ingested = harness.ingest(paths, conn, on_batch)?;
+        let ingested = harness.ingest(paths, conn, progress, on_batch)?;
         stats.add(&ingested);
     }
     // Telemetry never changes the totals; a failure here leaves transcripts as the source.
-    let _ = super::agent_names::resolve_custom(conn, &paths.claude_projects);
+    let _ = super::agent_names::resolve_new_custom(conn, &paths.claude_projects, progress);
     Ok(stats)
 }
 
