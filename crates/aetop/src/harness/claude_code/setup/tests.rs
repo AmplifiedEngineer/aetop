@@ -131,6 +131,8 @@ fn a_fresh_install_writes_the_env_and_the_hooks() {
         ["notify-send done", "aetop hook stop"]
     );
     assert_eq!(hook_commands("Notification"), ["aetop hook waiting"]);
+    assert_eq!(hook_commands("UserPromptSubmit"), ["aetop hook prompt"]);
+    assert_eq!(hook_commands("SessionEnd"), ["aetop hook end"]);
     assert!(lines.is_empty(), "{lines:?}");
 }
 
@@ -156,7 +158,7 @@ fn every_key_setup_added_is_aetops_and_a_missing_endpoint_is_its_prior() {
             .iter()
             .filter(|e| e["kind"] == "array_element")
             .count(),
-        3
+        HOOKS.len()
     );
 }
 

@@ -27,13 +27,21 @@ const SESSION_KEYS: [&str; 2] = ["session_id", "thread-id"];
 /// The most of the hook JSON that is read.
 const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
-/// The events a harness reports. Codex calls its `notify` program once per
-/// finished turn, so `turn` is Codex's event and leaves the session waiting.
+/// The key of Claude Code's `SessionStart` JSON that says what started it, and
+/// its value for a compaction.
+const SOURCE_KEY: &str = "source";
+const SOURCE_COMPACT: &str = "compact";
+
+/// The events a harness reports. Claude Code reports `stop` at the end of each
+/// turn and `end` when the session closes. Codex calls its `notify` program
+/// once per finished turn, so `turn` is Codex's event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Event {
     Start,
+    Prompt,
     Stop,
     Waiting,
+    End,
     Turn,
 }
 
@@ -41,8 +49,10 @@ impl Event {
     fn parse(name: &str) -> Option<Self> {
         match name {
             "start" => Some(Self::Start),
+            "prompt" => Some(Self::Prompt),
             "stop" => Some(Self::Stop),
             "waiting" => Some(Self::Waiting),
+            "end" => Some(Self::End),
             "turn" => Some(Self::Turn),
             _ => None,
         }
@@ -51,24 +61,26 @@ impl Event {
     fn name(self) -> &'static str {
         match self {
             Self::Start => "start",
+            Self::Prompt => "prompt",
             Self::Stop => "stop",
             Self::Waiting => "waiting",
+            Self::End => "end",
             Self::Turn => "turn",
         }
     }
 
     fn status(self) -> Status {
         match self {
-            Self::Start => Status::Working,
-            Self::Waiting | Self::Turn => Status::Waiting,
-            Self::Stop => Status::Stopped,
+            Self::Prompt => Status::Working,
+            Self::Start | Self::Stop | Self::Waiting | Self::Turn => Status::Waiting,
+            Self::End => Status::Stopped,
         }
     }
 
     fn harness(self) -> &'static str {
         match self {
             Self::Turn => codex::ID,
-            Self::Start | Self::Stop | Self::Waiting => claude_code::ID,
+            Self::Start | Self::Prompt | Self::Stop | Self::Waiting | Self::End => claude_code::ID,
         }
     }
 }
@@ -132,10 +144,16 @@ impl<'a> Hook<'a> {
         let Some(event) = Event::parse(event).filter(|_| !self.probing) else {
             return;
         };
-        let session_id = session_id(args, stdin);
-        self.starter.start(self.paths);
+        let payload = payload(args, stdin);
+        let session_id = payload.as_ref().and_then(session_id);
+        // A session that closes gives the collector nothing more to receive.
+        if event != Event::End {
+            self.starter.start(self.paths);
+        }
         self.post_heartbeat(event, session_id.as_deref());
-        if let Some(session_id) = session_id {
+        // A compaction can come in the middle of a turn, so the state stays.
+        let compacted = event == Event::Start && payload.as_ref().is_some_and(is_compaction);
+        if let Some(session_id) = session_id.filter(|_| !compacted) {
             self.record_state(event, &session_id);
         }
     }
@@ -166,15 +184,21 @@ impl<'a> Hook<'a> {
     }
 }
 
-/// The session the hook was told about. Codex passes its notify JSON as the
+/// The JSON the hook was given. Codex passes its notify JSON as the
 /// last argument, so that wins when it parses; Claude Code sends its hook JSON
 /// on stdin.
-fn session_id(args: &[String], stdin: &mut dyn Read) -> Option<String> {
-    let payload = args
-        .last()
+fn payload(args: &[String], stdin: &mut dyn Read) -> Option<serde_json::Value> {
+    args.last()
         .and_then(|arg| serde_json::from_str::<serde_json::Value>(arg).ok())
         .filter(serde_json::Value::is_object)
-        .or_else(|| read_json(stdin))?;
+        .or_else(|| read_json(stdin))
+}
+
+fn is_compaction(payload: &serde_json::Value) -> bool {
+    payload.get(SOURCE_KEY).and_then(|v| v.as_str()) == Some(SOURCE_COMPACT)
+}
+
+fn session_id(payload: &serde_json::Value) -> Option<String> {
     SESSION_KEYS
         .iter()
         .find_map(|key| payload.get(key)?.as_str())
@@ -314,10 +338,12 @@ mod tests {
     #[test]
     fn each_event_posts_one_heartbeat_and_records_the_session_state() {
         let cases = [
-            ("start", "claude-code", "working"),
+            ("start", "claude-code", "waiting"),
+            ("prompt", "claude-code", "working"),
             ("turn", "codex", "waiting"),
             ("waiting", "claude-code", "waiting"),
-            ("stop", "claude-code", "stopped"),
+            ("stop", "claude-code", "waiting"),
+            ("end", "claude-code", "stopped"),
         ];
         for (event, harness, state) in cases {
             // Arrange
@@ -337,7 +363,7 @@ mod tests {
                 [("s1".into(), harness.into(), state.into(), NOW)],
                 "{event}"
             );
-            assert_eq!(f.starter.starts(), 1, "{event}");
+            assert_eq!(f.starter.starts(), usize::from(event != "end"), "{event}");
         }
     }
 
@@ -349,7 +375,7 @@ mod tests {
         f.clock.advance(5 * MINUTE);
 
         // Act
-        f.run("stop", SESSION);
+        f.run("end", SESSION);
 
         // Assert
         assert_eq!(
@@ -361,6 +387,41 @@ mod tests {
                 NOW + 300
             )]
         );
+    }
+
+    #[test]
+    fn a_session_works_during_each_turn_and_stops_only_when_it_closes() {
+        // Arrange
+        let f = Fixture::new("hook-turns").with_usage_db();
+        let events = [
+            "start", "prompt", "stop", "prompt", "waiting", "stop", "end",
+        ];
+
+        // Act
+        let states = events.map(|event| {
+            f.run(event, SESSION);
+            f.rows().remove(0).2
+        });
+
+        // Assert
+        let expected = [
+            "waiting", "working", "waiting", "working", "waiting", "waiting", "stopped",
+        ];
+        assert_eq!(states, expected);
+    }
+
+    #[test]
+    fn a_compaction_leaves_the_state_of_the_turn_it_interrupts() {
+        // Arrange
+        let f = Fixture::new("hook-compact").with_usage_db();
+        f.run("prompt", SESSION);
+
+        // Act
+        f.run("start", r#"{"session_id":"s1","source":"compact"}"#);
+
+        // Assert
+        assert_eq!(f.rows()[0].2, "working");
+        assert_eq!(f.endpoint.requests().len(), 2);
     }
 
     /// What Codex passes to its notify program as the last argument.

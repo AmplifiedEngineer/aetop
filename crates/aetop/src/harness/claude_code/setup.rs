@@ -22,10 +22,12 @@ const HOOKS_KEY: &str = "hooks";
 const TOKEN_QUESTION: &str = "Fetch your Claude Code limits with your login token? aetop reads it from the Keychain at each call, never stores it, and sends it only to Anthropic.";
 
 /// A Claude Code hook event and the `aetop hook` argument it runs.
-const HOOKS: [(&str, &str); 3] = [
+const HOOKS: [(&str, &str); 5] = [
     ("SessionStart", "start"),
+    ("UserPromptSubmit", "prompt"),
     ("Stop", "stop"),
     ("Notification", "waiting"),
+    ("SessionEnd", "end"),
 ];
 
 pub struct ClaudeCodeSetup;

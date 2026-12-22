@@ -124,12 +124,12 @@ pub enum UsageCommand {
     /// Starts the collector when none runs, tells it the harness is in use and
     /// records the session's state. Reads the harness's hook JSON on stdin, or
     /// Codex's notify JSON from the last argument.
-    /// Always exits 0 and prints nothing. `event` is one of start, stop,
-    /// waiting or turn.
+    /// Always exits 0 and prints nothing. `event` is one of start,
+    /// prompt, stop, waiting, end or turn.
     ///
     /// Example: `aetop hook stop`
     Hook {
-        /// start, stop, waiting or turn
+        /// start, prompt, stop, waiting, end or turn
         event: String,
         /// Codex passes its notify JSON here, as the last argument
         #[arg(num_args = 0.., allow_hyphen_values = true)]
