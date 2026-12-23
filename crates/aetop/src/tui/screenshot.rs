@@ -22,8 +22,8 @@ use ratatui::Terminal;
 use std::fmt::Write;
 use std::path::PathBuf;
 
-/// 2026-10-21 00:46 UTC, late enough in the month for a full chart.
-const NOW: i64 = 1_792_543_560;
+/// 2026-12-23 00:46 UTC, late enough in the month for a full chart.
+const NOW: i64 = 1_797_986_760;
 const COLS: u16 = 150;
 const ROWS: u16 = 44;
 const CELL_W: f64 = 8.4;
