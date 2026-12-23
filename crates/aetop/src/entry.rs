@@ -570,6 +570,11 @@ mod tests {
     fn without_an_account_the_summary_and_json_match_the_captured_output() {
         // Arrange
         let p = two_account_store("entry-golden");
+        crate::config::put_unchecked(
+            &crate::util::paths::home_dir(),
+            "usage.maskAccount",
+            serde_json::Value::from(false),
+        );
 
         // Act
         let text = summary_text(&p, None).unwrap();

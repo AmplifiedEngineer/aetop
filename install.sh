@@ -132,7 +132,7 @@ release_target() {
         Darwin-x86_64) TARGET="x86_64-apple-darwin" ;;
         Linux-aarch64) TARGET="aarch64-unknown-linux-musl" ;;
         Linux-x86_64)  TARGET="x86_64-unknown-linux-musl" ;;
-        *) die "unsupported platform: $os $arch (a Windows archive is published as ${BIN_NAME}-${version}-x86_64-pc-windows-msvc.tar.gz, but this bash installer cannot select it)" ;;
+        *) die "unsupported platform: $os $arch" ;;
     esac
 }
 

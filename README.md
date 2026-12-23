@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/instal
 
 The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. For a private repository, log in with `gh auth login` first. It supports macOS and Linux on arm64 and x86_64.
 
-Or download `aetop-<version>-<target>.tar.gz` for your platform from the latest release. For Windows (x86_64) there is an archive only. Check it before you unpack it:
+Or download `aetop-<version>-<target>.tar.gz` for your platform from the latest release. There is no Windows build yet. Check the archive before you unpack it:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
@@ -147,7 +147,7 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 | Key | Default | Values |
 | --- | --- | --- |
 | `usage.theme` | `default` | `default`, `spectrum`, `dark`, `light`, `mono` |
-| `usage.maskAccount` | `false` | true or false |
+| `usage.maskAccount` | `true` | true or false |
 | `usage.weekStart` | `monday` | `monday`, `sunday`, `saturday` |
 | `usage.timeZone` | `local` | `local`, `utc` |
 | `usage.telemetry` | `auto` | `auto`, `off` |

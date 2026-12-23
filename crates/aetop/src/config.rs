@@ -44,7 +44,8 @@ const MAX_CLAUDE_INTERVAL_MINUTES: u64 = crate::limits::store::LIMITS_FRESH_MINU
 pub fn default_value(key: &str) -> Option<Value> {
     Some(match key {
         "usage.theme" => Value::from("default"),
-        "usage.maskAccount" | TOKEN_FETCH_KEY => Value::from(false),
+        "usage.maskAccount" => Value::from(true),
+        TOKEN_FETCH_KEY => Value::from(false),
         "usage.weekStart" => Value::from("monday"),
         "usage.timeZone" => Value::from("local"),
         "usage.telemetry" | "usage.priceRefresh" => Value::from("auto"),
