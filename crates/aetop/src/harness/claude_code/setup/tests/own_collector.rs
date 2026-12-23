@@ -140,3 +140,51 @@ fn a_re_run_replaces_aetops_own_endpoint_without_a_question() {
         AETOP_ENDPOINT
     );
 }
+
+#[test]
+fn a_per_signal_endpoint_or_header_alone_is_the_users_own() {
+    for key in [
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+        "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+    ] {
+        // Arrange
+        let home = home_with_state("own-signal");
+        put(
+            &home,
+            SETTINGS_REL,
+            &json!({"env": {key: OWN_HEADERS}}).to_string(),
+        );
+
+        // Act
+        let lines = setup_yes(&home).expect("setup");
+
+        // Assert
+        let env = env_of(&read_settings(&home)).clone();
+        assert_eq!(env[key], OWN_HEADERS, "{key}");
+        assert!(env.get("CLAUDE_CODE_ENABLE_TELEMETRY").is_none(), "{env}");
+        assert_eq!(lines.len(), 1, "{key}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_yes_also_points_a_per_signal_endpoint_at_aetop() {
+    // Arrange
+    let home = home_with_state("own-signal-replace");
+    put(
+        &home,
+        SETTINGS_REL,
+        &json!({"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": OWN_ENDPOINT}}).to_string(),
+    );
+
+    // Act
+    run_with_answers(&home, &["y", "n"]);
+
+    // Assert
+    let env = env_of(&read_settings(&home)).clone();
+    assert_eq!(
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"],
+        format!("{AETOP_ENDPOINT}/v1/logs")
+    );
+}

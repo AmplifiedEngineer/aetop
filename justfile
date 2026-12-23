@@ -29,6 +29,11 @@ docs-check:
 # The installer's attestation check, against a stub gh. No network.
 install-check:
     node --test scripts/install.test.mjs
+    node --test scripts/codex-otlp/capture.test.mjs
+
+# Advisories, licenses and sources of the locked packages.
+deny:
+    cargo deny check
 
 # Everything the ci workflow runs.
 check: lint test docs-check install-check

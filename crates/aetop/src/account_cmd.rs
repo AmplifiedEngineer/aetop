@@ -103,7 +103,7 @@ pub fn run_on(conn: Connection, command: &AccountCommand) -> Result<String, Stri
             Ok(
                 match mv::assign(&conn, scope, &target, was.as_deref(), now)? {
                     Some((id, m)) => format!(
-                        "move {id}: {} events (${:.2}) and {} skill and agent records {what} {span} now belong to {target}.\nUndo with: aetop account undo {id}",
+                        "move {id}: {} events (${:.2}) and {} skill and agent records {what} {span} now belong to {target}.\nUndo with: aetop account undo {id}\nThe move stays on this machine: sync does not change rows it already sent.",
                         m.events, m.cost_usd, m.tool_events
                     ),
                     None => {

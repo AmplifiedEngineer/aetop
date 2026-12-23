@@ -2,6 +2,6 @@
 │last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)            │
 │cost ~$20.27 (estimated)  tokens 618.8K  msgs 26                              │
 │No limit   ----------------------------------  press b to set a monthly budget│
-│5 hour and weekly windows: not on this plan  (i: details)                     │
+│5 hour and weekly windows: no recent reading  (i: details)                    │
 │Spend    h this week $3.05 #####-----  last week $6.21 ##########  -51%       │
 ╰──────────────────────────────────────────────────────────────────────────────╯

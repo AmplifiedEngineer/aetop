@@ -224,6 +224,8 @@ pub fn ingest_claude(
     }
     let mut stats = IngestStats::default();
     let mut rest = files.as_slice();
+    // A file that could not be opened stays unfinished, so a later run reads it.
+    let mut unread = false;
     while !rest.is_empty() {
         let mut take = 0;
         let mut bytes = 0;
@@ -240,6 +242,10 @@ pub fn ingest_claude(
             .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;
         write_events(&tx, events, account, name, 0, &mut stats)?;
         for (f, mtime, _) in batch {
+            if std::fs::File::open(f).is_err() {
+                unread = true;
+                continue;
+            }
             db::record_backfilled_file(&tx, &f.to_string_lossy(), *mtime)?;
         }
         tx.commit()
@@ -248,6 +254,9 @@ pub fn ingest_claude(
         if !on_batch(done, total) {
             return Ok(stats);
         }
+    }
+    if unread {
+        return Ok(stats);
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;

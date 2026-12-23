@@ -24,4 +24,6 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 | `limits.claude.intervalMinutes` | `5` | minutes between two limit reads |
 | `limits.claude.tokenFetch` | `false` | true or false |
 
+`usage.maskAccount` hides account names in the terminal view and the summary. `aetop --json` prints the full account key, which is often an email.
+
 `limits.claude.tokenFetch` lets aetop read the Claude Code login token. `aetop setup` asks for it, and `aetop setup --yes` leaves it off. Run `aetop config set limits.claude.tokenFetch false` to turn it off. `aetop uninstall` turns it off too.

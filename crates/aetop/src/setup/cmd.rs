@@ -184,7 +184,21 @@ pub fn setup_from_command_line(
         home,
         clock: Arc::new(SystemClock),
     };
-    run_setup(&machine, &SetupArgs { harness, yes }, &mut StdinReader)
+    let mut out = run_setup(&machine, &SetupArgs { harness, yes }, &mut StdinReader)?;
+    let search = std::env::var_os("PATH").unwrap_or_default();
+    if !on_path(crate::program::NAME, &search) {
+        out.push('\n');
+        out.push_str(NOT_ON_PATH);
+    }
+    Ok(out)
+}
+
+const NOT_ON_PATH: &str =
+    "aetop is not on PATH, so the hooks cannot run it: add its folder to PATH";
+
+/// Whether a file called `program` is in one of the folders of `search`.
+fn on_path(program: &str, search: &std::ffi::OsStr) -> bool {
+    std::env::split_paths(search).any(|dir| dir.join(program).is_file())
 }
 
 /// `aetop uninstall` on this machine.

@@ -97,7 +97,7 @@ Times and days use your local time zone by default, and a day runs from local mi
 - The rate limits file a statusline writer leaves in `~/.config/ae/shared`. See [docs/rate-limits-file-v1.md](docs/rate-limits-file-v1.md).
 - With your consent and on macOS only, the Claude Code login token (see [Plan limits](#plan-limits)).
 
-The session history holds your prompts and replies. aetop reads the token counts, model, time, repo and branch from it. It does not store prompt text.
+The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It does not store prompt text, except that an agent call with no type is named by its short task description.
 
 **Sends**:
 

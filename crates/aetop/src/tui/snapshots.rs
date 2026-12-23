@@ -1259,7 +1259,7 @@ fn an_enterprise_account_shows_the_cached_spend_limit_and_says_the_windows_are_n
     assert!(text.contains("cached 10m ago"), "{text}");
     assert!(text.contains("$120 of $500"), "{text}");
     assert!(
-        text.contains("5 hour and weekly windows: not on this plan"),
+        text.contains("5 hour and weekly windows: no recent reading"),
         "{text}"
     );
     check("projection_enterprise_140x40", &text);
@@ -1368,7 +1368,7 @@ fn with_no_limit_and_no_windows_the_header_says_what_is_missing() {
 
     assert!(text.contains("No limit"), "{text}");
     assert_eq!(
-        text.matches("5 hour and weekly windows: not on this plan")
+        text.matches("5 hour and weekly windows: no recent reading")
             .count(),
         1,
         "{text}"
@@ -2050,7 +2050,7 @@ fn the_notes_hint_shows_when_pressing_i_reveals_the_note() {
     let long = header_rows(&a, 80, 24);
 
     assert!(short.contains("1 note, i"), "{short}");
-    assert!(long.contains("not available"), "{long}");
+    assert!(long.contains("run `aetop doctor`"), "{long}");
     assert!(!long.contains("note, i"), "{long}");
 }
 

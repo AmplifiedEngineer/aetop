@@ -15,6 +15,26 @@ use super::UsageEvent;
 use crate::util::store::Connection;
 use std::path::{Path, PathBuf};
 
+/// The variable that moves Claude Code's folder.
+const CLAUDE_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
+const CLAUDE_DIR: &str = ".claude";
+
+/// Claude Code's folder: `CLAUDE_CONFIG_DIR` when set, else `~/.claude`. The
+/// variable belongs to the real home, so any other home ignores it.
+pub fn claude_dir(home: &Path) -> PathBuf {
+    let moved = (home == super::util::paths::home_dir())
+        .then(|| std::env::var_os(CLAUDE_DIR_VAR))
+        .flatten();
+    claude_dir_from(home, moved.as_deref().map(Path::new))
+}
+
+/// [`claude_dir`] with the variable's value given.
+pub fn claude_dir_from(home: &Path, moved: Option<&Path>) -> PathBuf {
+    moved
+        .filter(|dir| dir.is_absolute())
+        .map_or_else(|| home.join(CLAUDE_DIR), Path::to_path_buf)
+}
+
 /// Where Claude Code's and Codex's data and the usage store live for one home.
 #[derive(Clone)]
 pub struct Paths {
@@ -42,7 +62,7 @@ impl Paths {
 
     pub fn real() -> Self {
         let paths = Self::from_home(&super::util::paths::home_dir());
-        let config = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty());
+        let config = std::env::var_os(CLAUDE_DIR_VAR).filter(|v| !v.is_empty());
         paths.with_claude_dir(config.map(PathBuf::from).as_deref())
     }
 
@@ -384,5 +404,24 @@ mod limit_reading_tests {
 
         // Assert
         assert!(sources.history.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod claude_folder_tests {
+    use super::*;
+
+    #[test]
+    fn a_moved_folder_wins_and_a_relative_one_is_ignored() {
+        let home = Path::new("/home/u");
+        assert_eq!(claude_dir_from(home, None), home.join(".claude"));
+        assert_eq!(
+            claude_dir_from(home, Some(Path::new("/elsewhere"))),
+            Path::new("/elsewhere")
+        );
+        assert_eq!(
+            claude_dir_from(home, Some(Path::new("rel"))),
+            home.join(".claude")
+        );
     }
 }

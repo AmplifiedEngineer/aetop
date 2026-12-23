@@ -8,7 +8,7 @@ use clap::Subcommand;
 /// `aetop` subcommands.
 #[derive(Subcommand, Debug, Clone)]
 pub enum UsageCommand {
-    /// Warm the usage store in the background (run by the `usage-warm` hook)
+    /// Warm the usage store in the background (no hook that `setup` installs runs it)
     #[command(hide = true)]
     Warm,
     /// Run the local OpenTelemetry receiver in the foreground
@@ -24,8 +24,7 @@ pub enum UsageCommand {
     /// last heartbeat or telemetry request, so a status check does not keep it alive.
     /// Use `--idle-seconds 0` to keep it running in a tmux window. Sessions that sent no
     /// telemetry are read from transcripts as before. When the settings that `setup` wrote point at it and
-    /// none runs, aetop commands and hooks start one that stops after the idle time
-    /// (see `docs/internals/04-usage-dashboard.md`).
+    /// none runs, the session hooks start one that stops after the idle time.
     ///
     /// Example: `aetop collect --idle-seconds 3600`
     Collect {
@@ -42,7 +41,7 @@ pub enum UsageCommand {
     /// disabled it in your Claude Code settings, or off because nothing sets it) with a one-line
     /// fix, then the pid, port, idle limit, how many telemetry rows are stored
     /// (API requests, tool calls, API errors, metric points), the retention limits, and the time of the newest
-    /// event. Like most aetop commands it can start the collector first. It never prints the token. With `--json` it
+    /// event. It never prints the token. With `--json` it
     /// prints the same as JSON. Exit code 0 whether or not a receiver runs.
     ///
     /// Example: `aetop status --json`
@@ -58,7 +57,7 @@ pub enum UsageCommand {
     /// go. One that does not answer is killed, but only after checking that
     /// the process is really the aetop collector. Prints `stopped`, or
     /// `not running` with exit code 0 when no collector runs. The next
-    /// aetop command or session starts a new one. A collector from
+    /// session starts a new one. A collector from
     /// 0.38.0 or older holds no lock, so this does not see it.
     ///
     /// Example: `aetop stop`

@@ -6,7 +6,7 @@
 #   test      build and test the tagged commit on Linux and macOS;
 #   draft     check the tag against the version in Cargo.toml and against the
 #             default branch, and open a draft release for the tag;
-#   build     build the five targets, attest each archive and upload it to
+#   build     build the four targets, attest each archive and upload it to
 #             the draft;
 #   publish   check every archive against its attestation, write and attest
 #             SHA256SUMS, then publish the release as the latest;

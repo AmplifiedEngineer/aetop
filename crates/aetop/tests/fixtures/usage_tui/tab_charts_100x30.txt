@@ -3,7 +3,7 @@
 │cost         ~$20.27 (estimated) │ Monthly  u #|-----------------    3%  + ok  safe  resets in 27d│
 │tokens        618.8K             │ Monthly    left $96.95   pace -4pt    manual, local            │
 │messages          26             │ Spend    h this week $3.05 #####-----  last week $6.21  -51%   │
-│                                 │ 5 hour and weekly windows: not on this plan  (i: details)      │
+│                                 │ 5 hour and weekly windows: no recent reading  (i: details)     │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  F1 Charts  F2 Numbers  F3 Breakdown
 ╭─┤¹Daily cost├──────────────────────────────────╮╭─┤Burn-up├─────────────┤spend this period, UTC├─╮

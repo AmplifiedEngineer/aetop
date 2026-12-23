@@ -393,3 +393,15 @@ fn uninstall_keeps_the_manifest_and_fails_when_an_entry_cannot_be_restored() {
     assert!(!message.contains(UNINSTALLED), "{message}");
     assert!(Setup::manifest_path(&home).exists());
 }
+
+#[test]
+fn a_program_is_on_the_path_only_when_one_of_its_folders_holds_it() {
+    // Arrange
+    let home = scratch_home("on-path");
+    put(&home, "bin/aetop", "");
+    let search = home.join("bin").into_os_string();
+
+    // Act and Assert
+    assert!(on_path("aetop", &search));
+    assert!(!on_path("other", &search));
+}

@@ -693,10 +693,8 @@ fn both_budgets_line(v: &LimitsView) -> Option<String> {
 fn windows_short(note: &str) -> &'static str {
     if note.contains("Enterprise") {
         "5 hour and weekly windows: not used on Enterprise"
-    } else if note.contains("no recent reading") {
-        "5 hour and weekly windows: no recent reading"
     } else {
-        "5 hour and weekly windows: not on this plan"
+        "5 hour and weekly windows: no recent reading"
     }
 }
 
@@ -1231,7 +1229,7 @@ mod tests {
 
         assert_eq!(
             windows_short(note),
-            "5 hour and weekly windows: not on this plan"
+            "5 hour and weekly windows: no recent reading"
         );
         assert!(windows_short("x, no recent reading, x").ends_with("no recent reading"));
         assert!(windows_short("Enterprise").ends_with("not used on Enterprise"));

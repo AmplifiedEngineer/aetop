@@ -40,7 +40,7 @@ A test fails when any Rust source file other than `crates/aetop/src/harness/clau
 
 ### Sync
 
-Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns. The account and the repo leave as salted hashes, and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, is never stored and prints as `[redacted]`.
+Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns. The account and the repo leave as salted hashes (the salt sits in the same database, so a reader of it can test guesses), and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, is never stored and prints as `[redacted]`.
 
 ### Releases
 

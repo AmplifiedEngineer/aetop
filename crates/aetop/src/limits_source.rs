@@ -599,9 +599,8 @@ pub fn compare_billed(
 }
 
 /// The line for the 5 hour and weekly windows when none is known. A plan
-/// known to have them asks for a reading. Enterprise is told the whole limit
-/// is the monthly extra usage budget, and always gets that line. Any other
-/// plan is told they are not available and where Pro and Max plans get them.
+/// other than Enterprise is told how to get a reading. Enterprise is told the whole limit
+/// is the monthly extra usage budget, and always gets that line.
 /// `None` when a window is known on a plan that has them.
 pub fn windows_note(s: &Sources, limits: &[Limit]) -> Option<&'static str> {
     if s.account.plan == crate::plan::Plan::Enterprise {
@@ -613,11 +612,7 @@ pub fn windows_note(s: &Sources, limits: &[Limit]) -> Option<&'static str> {
     {
         return None;
     }
-    Some(if s.account.plan.has_windows() {
-        "5 hour and weekly windows: no recent reading, no statusline has written the shared limits file recently (see docs/rate-limits-file-v1.md)"
-    } else {
-        "5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)"
-    })
+    Some("5 hour and weekly windows: no recent reading, run `aetop doctor`")
 }
 
 /// The plan label, for views that name it.
@@ -626,7 +621,7 @@ pub fn plan_label(s: &Sources) -> &'static str {
 }
 
 /// The empty state shown where a limit would be.
-pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and let a statusline write the shared limits file (see docs/rate-limits-file-v1.md)";
+pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and run `aetop setup`";
 
 /// The oldest event the limits report needs: the start of the previous month,
 /// week and day, whichever is earliest.
@@ -723,17 +718,17 @@ impl Reason {
     pub fn line(self) -> &'static str {
         match self {
             Reason::NoReading => {
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)"
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`"
             }
             Reason::Stale => {
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived"
             }
             Reason::CapUnknown => "cap not reported by Claude Code on this login",
             Reason::WindowsReset => {
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
+                "the windows of the last reading have reset: run `aetop doctor` to see why no newer one arrived"
             }
             Reason::RateLimitedSeen => {
-                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)"
+                "Claude Code was rate limited, yet it reports no limit: run `aetop setup` and then `aetop doctor`"
             }
         }
     }
@@ -1461,7 +1456,7 @@ mod tests {
 
         assert_eq!(
             note,
-            Some("5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)")
+            Some("5 hour and weekly windows: no recent reading, run `aetop doctor`")
         );
     }
 
@@ -1514,7 +1509,7 @@ mod tests {
         assert!(v["windows_note"]
             .as_str()
             .unwrap()
-            .contains("not available"));
+            .contains("no recent reading"));
     }
 
     #[test]
@@ -1799,7 +1794,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("fetched by Claude Code 10m ago"), "{text}");
-        assert!(text.contains("not available for this plan"), "{text}");
+        assert!(text.contains("no recent reading"), "{text}");
     }
 
     #[test]
@@ -2036,7 +2031,7 @@ mod tests {
             (
                 Sources { account: max_plan(None), ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`",
             ),
             (
                 Sources::default(),
@@ -2046,17 +2041,17 @@ mod tests {
             (
                 Sources { account: max_plan(Some(stale_cache)), ..Sources::default() },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources { snapshot: Some(window_snapshot(0)), ..Sources::default() },
                 Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the windows of the last reading have reset: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::RateLimitedSeen),
-                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)",
+                "Claude Code was rate limited, yet it reports no limit: run `aetop setup` and then `aetop doctor`",
             ),
             (
                 Sources { rate_limited: vec![NOW - 60], ..Sources::default() },
@@ -2066,7 +2061,7 @@ mod tests {
             (
                 Sources { snapshot: Some(window_snapshot(0)), rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the windows of the last reading have reset: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources {
@@ -2078,12 +2073,12 @@ mod tests {
                     ..Sources::default()
                 },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - RATE_LIMIT_RECENT_SECONDS - 1], ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`",
             ),
             (
                 Sources { snapshot: Some(window_snapshot(3600)), ..Sources::default() },

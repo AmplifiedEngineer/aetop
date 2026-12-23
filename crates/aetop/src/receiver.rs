@@ -139,7 +139,7 @@ fn read_chunked(
         if size == 0 {
             return Ok(body);
         }
-        if body.len() + size > MAX_BODY_BYTES {
+        if size > MAX_BODY_BYTES - body.len() {
             return Err(HttpError(413, "body too large"));
         }
         while buf.len() < size + 2 {
@@ -789,6 +789,22 @@ mod tests {
         let len = format!("Content-Length: {}", MAX_BODY_BYTES + 1);
         let err = parse(raw("POST /v1/logs", &[JSON, &len], b""), &cfg(None)).unwrap_err();
         assert_eq!(err.0, 413);
+    }
+
+    #[test]
+    fn a_huge_second_chunk_is_413_and_does_not_wrap_the_sum() {
+        // Arrange
+        let body = format!("1\r\na\r\n{:x}\r\n", usize::MAX);
+
+        // Act
+        let result = read_chunked(
+            &mut std::io::empty(),
+            body.into_bytes(),
+            Instant::now() + READ_DEADLINE,
+        );
+
+        // Assert
+        assert_eq!(result, Err(HttpError(413, "body too large")));
     }
 
     #[test]

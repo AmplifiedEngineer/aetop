@@ -513,8 +513,13 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
     serde_json::from_value(raw).map_err(invalid)
 }
 
-/// The path of a `~/`-prefixed manifest file below `home`.
+/// The path of a manifest file: `~/`-prefixed below `home`, or a full path for
+/// a tool whose folder is elsewhere. Neither may step upwards.
 fn resolve(home: &Path, file: &str) -> Result<PathBuf, String> {
+    let full = Path::new(file);
+    if full.is_absolute() && full.components().all(|c| c != Component::ParentDir) {
+        return Ok(full.to_path_buf());
+    }
     let relative = file
         .strip_prefix(HOME_PREFIX)
         .map(Path::new)

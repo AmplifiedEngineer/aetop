@@ -681,6 +681,21 @@ fn budget_lines(s: &limits_source::Sources, usage_dir: &Path, now: i64, raw: boo
     out
 }
 
+/// How long the doctor waits for a writer before it goes without readings.
+const READING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The fresh readings the dashboard shows, read without creating or changing
+/// anything. None when there is no database or it cannot be read.
+fn stored_readings(usage_dir: &Path, now: i64) -> Vec<crate::limits::store::LimitRow> {
+    crate::db::open_read_only(&usage_dir.join(USAGE_DB_NAME), READING_WAIT)
+        .and_then(|conn| {
+            crate::limits::store::fresh_rows(&conn, crate::harness::claude_code::ID, now)
+        })
+        .unwrap_or_default()
+}
+
+const USAGE_DB_NAME: &str = "usage.db";
+
 fn statusline_lines(usage_dir: &Path, now: i64) -> Vec<String> {
     let Some(s) = limits_source::load(usage_dir) else {
         return vec![
@@ -712,10 +727,11 @@ fn verdict_lines(s: &limits_source::Sources, now: i64) -> Vec<String> {
         (LimitPeriod::FiveHour, "5 hour window"),
         (LimitPeriod::SevenDay, "weekly window"),
     ] {
-        let from = match limits.iter().find(|l| l.period == period) {
-            Some(l) if l.origin == Origin::Cached => "from the Claude Code cache",
-            Some(_) => "from the statusline reading",
-            None => "not known",
+        let from = match limits.iter().find(|l| l.period == period).map(|l| l.origin) {
+            Some(Origin::Cached) => "from the Claude Code cache".to_string(),
+            Some(Origin::Reported(source)) => format!("from the {source}"),
+            Some(_) => "from the statusline reading".to_string(),
+            None => "not known".to_string(),
         };
         out.push(format!("  {name}: {from}"));
     }
@@ -792,8 +808,9 @@ pub fn report(
     for (period, usd) in budgets {
         out.push(format!("    {}: ${usd:.2}", period.key()));
     }
-    let sources =
+    let mut sources =
         limits_source::Sources::new(Some(usage_dir), claude_json, budgets.to_vec(), false);
+    sources.readings = stored_readings(usage_dir, now);
     out.push(String::new());
     out.extend(verdict_lines(&sources, now));
     out.push(String::new());
@@ -1281,7 +1298,7 @@ mod tests {
         );
 
         assert!(text.contains("5 hour window: not known"), "{text}");
-        assert!(text.contains("not available for this plan"), "{text}");
+        assert!(text.contains("no recent reading"), "{text}");
         assert!(
             text.contains("monthly limit: $80.00 from usage.budget.monthlyUsd"),
             "{text}"
@@ -1629,5 +1646,33 @@ mod tests {
             ..limits_source::Sources::default()
         };
         assert!(Capabilities::from_sources(&manual, NOW).local_only);
+    }
+
+    #[test]
+    fn the_verdict_names_the_source_of_a_stored_reading() {
+        // Arrange
+        let dir = crate::util::scratch_dir("doctor-stored-reading");
+        let conn = crate::db::open_db(&dir.join("usage.db")).unwrap();
+        crate::limits::store::insert(
+            &conn,
+            &crate::limits::store::LimitRow {
+                harness: crate::harness::claude_code::ID.to_string(),
+                window: crate::limits::store::Window::FiveHour,
+                source: crate::limits::store::Source::Probe,
+                used_percent: 40.0,
+                resets_at: NOW + 60,
+                read_at: NOW,
+            },
+        )
+        .unwrap();
+
+        // Act
+        let text = report(&dir.join(".claude.json"), &dir, &[], NOW, false);
+
+        // Assert
+        assert!(
+            text.contains("5 hour window: from the usage probe"),
+            "{text}"
+        );
     }
 }

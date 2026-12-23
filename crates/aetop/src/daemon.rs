@@ -38,7 +38,7 @@ const RETRY_PAUSE: Duration = Duration::from_millis(50);
 const INCOMPLETE_HOLDER_WAIT: Duration = Duration::from_secs(1);
 
 /// What to do when telemetry points at the collector and none runs: the
-/// commands and the session hook start it (`ensure`), so no service is needed.
+/// session hooks start it (`ensure`), so no service is needed.
 pub const START_HINT: &str = "aetop collect";
 
 /// Test-only: the respawn stamp window in seconds, so a test can let every
@@ -465,6 +465,19 @@ mod unix {
         }
     }
     const LOG_FILE: &str = "collector.log";
+    /// A log past this size is emptied at the next collector start.
+    const MAX_LOG_BYTES: u64 = 1024 * 1024;
+    /// What a hook's environment holds about its own session, which a long
+    /// running collector must not keep or hand to its probes. One of them is a
+    /// login header for telemetry.
+    const SESSION_VARS: [&str; 6] = [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SSE_PORT",
+        "CLAUDE_PROJECT_DIR",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+    ];
 
     /// Starts a collector process.
     pub trait Spawner: Sync {
@@ -587,7 +600,13 @@ mod unix {
             let mut options = std::fs::OpenOptions::new();
             options.create(true).append(true);
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, super::LOCK_MODE);
-            options.open(dir.join(LOG_FILE))?
+            let path = dir.join(LOG_FILE);
+            let too_big = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG_BYTES);
+            let file = options.open(path)?;
+            if too_big {
+                file.set_len(0)?;
+            }
+            file
         };
         let mut cmd = std::process::Command::new(exe);
         cmd.arg("collect")
@@ -595,7 +614,7 @@ mod unix {
             .stdout(std::process::Stdio::null())
             .stderr(log)
             .current_dir(dir);
-        for var in TEST_VARS {
+        for var in TEST_VARS.into_iter().chain(SESSION_VARS) {
             cmd.env_remove(var);
         }
         cmd.process_group(0);
@@ -1685,8 +1704,8 @@ mod tests {
                 .filter(|(_, v)| v.is_none())
                 .map(|(k, _)| k.to_string_lossy().into_owned())
                 .collect();
-            assert_eq!(removed.len(), TEST_VARS.len());
             assert!(TEST_VARS.iter().all(|v| removed.iter().any(|r| r == v)));
+            assert!(removed.iter().any(|r| r == "OTEL_EXPORTER_OTLP_HEADERS"));
             cmd.status().unwrap();
 
             let log = dir.join("collector.log");
