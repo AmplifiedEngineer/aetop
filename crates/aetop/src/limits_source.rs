@@ -878,6 +878,28 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_replaces_an_older_cached_window_but_not_a_newer_one() {
+        // Arrange: the cache was fetched 600 s ago.
+        let cached = window_at(70.0, NOW + 3_600);
+        let with_reading = |read_at| Sources {
+            account: cache(600, None, Some(cached.clone())),
+            readings: vec![limit_row(
+                store::Window::FiveHour,
+                42.0,
+                read_at,
+                NOW + 3_600,
+            )],
+            ..Sources::default()
+        };
+        let used =
+            |read_at| all_limits(&with_reading(read_at), &[], NOW, WeekStart::Monday)[0].used;
+
+        // Act and assert
+        assert_eq!(used(NOW - 60), 42.0);
+        assert_eq!(used(NOW - 700), 70.0);
+    }
+
+    #[test]
     fn a_fresh_reading_is_a_limit_labelled_with_its_source() {
         // Arrange
         let s = Sources {
@@ -1114,6 +1136,17 @@ mod tests {
 
         assert_eq!(both, Some((1000.0, 2000.0)));
         assert_eq!(none, None);
+    }
+
+    #[test]
+    fn a_manual_budget_equal_to_the_detected_one_is_not_reported() {
+        let s = Sources {
+            account: cache(600, spend(100.0, None), None),
+            budgets: vec![(LimitPeriod::Monthly, 100.0)],
+            ..Sources::default()
+        };
+
+        assert_eq!(manual_beside_detected(&s, NOW), None);
     }
 
     #[test]

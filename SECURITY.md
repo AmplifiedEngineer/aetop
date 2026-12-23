@@ -15,7 +15,7 @@ Only the latest release gets fixes.
 
 ## What aetop touches
 
-aetop reads the session history of your coding agents. It never reads your Claude Code login token. The sections below say what it does with each, and what it never does.
+aetop reads the session history of your coding agents. It does not read the Claude Code login token from the Keychain. The one exception is `aetop account fingerprint`: it reads `CLAUDE_CODE_OAUTH_TOKEN` to print a short one-way hash, and it does not store or send the token. The sections below say what it does with each, and what it never does.
 
 ### Plan limits
 

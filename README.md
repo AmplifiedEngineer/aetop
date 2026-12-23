@@ -111,7 +111,7 @@ The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to 
 
 - `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
 - `config.json`, the settings.
-- `setup.json` and `backups/`, from `aetop setup`.
+- `setup.json` and `backups/`, from `aetop setup`. `backups/` also holds up to 5 full copies of the usage store, made before a reset. Delete them to remove that history.
 - The collector's port and token, in a file of mode `0600`. `aetop status` shows the port and never the token.
 
 ## Plan limits
@@ -121,7 +121,7 @@ The header budget names where each limit came from. For Claude Code aetop tries 
 1. The `/usage` probe, which runs `claude -p "/usage"` in an empty folder with hooks and telemetry off.
 2. The shared rate limits file.
 
-aetop never reads your Claude login token.
+aetop does not read your Claude login token from the Keychain. Only `aetop account fingerprint` reads `CLAUDE_CODE_OAUTH_TOKEN`, to print a short one-way hash of it.
 
 For Codex, aetop reads the `rate_limits` that Codex writes into its rollouts. The collector polls Claude Code every 5 minutes (`limits.claude.intervalMinutes`), and only while Claude Code is in use or the dashboard is open. The details and the exact commands are in [docs/harness-contract.md](docs/harness-contract.md).
 

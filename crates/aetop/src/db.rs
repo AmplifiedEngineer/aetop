@@ -1255,6 +1255,27 @@ mod tests {
     }
 
     #[test]
+    fn only_the_oldest_reset_copies_are_pruned() {
+        // Arrange
+        let dir = scratch_dir("usage-reset-prune");
+        fs::create_dir_all(&dir).unwrap();
+        let name = |n: usize| format!("{RESET_BACKUP_PREFIX}{n}{RESET_BACKUP_SUFFIX}");
+        for n in 0..=RESET_BACKUPS_KEPT {
+            fs::write(dir.join(name(n)), b"").unwrap();
+        }
+        fs::write(dir.join("settings.json.bak"), b"").unwrap();
+
+        // Act
+        prune_reset_backups(&dir);
+
+        // Assert
+        assert!(!dir.join(name(0)).exists());
+        assert!((1..=RESET_BACKUPS_KEPT).all(|n| dir.join(name(n)).exists()));
+        assert!(dir.join("settings.json.bak").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_reset_deletes_nothing_when_the_copy_fails() {
         // Arrange: a file where the backup folder goes.
         let dir = scratch_dir("usage-reset-no-backup");
