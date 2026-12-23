@@ -12,7 +12,7 @@
 //! `tui::burnup` and the plain table here serves `--summary`, a pipe and a
 //! narrow panel.
 
-use super::limits::{Crossing, Limit, LimitPeriod, Unit, MIN_PROJECTION_SECONDS};
+use super::limits::{CrossState, Crossing, Limit, LimitPeriod, Unit, MIN_PROJECTION_SECONDS};
 use super::limits_source::{self, Sources};
 use super::tz::Zone;
 use super::UsageEvent;
@@ -271,6 +271,7 @@ pub fn burnup(limit: &Limit, zone: Zone, inputs: Inputs<'_>) -> Option<Burnup> {
         Unit::Dollars => b.fill_days(inputs.events),
         Unit::Percent => b.fill_readings(limit.used, inputs.readings),
     }
+    b.date_crossings();
     b.project();
     Some(b)
 }
@@ -312,6 +313,43 @@ pub fn spend_only(
 }
 
 impl Burnup {
+    /// Moves each passed threshold to when the history reached it.
+    /// [`Limit::thresholds`] has only the total, so it assumes a steady rate.
+    /// A limit whose amount the history never reaches keeps that estimate.
+    fn date_crossings(&mut self) {
+        let Some(limit) = self.limit else {
+            return;
+        };
+        let first = self.first_day();
+        for i in 0..self.crossings.len() {
+            if !matches!(self.crossings[i].state, CrossState::Crossed { .. }) {
+                continue;
+            }
+            let amount = limit * self.crossings[i].pct / PERCENT;
+            let reached = match self.basis {
+                Basis::Daily => self
+                    .actual
+                    .iter()
+                    .position(|total| *total >= amount)
+                    .map(|day| self.zone.day_start(first + day as i64).max(self.start)),
+                Basis::Readings => self.first_reading_at(amount),
+                Basis::Line => None,
+            };
+            if let Some(at) = reached {
+                self.crossings[i].state = CrossState::Crossed { at };
+            }
+        }
+    }
+
+    /// When the line through the points first reaches `amount`.
+    fn first_reading_at(&self, amount: f64) -> Option<i64> {
+        self.points.windows(2).find_map(|pair| {
+            let [(t0, v0), (t1, v1)] = [pair[0], pair[1]];
+            (v1 >= amount && v1 > v0)
+                .then(|| t0 + ((t1 - t0) as f64 * (amount - v0) / (v1 - v0)).round() as i64)
+        })
+    }
+
     /// The straight projection to the period end at the average pace so far,
     /// once an hour of the period has passed and the period is not over.
     fn project(&mut self) {
@@ -600,6 +638,26 @@ mod tests {
         assert_eq!(none.rate_limited_line(), None);
         assert_eq!(none.crossing_lines().len(), 3);
         assert_eq!(b.crossing_lines().len(), 4);
+    }
+
+    #[test]
+    fn a_passed_threshold_is_dated_from_the_daily_totals_not_a_steady_rate() {
+        // Arrange: most of the spend lands on day 2 of 10.
+        let events = [cost(JAN + 10, 1.0), cost(JAN + D + 10, 60.0)];
+
+        let limit = dollars_limit(10, 61.0, 100.0);
+        let inputs = Inputs {
+            events: &events,
+            readings: &[],
+            billed: None,
+            now: JAN + 9 * D,
+        };
+
+        // Act
+        let b = burnup(&limit, Zone::Utc, inputs).unwrap();
+
+        // Assert
+        assert_eq!(b.crossings[0].state, CrossState::Crossed { at: JAN + D });
     }
 
     #[test]
@@ -911,7 +969,7 @@ mod tests {
         assert_eq!(t[3], "2027-01-03        $50.00     50.0%");
         assert_eq!(t.len(), 4);
         let c = b.crossing_lines();
-        assert!(c[0].starts_with("50% crossed about 2027-01-03"), "{}", c[0]);
+        assert!(c[0].starts_with("50% crossed about 2027-01-02"), "{}", c[0]);
         assert!(t.iter().chain(&c).all(|l| l.is_ascii()), "{t:?}");
     }
 

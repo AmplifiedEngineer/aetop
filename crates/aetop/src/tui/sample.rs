@@ -39,9 +39,9 @@ const WORK_HOURS: [(i64, f64); 9] = [
 const HOURS_PER_SESSION: usize = 3;
 /// Model id and its share of the spend: an Opus, a Sonnet and a Haiku.
 const MODEL_SHARES: [(&str, f64); 3] = [
-    ("claude-opus-5", 0.62),
-    ("claude-sonnet-5", 0.30),
-    ("claude-haiku-5", 0.08),
+    ("claude-opus-5-5", 0.62),
+    ("claude-sonnet-5-5", 0.30),
+    ("claude-haiku-5-5", 0.08),
 ];
 const PROJECTS: [&str; 4] = ["api-gateway", "web-app", "data-pipeline", "docs-site"];
 /// Tokens an event carries per dollar it costs.
