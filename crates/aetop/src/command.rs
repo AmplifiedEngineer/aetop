@@ -135,11 +135,9 @@ pub enum UsageCommand {
     /// `~/.claude/settings.json`, and the `notify` program into Codex's
     /// `~/.codex/config.toml`. Every change is recorded so `aetop uninstall`
     /// can put it back. Without `--harness` it asks which harness to set up.
-    /// It also asks before it replaces a telemetry endpoint you set, before it
-    /// replaces another program Codex runs at the end of a turn, and whether
-    /// limits may be fetched with your login token. `--yes` answers with the
-    /// default, which never replaces an endpoint or a program and never allows
-    /// the token.
+    /// It also asks before it replaces a telemetry endpoint you set and before it
+    /// replaces another program Codex runs at the end of a turn. `--yes` answers with the
+    /// default, which never replaces an endpoint or a program.
     ///
     /// Example: `aetop setup --harness claude`
     Setup {

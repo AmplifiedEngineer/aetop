@@ -95,7 +95,6 @@ Times and days use your local time zone by default, and a day runs from local mi
 - Codex rollouts in `~/.codex/sessions`.
 - The plan and usage fields Claude Code caches in `~/.claude.json`. `aetop doctor` lists which fields exist and never prints an email, name, id, organization or token.
 - The rate limits file a statusline writer leaves in `~/.config/ae/shared`. See [docs/rate-limits-file-v1.md](docs/rate-limits-file-v1.md).
-- With your consent and on macOS only, the Claude Code login token (see [Plan limits](#plan-limits)).
 
 The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It does not store prompt text, except that an agent call with no type is named by its short task description.
 
@@ -104,7 +103,6 @@ The session history holds your prompts and replies. aetop reads the token counts
 By default aetop sends only these requests:
 
 - A download of the public model price list from `raw.githubusercontent.com`. It carries no data about you. Set `usage.priceRefresh` to `off` to stop it. aetop then prices usage from the list built into the program.
-- A call to `api.anthropic.com` to read your plan limits, only when you said yes to the login token question. The token goes to that host and nowhere else. Read [SECURITY.md](SECURITY.md) for the rules.
 - The `claude` program run for the `/usage` probe, which makes its own calls to Anthropic as any Claude Code command does. It costs no tokens.
 
 The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to it, and aetop forwards nothing. Sync sends data only when you turn it on (see [Sync](docs/sync.md)).
@@ -120,9 +118,10 @@ The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to 
 
 The header budget names where each limit came from. For Claude Code aetop tries these sources in order and keeps the first fresh reading:
 
-1. The login token, on macOS and only if you agreed in setup. aetop reads the token from the Keychain for each call, sends it to `api.anthropic.com` over TLS, and never stores or logs it.
-2. The `/usage` probe, which runs `claude -p "/usage"` in an empty folder with hooks and telemetry off.
-3. The shared rate limits file.
+1. The `/usage` probe, which runs `claude -p "/usage"` in an empty folder with hooks and telemetry off.
+2. The shared rate limits file.
+
+aetop never reads your Claude login token.
 
 For Codex, aetop reads the `rate_limits` that Codex writes into its rollouts. The collector polls Claude Code every 5 minutes (`limits.claude.intervalMinutes`), and only while Claude Code is in use or the dashboard is open. The details and the exact commands are in [docs/harness-contract.md](docs/harness-contract.md).
 

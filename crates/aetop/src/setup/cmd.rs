@@ -12,7 +12,6 @@ use clap::ValueEnum;
 use super::consent::{Consent, PromptReader};
 use super::manifest::Setup;
 use super::SetupContext;
-use crate::config;
 use crate::harness::{claude_code, codex, registry};
 use crate::util::time::SharedClock;
 
@@ -120,14 +119,10 @@ undone: fix them and run aetop uninstall again";
 
 /// Puts back every change in the manifest, prints what stays as it is and
 /// deletes the manifest. The backups stay, as the way back when a line says
-/// a file could not be restored. The login token is off from the first step on,
-/// so a file that cannot be restored never keeps it readable.
+/// a file could not be restored.
 pub fn run_uninstall(home: &Path, clock: SharedClock) -> Result<String, String> {
-    // A settings file that cannot be read must not stop the restore.
-    let withdrawn = withdraw_token_consent(home);
     let manifest_path = Setup::manifest_path(home);
     if !manifest_path.exists() {
-        withdrawn?;
         return Ok(NOTHING_TO_UNINSTALL.to_string());
     }
     let setup = Setup::open(home, clock)?;
@@ -138,21 +133,8 @@ pub fn run_uninstall(home: &Path, clock: SharedClock) -> Result<String, String> 
     }
     std::fs::remove_file(&manifest_path)
         .map_err(|e| format!("failed to delete {MANIFEST_NAME}: {e}"))?;
-    withdrawn?;
     lines.push(UNINSTALLED.to_string());
     Ok(lines.join("\n"))
-}
-
-/// Forgets the answer to the login token question. Nothing is written when
-/// there is none.
-fn withdraw_token_consent(home: &Path) -> Result<(), String> {
-    if config::stored_strict(home, config::TOKEN_FETCH_KEY)?.is_none() {
-        return Ok(());
-    }
-    config::update(home, |doc| {
-        config::remove(doc, config::TOKEN_FETCH_KEY);
-        Ok(())
-    })
 }
 
 /// Asks on stderr and reads one line of stdin. A closed stdin answers `n`, so

@@ -51,21 +51,10 @@ The join key is `SessionRequest`: a telemetry request and a transcript request m
 
 aetop tries these sources in order and stores the first fresh reading. A reading older than 15 minutes is never shown.
 
-1. The login token, on macOS and only when `limits.claude.tokenFetch` is `true`.
-2. The `/usage` probe.
-3. The shared rate limits file (see [rate-limits-file-v1.md](rate-limits-file-v1.md)).
+1. The `/usage` probe.
+2. The shared rate limits file (see [rate-limits-file-v1.md](rate-limits-file-v1.md)).
 
 The collector polls every `limits.claude.intervalMinutes` (5 by default), and only while Claude Code is in use or the dashboard is open.
-
-### The login token
-
-aetop reads the Claude Code login token from the macOS Keychain item with service `Claude Code-credentials`, and the macOS user name as the account. It calls `GET https://api.anthropic.com/api/oauth/usage` with the `Authorization` header and `anthropic-beta: oauth-2025-04-20`, and reads `five_hour` and `seven_day`. Anthropic does not document this endpoint, so it can change.
-
-- The token is read before every call and dropped after it. It is never refreshed, logged, stored, cached or synced.
-- An expired token, a missing item, a reply that is not 200 or a platform other than macOS gives no reading, and the probe runs next.
-- The call uses its own HTTP agent with redirects off and checks the host before it adds the header.
-
-[SECURITY.md](../SECURITY.md) lists the same rules as a policy.
 
 ### The `/usage` probe
 

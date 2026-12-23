@@ -1,6 +1,6 @@
 # Rate limits file, version 1
 
-A statusline writer leaves Claude Code's plan windows in `~/.config/ae/shared/claude-code-rate-limits.v1.json` so aetop can read them without a login token. aetop reads it after the login token and the `/usage` probe, so it is the last source tried.
+A statusline writer leaves Claude Code's plan windows in `~/.config/ae/shared/claude-code-rate-limits.v1.json` so aetop can read them when the `/usage` probe gives nothing. aetop reads it after the probe.
 
 ```json
 {

@@ -3,15 +3,13 @@
 
 //! What `aetop setup` changes for Claude Code: the telemetry `env` keys and
 //! the five hooks in `settings.json` of Claude Code's folder, the question before it
-//! takes over the user's own telemetry endpoint, and the one question about
-//! fetching limits with the login token.
+//! takes over the user's own telemetry endpoint.
 
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
 use super::telemetry_env;
 use crate::collector;
-use crate::config;
 use crate::program;
 use crate::run::{claude_dir, Paths};
 use crate::setup::manifest::{Change, Format, Owner, Setup, Target};
@@ -20,7 +18,6 @@ use crate::setup::{HarnessSetup, SetupContext};
 const SETTINGS_NAME: &str = "settings.json";
 const ENV_KEY: &str = "env";
 const HOOKS_KEY: &str = "hooks";
-const TOKEN_QUESTION: &str = "Fetch your Claude Code limits with your login token? aetop reads it from the Keychain at each call, never stores it, and sends it only to Anthropic.";
 
 /// A Claude Code hook event and the `aetop hook` argument it runs.
 const HOOKS: [(&str, &str); 5] = [
@@ -60,7 +57,6 @@ impl HarnessSetup for ClaudeCodeSetup {
                 Owner::Aetop,
             )?;
         }
-        ask_token_fetch(ctx)?;
         Ok(lines)
     }
 }
@@ -171,20 +167,6 @@ fn object_of(value: Option<Value>) -> Map<String, Value> {
 
 fn hook_group(command: &str) -> Value {
     json!({"matcher": "", "hooks": [{"type": "command", "command": command}]})
-}
-
-/// Asks whether limits may be fetched with the login token, unless an answer
-/// is already stored. Only a typed yes turns it on: `--yes` skips the question
-/// and leaves it unanswered, so a later setup still asks.
-fn ask_token_fetch(ctx: &mut SetupContext<'_, '_>) -> Result<(), String> {
-    let home = ctx.setup.home().to_path_buf();
-    if config::stored_strict(&home, config::TOKEN_FETCH_KEY)?.is_some() {
-        return Ok(());
-    }
-    let Some(answer) = ctx.consent.ask(TOKEN_QUESTION, false) else {
-        return Ok(());
-    };
-    config::write_key(&home, config::TOKEN_FETCH_KEY, &json!(answer))
 }
 
 #[cfg(test)]

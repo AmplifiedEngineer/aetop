@@ -131,9 +131,8 @@ fn a_re_run_replaces_aetops_own_endpoint_without_a_question() {
     // Act
     let (_, asked) = run_with_answers(&home, &["n"]);
 
-    // Assert: only the token question, which `--yes` leaves open.
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(asked[0].contains("login token"), "{asked:?}");
+    // Assert
+    assert!(asked.is_empty(), "{asked:?}");
     let settings = read_settings(&home);
     assert_eq!(
         env_of(&settings)["OTEL_EXPORTER_OTLP_ENDPOINT"],

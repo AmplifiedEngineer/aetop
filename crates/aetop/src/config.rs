@@ -24,7 +24,6 @@ pub const KEYS: &[&str] = &[
     IDLE_MINUTES_KEY,
     CLAUDE_COMMAND_KEY,
     CLAUDE_INTERVAL_KEY,
-    TOKEN_FETCH_KEY,
 ];
 
 /// Minutes of silence after which the collector stops. 0 means never.
@@ -45,7 +44,6 @@ pub fn default_value(key: &str) -> Option<Value> {
     Some(match key {
         "usage.theme" => Value::from("default"),
         "usage.maskAccount" => Value::from(true),
-        TOKEN_FETCH_KEY => Value::from(false),
         "usage.weekStart" => Value::from("monday"),
         "usage.timeZone" => Value::from("local"),
         "usage.telemetry" | "usage.priceRefresh" => Value::from("auto"),
@@ -90,8 +88,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
             Some(text) if text.len() <= MAX_STATE_BYTES => Ok(()),
             _ => Err(format!("expected text of at most {MAX_STATE_BYTES} bytes")),
         },
-        "usage.maskAccount" | TOKEN_FETCH_KEY if value.is_boolean() => Ok(()),
-        "usage.maskAccount" | TOKEN_FETCH_KEY => Err("expected true or false".into()),
+        "usage.maskAccount" if value.is_boolean() => Ok(()),
+        "usage.maskAccount" => Err("expected true or false".into()),
         CLAUDE_INTERVAL_KEY => match value.as_u64() {
             Some(minutes) if minutes > MAX_CLAUDE_INTERVAL_MINUTES => Err(format!(
                 "at most {MAX_CLAUDE_INTERVAL_MINUTES} minutes, so a reading is still fresh after one missed read"
@@ -126,15 +124,6 @@ pub fn claude_limits_interval_seconds(home: &Path) -> i64 {
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_CLAUDE_INTERVAL_MINUTES);
     i64::try_from(minutes.saturating_mul(SECS_PER_MINUTE)).unwrap_or(i64::MAX)
-}
-
-/// Whether the login token may be read to fetch Claude Code's limits. Setup
-/// stores the answer, so a key that was never answered means no.
-pub(crate) const TOKEN_FETCH_KEY: &str = "limits.claude.tokenFetch";
-
-/// Whether `limits.claude.tokenFetch` is `true`.
-pub fn token_fetch_enabled(home: &Path) -> bool {
-    stored_raw(home, TOKEN_FETCH_KEY).and_then(|v| v.as_bool()) == Some(true)
 }
 
 /// The `claude` program from `limits.claude.command`, `None` when it is unset.

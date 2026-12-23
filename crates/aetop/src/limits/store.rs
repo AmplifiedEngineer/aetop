@@ -68,8 +68,6 @@ pub enum Source {
     File,
     /// The `rate_limits` of a Codex rollout.
     Rollout,
-    /// Anthropic's usage endpoint, called with the Claude Code login token.
-    Token,
 }
 
 impl Source {
@@ -78,12 +76,11 @@ impl Source {
             Source::Probe => "probe",
             Source::File => "file",
             Source::Rollout => "rollout",
-            Source::Token => "token",
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        [Source::Probe, Source::File, Source::Rollout, Source::Token]
+        [Source::Probe, Source::File, Source::Rollout]
             .into_iter()
             .find(|s| s.as_str() == text)
     }
@@ -94,7 +91,6 @@ impl Source {
             Source::Probe => "usage probe",
             Source::File => "rate limits file",
             Source::Rollout => "Codex rollout",
-            Source::Token => "login token",
         }
     }
 }
@@ -466,10 +462,10 @@ mod tests {
         let mut codex = reading(Window::SevenDay, Source::Rollout, 99.0, NOW - 50);
         codex.harness = "codex".to_string();
         for row in [
-            reading(Window::SevenDay, Source::Token, 30.0, NOW - 10),
-            reading(Window::SevenDay, Source::Token, 10.0, NOW - 3_000),
+            reading(Window::SevenDay, Source::Probe, 30.0, NOW - 10),
+            reading(Window::SevenDay, Source::Probe, 10.0, NOW - 3_000),
             reading(Window::FiveHour, Source::Probe, 5.0, NOW - 2_000),
-            reading(Window::SevenDay, Source::Token, 20.0, NOW - 1_000),
+            reading(Window::SevenDay, Source::Probe, 20.0, NOW - 1_000),
             codex,
         ] {
             insert(&conn, &row).unwrap();
@@ -510,7 +506,7 @@ mod tests {
         for read_at in [since - 1, since] {
             insert(
                 &conn,
-                &reading(Window::SevenDay, Source::Token, 8.0, read_at),
+                &reading(Window::SevenDay, Source::Probe, 8.0, read_at),
             )
             .unwrap();
         }

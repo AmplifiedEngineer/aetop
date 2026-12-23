@@ -356,7 +356,7 @@ mod limit_reading_tests {
         let weekly = |harness: &str, used_percent: f64, read_at: i64| LimitRow {
             harness: harness.to_string(),
             window: Window::SevenDay,
-            source: Source::Token,
+            source: Source::Probe,
             used_percent,
             resets_at: NOW + 86_400,
             read_at,
