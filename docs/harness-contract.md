@@ -148,7 +148,7 @@ The scrub keeps one value as one placeholder in every file. Trace bodies are not
 
 ### How the rows are stored
 
-The collector hands every logs body to each harness's decoder, and a body with nothing that harness sends gives no rows. A Codex reply becomes a telemetry request with `agent` set to `codex`, its timestamp as the request id, the cached tokens split out of the input as Codex's transcripts do, and a cost from aetop's price table, since Codex sends none. The `agent` column keeps each harness's rows apart when the merge and the reconcile run per harness.
+The collector hands every logs body to each harness's decoder, and a body with nothing that harness sends gives no rows. A Codex reply becomes a telemetry request with `agent` set to `codex`, its timestamp as the request id, the cached tokens split out of the input as Codex's transcripts do, and a cost from aetop's price table, since Codex sends none. The `agent` column keeps each harness's rows apart when the merge runs per harness.
 
 ### What aetop writes
 

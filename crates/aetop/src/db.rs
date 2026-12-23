@@ -1281,8 +1281,6 @@ mod tests {
                 "meta",
                 "session_account_spans",
                 "session_accounts",
-                "session_reconcile",
-                "session_sources",
                 "session_state",
                 "sync_cursors",
                 "sync_state",
