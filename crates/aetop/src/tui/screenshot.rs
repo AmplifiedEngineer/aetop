@@ -242,6 +242,8 @@ fn buffer(shot: &Shot) -> (Buffer, Ground) {
     let live = live_view(&events, &events, &events, NOW);
     let mut app = App::new(shot.range);
     app.theme = shot.theme;
+    // The default is off, which also draws the burn-up solid instead of dotted.
+    app.icon = super::icon::Icon::Wide;
     let mut data = Data::build(&events, live, NOW, shot.range, "");
     data.limits = LimitsView::build(
         &sample::sources(NOW),

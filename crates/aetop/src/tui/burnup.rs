@@ -509,10 +509,6 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
                             Span::styled(ch.to_string(), style(pal, dot.ink(pal)))
                         }
                         (Role::Empty, None) => Span::raw(" "),
-                        (Role::MarkerOnFill, Some((_, dot))) => Span::styled(
-                            Role::Marker.glyph().to_string(),
-                            on_fill(pal, dot.ink(pal)),
-                        ),
                         (role, _) => {
                             Span::styled(role.glyph().to_string(), style(pal, role.ink(pal)))
                         }
