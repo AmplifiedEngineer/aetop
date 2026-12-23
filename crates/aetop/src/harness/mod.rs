@@ -10,6 +10,7 @@ pub mod telemetry;
 
 use crate::ingest::IngestStats;
 use crate::limits::source::LimitsSource;
+use crate::read_progress::ReadProgress;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::store::Connection;
@@ -44,6 +45,7 @@ pub trait Harness {
         &self,
         paths: &Paths,
         conn: &Connection,
+        progress: &mut ReadProgress,
         on_batch: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<IngestStats, String>;
 }

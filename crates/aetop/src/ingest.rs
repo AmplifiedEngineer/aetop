@@ -7,6 +7,7 @@
 
 use super::db;
 use super::{Events, UsageSource};
+use crate::read_progress::SourceProgress;
 use crate::util::store::{Connection, Transaction, TransactionBehavior};
 use std::path::PathBuf;
 
@@ -40,18 +41,44 @@ pub fn ingest(
     account: &str,
     conn: &Connection,
 ) -> Result<IngestStats, String> {
-    ingest_at(source, account, conn, crate::util::time::now_secs())
+    ingest_new(source, account, conn, &mut SourceProgress::default())
+}
+
+/// [`ingest`] of what was added since the pass that left `progress`.
+pub fn ingest_new(
+    source: &dyn UsageSource,
+    account: &str,
+    conn: &Connection,
+    progress: &mut SourceProgress,
+) -> Result<IngestStats, String> {
+    let result = ingest_at(
+        source,
+        account,
+        conn,
+        progress,
+        crate::util::time::now_secs(),
+    );
+    if result.is_err() {
+        progress.forget();
+    }
+    result
 }
 
 fn ingest_at(
     source: &dyn UsageSource,
     account: &str,
     conn: &Connection,
+    progress: &mut SourceProgress,
     now: i64,
 ) -> Result<IngestStats, String> {
     let name = source.name();
     let watermark = db::get_watermark(conn, name)?;
-    let events = source.events_since(watermark)?;
+    progress.begin(watermark);
+    let events = source.new_events(watermark, progress)?;
+    // A quiet pass takes no write lock and leaves the file as it is.
+    if events.usage.is_empty() && events.tools.is_empty() {
+        return Ok(IngestStats::default());
+    }
 
     // IMMEDIATE takes the write lock up front, so a second ingest waits out
     // `busy_timeout` instead of failing with "database is locked" when its
@@ -162,15 +189,16 @@ pub fn ingest_claude(
     source: &dyn UsageSource,
     account: &str,
     conn: &Connection,
+    progress: &mut SourceProgress,
     on_batch: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<IngestStats, String> {
     let name = source.name();
     let backfill_done = format!("{BACKFILL_DONE_PREFIX}{name}");
     let Some(batched) = source.file_batches() else {
-        return ingest(source, account, conn);
+        return ingest_new(source, account, conn, progress);
     };
     if db::get_watermark(conn, name)? > 0 || db::get_watermark(conn, &backfill_done)? > 0 {
-        return ingest(source, account, conn);
+        return ingest_new(source, account, conn, progress);
     }
     let started = crate::util::time::now_secs();
     let mut files: Vec<(PathBuf, i64, u64)> = batched
@@ -665,7 +693,7 @@ mod tests {
             transcript_line("msg_late", "2026-09-01T08:51:22.982Z"),
         )
         .unwrap();
-        ingest_at(&source, "a", &conn, now).unwrap();
+        ingest_at(&source, "a", &conn, &mut SourceProgress::default(), now).unwrap();
 
         // A second session flushes a message stamped earlier than the newest
         // event the first ingest saw (2026-09-01T08:40:00Z).
@@ -674,7 +702,7 @@ mod tests {
             transcript_line("msg_early", "2026-09-01T08:40:00.000Z"),
         )
         .unwrap();
-        ingest_at(&source, "a", &conn, now).unwrap();
+        ingest_at(&source, "a", &conn, &mut SourceProgress::default(), now).unwrap();
 
         assert_eq!(count(&conn, "usage_events"), 2);
         assert_eq!(
@@ -720,10 +748,16 @@ mod tests {
 
         // Stop after the first batch commits.
         let mut seen = Vec::new();
-        ingest_claude(&source, "a", &conn, &mut |done, total| {
-            seen.push((done, total));
-            done == 0
-        })
+        ingest_claude(
+            &source,
+            "a",
+            &conn,
+            &mut SourceProgress::default(),
+            &mut |done, total| {
+                seen.push((done, total));
+                done == 0
+            },
+        )
         .unwrap();
         assert_eq!(seen, vec![(0, TOTAL), (BATCH_FILES, TOTAL)]);
         let stored: Vec<String> = db::load_usage_events(&conn)
@@ -741,10 +775,16 @@ mod tests {
 
         // The next run starts from the files left and finishes.
         let mut seen = Vec::new();
-        ingest_claude(&source, "a", &conn, &mut |done, total| {
-            seen.push((done, total));
-            true
-        })
+        ingest_claude(
+            &source,
+            "a",
+            &conn,
+            &mut SourceProgress::default(),
+            &mut |done, total| {
+                seen.push((done, total));
+                true
+            },
+        )
         .unwrap();
         assert_eq!(seen.first(), Some(&(BATCH_FILES, TOTAL)));
         assert_eq!(seen.last(), Some(&(TOTAL, TOTAL)));
@@ -754,10 +794,16 @@ mod tests {
 
         // A finished store takes the incremental path and reports no batches.
         let mut calls = 0;
-        ingest_claude(&source, "a", &conn, &mut |_, _| {
-            calls += 1;
-            true
-        })
+        ingest_claude(
+            &source,
+            "a",
+            &conn,
+            &mut SourceProgress::default(),
+            &mut |_, _| {
+                calls += 1;
+                true
+            },
+        )
         .unwrap();
         assert_eq!(calls, 0);
         assert_eq!(count(&conn, "usage_events"), TOTAL as i64);
@@ -769,7 +815,14 @@ mod tests {
         let a = db::open_db(&scratch_dir("usage-same-a").join("usage.db")).unwrap();
         let b = db::open_db(&scratch_dir("usage-same-b").join("usage.db")).unwrap();
         ingest(&source, "x", &a).unwrap();
-        ingest_claude(&source, "x", &b, &mut |_, _| true).unwrap();
+        ingest_claude(
+            &source,
+            "x",
+            &b,
+            &mut SourceProgress::default(),
+            &mut |_, _| true,
+        )
+        .unwrap();
         let ids = |c: &Connection| {
             let mut v: Vec<(String, i64, u64)> = db::load_usage_events(c)
                 .unwrap()
@@ -792,10 +845,16 @@ mod tests {
         let conn = db::open_db(&scratch_dir("usage-old-db").join("usage.db")).unwrap();
         db::raise_watermark(&conn, "claude-code", 5).unwrap();
         let mut calls = 0;
-        ingest_claude(&source, "a", &conn, &mut |_, _| {
-            calls += 1;
-            true
-        })
+        ingest_claude(
+            &source,
+            "a",
+            &conn,
+            &mut SourceProgress::default(),
+            &mut |_, _| {
+                calls += 1;
+                true
+            },
+        )
         .unwrap();
         assert_eq!(calls, 0);
         assert_eq!(count(&conn, "usage_events"), 5);

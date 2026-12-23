@@ -12,11 +12,13 @@ use super::data::{self, Data};
 use super::machine::MachineSel;
 use super::mailbox::{mailbox, Receiver};
 use crate::query::Range;
-use crate::run::{ingest_into, Paths};
+use crate::read_progress::ReadProgress;
+use crate::run::{ingest_added, Paths};
 use crate::util::time::now_secs;
+use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 /// How often the store is re-read when nothing else asks.
 pub const REFRESH_SECONDS: u64 = 5;
@@ -49,6 +51,41 @@ pub struct Worker {
 
 /// How often a partial snapshot is sent while a first read runs.
 const PARTIAL_EVERY: Duration = Duration::from_secs(1);
+
+/// The oldest a snapshot gets while the store does not change. It covers what
+/// the store does not hold: ages, the day, the limits file and the budgets.
+const SNAPSHOT_MAX_AGE: Duration = Duration::from_secs(30);
+
+/// The size and time of the database and its write-ahead log. Any commit
+/// changes one of them.
+#[derive(Debug, PartialEq, Eq)]
+struct StoreStamp([Option<(u64, SystemTime)>; 2]);
+
+impl StoreStamp {
+    fn of(db: &Path) -> Self {
+        let mut wal = db.as_os_str().to_owned();
+        wal.push("-wal");
+        Self([db, Path::new(&wal)].map(|path| {
+            let meta = std::fs::metadata(path).ok()?;
+            // Opening the database makes an empty log, which holds no commit.
+            (meta.len() > 0).then_some((meta.len(), meta.modified().ok()?))
+        }))
+    }
+}
+
+/// The last snapshot sent: the store it was read from, and when.
+struct Shown {
+    store: StoreStamp,
+    at: Instant,
+}
+
+/// Whether the screen needs a new snapshot of `store`.
+fn is_due(shown: Option<&Shown>, asked: bool, store: &StoreStamp, now: Instant) -> bool {
+    asked
+        || shown.is_none_or(|shown| {
+            shown.store != *store || now.duration_since(shown.at) >= SNAPSHOT_MAX_AGE
+        })
+}
 
 /// The range, filter, account and machine a snapshot is read for.
 type Query = (Range, String, AccountSel, MachineSel);
@@ -110,6 +147,9 @@ impl Worker {
             let mut query = (range, filter, account, machine);
             let mut first = true;
             let mut reset = false;
+            let mut progress = ReadProgress::default();
+            let mut shown: Option<Shown> = None;
+            let mut asked = false;
             loop {
                 let conn = match crate::db::open_db(&paths.db) {
                     Ok(c) => c,
@@ -122,11 +162,14 @@ impl Worker {
                             Err(RecvTimeoutError::Timeout) => {}
                             Err(RecvTimeoutError::Disconnected) => return,
                         }
+                        shown = None;
                         continue;
                     }
                 };
                 if reset {
                     reset = false;
+                    asked = true;
+                    progress = ReadProgress::default();
                     let update = match crate::db::reset_usage(&conn) {
                         Ok(()) => snapshot(&conn, &paths, &query),
                         Err(e) => Update::Error(e),
@@ -144,15 +187,18 @@ impl Worker {
                     }
                 }
                 let mut gone = false;
-                let mut last_sent = std::time::Instant::now();
-                let ingested = ingest_into(&paths, &conn, &mut |done, total| {
+                let mut indexing = false;
+                let mut last_sent = Instant::now();
+                let ingested = ingest_added(&paths, &conn, &mut progress, &mut |done, total| {
                     if total == 0 || done == total {
                         return true;
                     }
                     while let Ok(request) = request_rx.try_recv() {
                         apply(request, &mut query, &mut reset);
-                        last_sent = std::time::Instant::now() - PARTIAL_EVERY;
+                        asked = true;
+                        last_sent = Instant::now() - PARTIAL_EVERY;
                     }
+                    indexing = true;
                     if update_tx
                         .send(Update::Indexing(Some((done, total))))
                         .is_err()
@@ -160,7 +206,7 @@ impl Worker {
                         gone = true;
                     }
                     if last_sent.elapsed() >= PARTIAL_EVERY {
-                        last_sent = std::time::Instant::now();
+                        last_sent = Instant::now();
                         if update_tx.send(snapshot(&conn, &paths, &query)).is_err() {
                             gone = true;
                         }
@@ -168,21 +214,32 @@ impl Worker {
                     // A reset stops this read; the loop deletes, then starts over.
                     !gone && !reset
                 });
-                if gone || update_tx.send(Update::Indexing(None)).is_err() {
+                if gone || (indexing && update_tx.send(Update::Indexing(None)).is_err()) {
                     return;
                 }
-                let update = match ingested {
-                    Ok(_) => snapshot(&conn, &paths, &query),
-                    Err(e) => Update::Error(e),
-                };
-                if update_tx.send(update).is_err() {
-                    return;
+                // Read before the snapshot, so a commit during it shows as a change later.
+                let store = StoreStamp::of(&paths.db);
+                let now = Instant::now();
+                if ingested.is_err() || is_due(shown.as_ref(), asked, &store, now) {
+                    let update = match ingested {
+                        Ok(_) => snapshot(&conn, &paths, &query),
+                        Err(e) => Update::Error(e),
+                    };
+                    // An error replaces the view, so the next good pass must send one.
+                    shown = matches!(update, Update::Data(_)).then_some(Shown { store, at: now });
+                    asked = false;
+                    if update_tx.send(update).is_err() {
+                        return;
+                    }
                 }
                 if reset {
                     continue;
                 }
                 match request_rx.recv_timeout(every) {
-                    Ok(request) => apply(request, &mut query, &mut reset),
+                    Ok(request) => {
+                        apply(request, &mut query, &mut reset);
+                        asked = true;
+                    }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -227,6 +284,53 @@ mod tests {
 
     fn count(conn: &crate::util::store::Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn an_idle_pass_leaves_the_store_as_it_was() {
+        // Arrange: a store that has read every transcript.
+        let mut paths = scratch_paths("worker-idle");
+        paths.claude_projects =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage/usage");
+        let mut progress = ReadProgress::default();
+        let mut pass = || {
+            let conn = crate::db::open_db(&paths.db).unwrap();
+            ingest_added(&paths, &conn, &mut progress, &mut |_, _| true).unwrap();
+            StoreStamp::of(&paths.db)
+        };
+        for _ in 0..3 {
+            pass();
+        }
+
+        // Act
+        let (before, after) = (pass(), pass());
+
+        // Assert
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_commit_changes_the_stamp_and_makes_a_snapshot_due() {
+        // Arrange
+        let paths = scratch_paths("worker-stamp");
+        let conn = crate::db::open_db(&paths.db).unwrap();
+        let start = Instant::now();
+        let shown = Shown {
+            store: StoreStamp::of(&paths.db),
+            at: start,
+        };
+        let same = StoreStamp::of(&paths.db);
+
+        // Act
+        crate::db::raise_watermark(&conn, "test", 1).unwrap();
+        let changed = StoreStamp::of(&paths.db);
+
+        // Assert
+        assert!(is_due(None, false, &same, start));
+        assert!(!is_due(Some(&shown), false, &same, start));
+        assert!(is_due(Some(&shown), true, &same, start));
+        assert!(is_due(Some(&shown), false, &changed, start));
+        assert!(is_due(Some(&shown), false, &same, start + SNAPSHOT_MAX_AGE));
     }
 
     #[test]

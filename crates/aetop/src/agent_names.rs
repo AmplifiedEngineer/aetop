@@ -17,6 +17,7 @@
 
 use crate::harness::claude_code::source::read_lines;
 use crate::otlp::safe_text;
+use crate::read_progress::ReadProgress;
 use crate::util::store::{params, Connection};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -36,7 +37,25 @@ pub const CUSTOM: &str = "custom";
 /// request. Returns the rows changed. A row without a matching transcript
 /// keeps `custom`, so running it again later can still fix it.
 pub fn resolve_custom(conn: &Connection, claude_projects: &Path) -> Result<usize, String> {
-    let sessions = custom_requests(conn)?;
+    resolve_new_custom(conn, claude_projects, &mut ReadProgress::default())
+}
+
+/// [`resolve_custom`] without the sessions that cannot have a new answer: the
+/// same requests were looked for before and no transcript of it changed since.
+pub fn resolve_new_custom(
+    conn: &Connection,
+    claude_projects: &Path,
+    progress: &mut ReadProgress,
+) -> Result<usize, String> {
+    let pending = custom_requests(conn)?;
+    let changed_files = progress.files_read();
+    let sessions: Vec<(&String, &HashSet<String>)> = pending
+        .iter()
+        .filter(|(session, wanted)| {
+            progress.names_tried.get(*session) != Some(*wanted)
+                || changed_files.iter().any(|f| is_of_session(f, session))
+        })
+        .collect();
     if sessions.is_empty() {
         return Ok(0);
     }
@@ -49,7 +68,7 @@ pub fn resolve_custom(conn: &Connection, claude_projects: &Path) -> Result<usize
     let mut changed = 0;
     for (session, wanted) in sessions {
         // The session id is a path segment next, so it must be a plain name.
-        if safe_text(&session, MAX_ID_LEN).is_none()
+        if safe_text(session, MAX_ID_LEN).is_none()
             || session.contains('/')
             || session == "."
             || session == ".."
@@ -57,17 +76,24 @@ pub fn resolve_custom(conn: &Connection, claude_projects: &Path) -> Result<usize
             continue;
         }
         for project in &projects {
-            let dir = project.join(&session).join("subagents");
+            let dir = project.join(session).join("subagents");
             for (agent_type, requests) in subagents(&dir) {
                 for request in requests.iter().filter(|r| wanted.contains(*r)) {
-                    changed += rename(&tx, &session, request, &agent_type)?;
+                    changed += rename(&tx, session, request, &agent_type)?;
                 }
             }
         }
     }
     tx.commit()
         .map_err(|e| format!("failed to save the agent names: {e}"))?;
+    progress.names_tried = pending.into_iter().collect();
     Ok(changed)
+}
+
+/// Whether `file` is a transcript under the folder of `session`.
+fn is_of_session(file: &Path, session: &str) -> bool {
+    file.components()
+        .any(|part| part.as_os_str() == std::ffi::OsStr::new(session))
 }
 
 /// The request ids that still say `custom`, by session.
