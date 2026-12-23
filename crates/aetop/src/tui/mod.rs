@@ -23,6 +23,7 @@ pub mod icon;
 pub mod keys;
 pub mod layout;
 pub mod machine;
+mod mailbox;
 pub mod notice;
 pub mod panels;
 #[cfg(test)]
@@ -209,20 +210,27 @@ fn event_loop(
         app.refresh_every,
     );
     let mut sessions = SessionsLoop::new(paths.clone());
+    // A frame costs far more than the check for one, so an idle screen is left alone.
+    let mut dirty = true;
+    let mut drawn_at = 0;
     while !app.quit {
-        app.area = terminal.size().map(Into::into)?;
+        let area = terminal.size().map(Into::into)?;
+        dirty |= area != app.area;
+        app.area = area;
         sessions.poll();
-        terminal.draw(|frame| match &sessions.view {
-            Some(v) => sessions_view::render(
-                frame,
-                v,
-                &app.theme.palette(app.depth),
-                crate::util::time::now_secs(),
-                app.icon,
-            ),
-            None => view::render(frame, &app),
-        })?;
+        let now = crate::util::time::now_secs();
+        if needs_frame(dirty, sessions.view.is_some(), drawn_at, now) {
+            terminal.draw(|frame| match &sessions.view {
+                Some(v) => {
+                    sessions_view::render(frame, v, &app.theme.palette(app.depth), now, app.icon)
+                }
+                None => view::render(frame, &app),
+            })?;
+            dirty = false;
+            drawn_at = now;
+        }
         if event::poll(TICK)? {
+            dirty = true;
             // A resize needs no handling: the next draw reads the new size.
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press && sessions.view.is_some() => {
@@ -271,14 +279,18 @@ fn event_loop(
             ui_state::save_layout(&home, text)
         }) {
             Flushed::Idle | Flushed::Saved => {}
-            Flushed::Failed(text) => app.note = Some(text),
+            Flushed::Failed(text) => {
+                app.note = Some(text);
+                dirty = true;
+            }
         }
         let now_state = state_to_save(&app, flag, &saved);
         if now_state != last_saved {
             ui_state::save(&home, &now_state);
             last_saved = now_state;
         }
-        while let Ok(update) = worker.updates.try_recv() {
+        while let Some(update) = worker.updates.try_recv() {
+            dirty = true;
             match update {
                 Update::Data(data) => {
                     // A reply for an earlier range or time zone may still be in flight.
@@ -299,6 +311,13 @@ fn event_loop(
         crate::say::notice(&why);
     }
     Ok(())
+}
+
+/// Whether to draw. The main view shows only what its snapshot holds, so it
+/// changes with an event or an update. The Sessions list shows ages, so it is
+/// drawn once a second too.
+fn needs_frame(dirty: bool, sessions_open: bool, drawn_at: i64, now: i64) -> bool {
+    dirty || (sessions_open && drawn_at != now)
 }
 
 /// Stores the manual monthly budget and says what happened.
@@ -413,6 +432,19 @@ impl SessionsLoop {
 mod tests {
     use super::*;
     use crate::query::WeekStart;
+
+    #[test]
+    fn an_idle_main_view_is_not_drawn_again_and_the_sessions_list_is_once_a_second() {
+        // (dirty, sessions open, drawn at, now, draws)
+        for (dirty, open, drawn_at, now, draws) in [
+            (true, false, 5, 5, true),
+            (false, false, 5, 90, false),
+            (false, true, 5, 5, false),
+            (false, true, 5, 6, true),
+        ] {
+            assert_eq!(needs_frame(dirty, open, drawn_at, now), draws);
+        }
+    }
 
     fn saved(range: Option<&str>) -> ui_state::UiState {
         ui_state::UiState {

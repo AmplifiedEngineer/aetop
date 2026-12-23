@@ -10,10 +10,11 @@
 use super::account::AccountSel;
 use super::data::{self, Data};
 use super::machine::MachineSel;
+use super::mailbox::{mailbox, Receiver};
 use crate::query::Range;
 use crate::run::{ingest_into, Paths};
 use crate::util::time::now_secs;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -42,7 +43,7 @@ pub enum Update {
 
 pub struct Worker {
     requests: Sender<Request>,
-    pub updates: Receiver<Update>,
+    pub(super) updates: Receiver,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -104,7 +105,7 @@ impl Worker {
         every: Duration,
     ) -> Worker {
         let (requests, request_rx) = mpsc::channel::<Request>();
-        let (update_tx, updates) = mpsc::channel::<Update>();
+        let (update_tx, updates) = mailbox();
         let handle = std::thread::spawn(move || {
             let mut query = (range, filter, account, machine);
             let mut first = true;
