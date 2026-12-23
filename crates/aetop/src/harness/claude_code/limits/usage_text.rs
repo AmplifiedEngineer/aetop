@@ -93,7 +93,10 @@ fn parse_reset(text: &str, now: i64) -> Option<i64> {
     dates
         .into_iter()
         .filter_map(|date| {
-            let moment = date.at(hour, minute, 0, 0).to_zoned(zone.clone()).ok()?;
+            let moment = date
+                .at(hour, minute, 0, 0)
+                .to_zoned_datetime(zone.clone())
+                .ok()?;
             Some(moment.timestamp().as_second())
         })
         .find(|at| *at >= now)
@@ -104,7 +107,7 @@ fn parse_reset(text: &str, now: i64) -> Option<i64> {
 fn dates_from_today(now: i64, zone: &TimeZone) -> Option<Vec<Date>> {
     let today = Timestamp::from_second(now)
         .ok()?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .date();
     Some(vec![today, today.tomorrow().ok()?])
 }
@@ -121,7 +124,7 @@ fn dates_in_year_or_next(month: &str, day: &str, now: i64, zone: &TimeZone) -> O
         .ok()?;
     let year = Timestamp::from_second(now)
         .ok()?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .year();
     Some(
         [year, year.checked_add(1)?]
