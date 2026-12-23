@@ -21,7 +21,7 @@ aetop reads the session history of your coding agents, and it can read the Claud
 
 aetop can fetch your plan limits from Anthropic with the login token Claude Code keeps in the macOS Keychain. These rules hold for the token:
 
-1. Consent first. The token source runs only when you answered yes in `aetop setup`, which stores `limits.claude.tokenFetch` as `true`. Unset means off.
+1. Consent first. The token source runs only when `limits.claude.tokenFetch` is `true`. A typed yes in `aetop setup` sets it, and so does `aetop config set`. Unset means off, `aetop setup --yes` leaves it unset, and `aetop uninstall` removes it.
 2. The source of the token is the Keychain item with service `Claude Code-credentials` and the macOS user name as the account. aetop reads it through `/usr/bin/security`. The second item, with account `unknown`, holds only MCP tokens and is not read.
 3. aetop reads the token before every call and drops it after the call. It never refreshes, logs, stores, caches or syncs it, and it never puts it in an error message.
 4. aetop sends the token only to `api.anthropic.com`, over TLS, in the `Authorization` header of one request.

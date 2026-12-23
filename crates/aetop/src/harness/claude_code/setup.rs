@@ -124,13 +124,16 @@ fn hook_group(command: &str) -> Value {
 }
 
 /// Asks whether limits may be fetched with the login token, unless an answer
-/// is already stored. This is the only place the question is asked.
+/// is already stored. Only a typed yes turns it on: `--yes` skips the question
+/// and leaves it unanswered, so a later setup still asks.
 fn ask_token_fetch(ctx: &mut SetupContext<'_, '_>) -> Result<(), String> {
     let home = ctx.setup.home().to_path_buf();
     if config::stored_strict(&home, config::TOKEN_FETCH_KEY)?.is_some() {
         return Ok(());
     }
-    let answer = ctx.consent.ask(TOKEN_QUESTION, true).unwrap_or(true);
+    let Some(answer) = ctx.consent.ask(TOKEN_QUESTION, false) else {
+        return Ok(());
+    };
     config::write_key(&home, config::TOKEN_FETCH_KEY, &json!(answer))
 }
 

@@ -144,7 +144,8 @@ pub enum UsageCommand {
     /// It also asks before it replaces a telemetry endpoint you set, before it
     /// replaces another program Codex runs at the end of a turn, and whether
     /// limits may be fetched with your login token. `--yes` answers with the
-    /// default and never replaces an endpoint or a program.
+    /// default, which never replaces an endpoint or a program and never allows
+    /// the token.
     ///
     /// Example: `aetop setup --harness claude`
     Setup {
