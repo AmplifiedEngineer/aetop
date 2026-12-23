@@ -61,6 +61,9 @@ enum Role {
     Limit,
     Billed,
     Marker,
+    /// A crossing marker inside the used area, drawn on the fill so it does not
+    /// look like a gap in it.
+    MarkerOnFill,
     RateLimited,
 }
 
@@ -74,7 +77,7 @@ impl Role {
             Role::Near => NEAR_LINE,
             Role::Limit => LIMIT_LINE,
             Role::Billed => BILLED,
-            Role::Marker => MARKER,
+            Role::Marker | Role::MarkerOnFill => MARKER,
             Role::RateLimited => RATE_LIMITED,
         }
     }
@@ -86,8 +89,19 @@ impl Role {
             Role::Projection => pal.warn,
             Role::Limit | Role::RateLimited => pal.error,
             Role::Billed => pal.hi,
-            Role::Marker => pal.title,
+            Role::Marker | Role::MarkerOnFill => pal.title,
         }
+    }
+}
+
+/// The marker's style over a fill of `under`. Without color the glyph alone
+/// has to show.
+fn on_fill(pal: &Palette, under: Ink) -> Style {
+    let marker = style(pal, Role::Marker.ink(pal));
+    if pal.mono {
+        marker
+    } else {
+        marker.bg(pal.color(under))
     }
 }
 
@@ -200,7 +214,12 @@ fn cells(b: &Burnup, plot: &Plot) -> Vec<Vec<Role>> {
     if let Some(limit) = b.limit {
         for c in &b.crossings {
             if let CrossState::Crossed { at } | CrossState::Projected { at } = c.state {
-                grid[plot.row(limit * c.pct / PERCENT)][plot.col(b, at)] = Role::Marker;
+                let cell = &mut grid[plot.row(limit * c.pct / PERCENT)][plot.col(b, at)];
+                *cell = if *cell == Role::Actual {
+                    Role::MarkerOnFill
+                } else {
+                    Role::Marker
+                };
             }
         }
     }
@@ -344,7 +363,13 @@ fn solid_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>>
         .into_iter()
         .map(|row| {
             row.into_iter()
-                .map(|r| Span::styled(r.glyph().to_string(), style(pal, r.ink(pal))))
+                .map(|r| {
+                    let ink = match r {
+                        Role::MarkerOnFill => on_fill(pal, Role::Actual.ink(pal)),
+                        _ => style(pal, r.ink(pal)),
+                    };
+                    Span::styled(r.glyph().to_string(), ink)
+                })
                 .collect()
         })
         .collect()
@@ -464,7 +489,7 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
                 Role::Near if x % 2 == 0 => dots.set(x, y, Dot::Near),
                 Role::Half if x % 4 == 0 => dots.set(x, y, Dot::Half),
                 Role::Limit => dots.set(x, y, Dot::Limit),
-                Role::Billed | Role::Marker | Role::RateLimited => {
+                Role::Billed | Role::Marker | Role::MarkerOnFill | Role::RateLimited => {
                     glyphs[y / 4][x / 2] = role;
                 }
                 Role::Empty | Role::Actual | Role::Projection | Role::Near | Role::Half => {}
@@ -484,6 +509,10 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
                             Span::styled(ch.to_string(), style(pal, dot.ink(pal)))
                         }
                         (Role::Empty, None) => Span::raw(" "),
+                        (Role::MarkerOnFill, Some((_, dot))) => Span::styled(
+                            Role::Marker.glyph().to_string(),
+                            on_fill(pal, dot.ink(pal)),
+                        ),
                         (role, _) => {
                             Span::styled(role.glyph().to_string(), style(pal, role.ink(pal)))
                         }
