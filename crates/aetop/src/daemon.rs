@@ -691,7 +691,7 @@ mod unix {
         }
     }
 
-    /// Takes the stamp (unless the caller already did), retires a lockless older collector, spawns, and with
+    /// Takes the stamp (unless the caller already did), spawns, and with
     /// a `wait` polls until the new one holds the lock and listens.
     fn spawn(
         paths: &Paths,
@@ -704,7 +704,6 @@ mod unix {
         if !stamped && !take_stamp(paths, deps.window, crate::util::time::now_secs()) {
             return Ensured::Down;
         }
-        retire_lockless(paths, opts.stop_budget, deps);
         if deps.spawner.spawn(exe, paths).is_err() {
             return Ensured::Down;
         }
@@ -719,25 +718,6 @@ mod unix {
             done
         } else {
             Ensured::Down
-        }
-    }
-
-    /// A collector from 0.38.0 or older holds no lock and has no shutdown
-    /// route: when one answers with the header on the recorded port, it gets
-    /// `SIGTERM` after the pid checks, and the port gets `budget` to close.
-    /// It runs only after a stamp was taken, so once per stamp window.
-    fn retire_lockless(paths: &Paths, budget: Duration, deps: &Deps) {
-        let Some(state) = recorded(paths).filter(|s| s.pid != 0) else {
-            return;
-        };
-        let lockless = state.pid != std::process::id()
-            && pid_alive(state.pid)
-            && probe(deps, state.port) == Probe::Collector
-            && deps.process.is_aetop(state.pid)
-            // A collector that took the lock since is not lockless.
-            && lock_state(paths) == LockState::Free;
-        if lockless && deps.process.signal(state.pid, Signal::TERM) {
-            within(budget, || !answers(deps, state.port));
         }
     }
 
@@ -1055,7 +1035,6 @@ mod tests {
         use super::{lock_frees_soon, seed_stamp};
         use crate::collector::tests::Running;
         use crate::collector::{read_state, State};
-        use crate::receiver::bind;
         use crate::util::scratch_dir;
         use crate::util::scratch_paths as paths;
         use crate::util::within;
@@ -1231,17 +1210,6 @@ mod tests {
                     write_state(&p, pid, port);
                     loop {
                         std::thread::park();
-                    }
-                }
-                // An older collector: no lock, answers with the header.
-                "lockless" => {
-                    let listener = bind(0).unwrap();
-                    write_state(&p, pid, listener.local_addr().unwrap().port());
-                    for stream in listener.incoming() {
-                        let Ok(mut stream) = stream else { continue };
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 405 Method Not Allowed\r\nX-Aetop-Collector: 1\r\nContent-Length: 0\r\n\r\n",
-                        );
                     }
                 }
                 // A writer stopped mid-transaction, as SIGTERM finds an old
@@ -1624,19 +1592,6 @@ mod tests {
             assert_eq!(ensure_now(&p, opts(false, false), &fakes), Ensured::Down);
             assert_eq!(fakes.spawns(), 0);
             assert_eq!(stamp_reason(&p), Some(reason));
-        }
-
-        #[test]
-        fn a_lockless_older_collector_gets_one_sigterm_then_a_spawn() {
-            let p = paths("ensure-lockless");
-            let exe = std::env::current_exe().unwrap();
-            let mut helper = Helper::start(&exe, &p, "lockless", &[]);
-            let fakes = Fakes::new(Process::saying(true));
-
-            assert_eq!(ensure_now(&p, opts(false, false), &fakes), Ensured::Started);
-            assert_eq!(fakes.process.sent(), [Signal::TERM]);
-            assert_eq!(fakes.spawns(), 1);
-            assert!(helper.exited_within(SLACK));
         }
 
         #[test]

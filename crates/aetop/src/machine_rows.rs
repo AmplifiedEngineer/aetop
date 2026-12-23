@@ -28,11 +28,10 @@ pub const BACKFILL_BATCH_ROWS: usize = 5000;
 pub const LOCAL_MACHINE_SQL: &str =
     "COALESCE((SELECT value FROM meta WHERE key = 'machine_id'), '')";
 
-/// Opens a usage database for this machine: reads or makes the machine row
-/// (carrying over a legacy `machine.json` next to the database), records the id
-/// for new rows and stamps older rows.
-pub fn adopt_local_machine(conn: &Connection, data_dir: &std::path::Path) -> Result<(), String> {
-    let machine = crate::machine::load_or_create(conn, data_dir, crate::machine::random_bytes)?;
+/// Opens a usage database for this machine: reads or makes the machine row,
+/// records the id for new rows and stamps older rows.
+pub fn adopt_local_machine(conn: &Connection) -> Result<(), String> {
+    let machine = crate::machine::load_or_create(conn, crate::machine::random_bytes)?;
     record_local_machine(conn, &machine.id)?;
     backfill_machine(conn, &machine.id, &mut |_| true).map(drop)
 }

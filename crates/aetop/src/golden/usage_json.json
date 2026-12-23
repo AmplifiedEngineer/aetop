@@ -192,8 +192,6 @@
   "limits": {
     "known": false,
     "hint": "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and run `aetop setup`",
-    "snapshot_captured_at": null,
-    "snapshot_stale": null,
     "plan": "unknown",
     "plan_label": "Unknown plan",
     "windows_note": "5 hour and weekly windows: no recent reading, run `aetop doctor`",

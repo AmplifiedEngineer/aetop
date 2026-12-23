@@ -497,7 +497,7 @@ mod tests {
         Limit {
             unit: Unit::Percent,
             period: LimitPeriod::FiveHour,
-            origin: Origin::Measured,
+            origin: Origin::Reported("usage probe"),
             used,
             limit: 100.0,
             start,

@@ -8,9 +8,6 @@ use clap::Subcommand;
 /// `aetop` subcommands.
 #[derive(Subcommand, Debug, Clone)]
 pub enum UsageCommand {
-    /// Warm the usage store in the background (no hook that `setup` installs runs it)
-    #[command(hide = true)]
-    Warm,
     /// Run the local OpenTelemetry receiver in the foreground
     ///
     /// Listens on 127.0.0.1 only (default port 47328, chosen once and then kept; the
@@ -65,17 +62,15 @@ pub enum UsageCommand {
     /// Show where aetop can read your usage limits on this machine
     ///
     /// Lists which sources exist: the plan fields and cached usage numbers
-    /// in the Claude Code config file (`~/.claude.json`), the statusline
-    /// reading and the manual `usage.budget.*` keys. It prints field names,
+    /// in the Claude Code config file (`~/.claude.json`), the stored
+    /// readings and the manual `usage.budget.*` keys. It prints field names,
     /// ages, the plan label, the window percentages and the manual budget
     /// amounts, and never an email, name, id, organization or token. Run it
     /// on a machine where the limits look wrong and share the output. Add
     /// `--raw` to also print the values of six plan fields (billing type,
     /// organization type, seat tier, the two rate limit tiers and the extra
     /// usage flag) and the numbers behind each choice: the cache fetch time as
-    /// written, the type of each cache field, and the monthly amount used
-    /// against the reported limit and your budget, in dollars. It also says
-    /// what the statusline budget line will show. It only reads files and
+    /// written and the type of each cache field. It only reads files and
     /// creates nothing.
     ///
     /// Example: `aetop doctor --raw`

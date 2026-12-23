@@ -395,8 +395,7 @@ mod tests {
         )
         .unwrap();
         let conn = db::open_db(&dir.join("usage.db")).unwrap();
-        crate::session_account::record(&dir, "s1", Some("token:aaaa1111"), 0);
-        crate::session_account::import(&conn, &dir).unwrap();
+        crate::session_account::add_span(&conn, "s1", "token:aaaa1111", 0);
 
         ingest(
             &ClaudeCodeSource::new(dir.join("projects")),
@@ -510,9 +509,8 @@ mod tests {
         // Arrange: events at 100, 200, 300 and 400 and spans A from 0, B from 250.
         let dir = scratch_dir("usage-span-labels");
         let conn = db::open_db(&dir.join("usage.db")).unwrap();
-        crate::session_account::record(&dir, "sx", Some("token:aaaa1111"), 0);
-        crate::session_account::record(&dir, "sx", Some("token:bbbb2222"), 250);
-        crate::session_account::import(&conn, &dir).unwrap();
+        crate::session_account::add_span(&conn, "sx", "token:aaaa1111", 0);
+        crate::session_account::add_span(&conn, "sx", "token:bbbb2222", 250);
         let usage = [100, 200, 300, 400]
             .map(|t| {
                 let mut event = usage(&format!("u{t}"), t, 0.5);

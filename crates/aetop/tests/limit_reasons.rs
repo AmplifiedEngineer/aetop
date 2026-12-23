@@ -19,16 +19,13 @@ fn now() -> i64 {
     i64::try_from(secs).expect("seconds fit")
 }
 
-fn home(tag: &str, claude_json: Option<String>, rate_limits: Option<String>) -> PathBuf {
+fn home(tag: &str, claude_json: Option<String>) -> PathBuf {
     let home = std::env::temp_dir().join(format!("aetop-reasons-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     let data = home.join(".ae/aetop");
     std::fs::create_dir_all(&data).expect("create the data folder");
     if let Some(body) = claude_json {
         std::fs::write(home.join(".claude.json"), body).expect("write .claude.json");
-    }
-    if let Some(body) = rate_limits {
-        std::fs::write(data.join("rate_limits.json"), body).expect("write rate_limits.json");
     }
     home
 }
@@ -55,38 +52,43 @@ fn each_reason_word_comes_out_of_the_binary_with_exit_zero() {
         r#"{{{MAX_5X},"cachedUsageUtilization":{{"fetchedAtMs":{},"utilization":{{}}}}}}"#,
         (t - 7 * HOUR) * 1000
     );
-    let reset_reading = format!(
-        r#"{{"captured_at":{},"five_hour":{{"used_percentage":10,"resets_at":{}}}}}"#,
-        t - HOUR,
-        t - 10
-    );
-    let live_reading = format!(
-        r#"{{"captured_at":{t},"five_hour":{{"used_percentage":10,"resets_at":{}}}}}"#,
-        t + HOUR
-    );
     let cases = [
-        ("none", None, None, "cap-unknown"),
-        ("max", Some(format!("{{{MAX_5X}}}")), None, "no-reading"),
-        ("stale", Some(stale_cache), None, "stale"),
-        ("reset", None, Some(reset_reading), "windows-reset"),
-        ("live", None, Some(live_reading), ""),
+        ("none", None, "cap-unknown"),
+        ("max", Some(format!("{{{MAX_5X}}}")), "no-reading"),
+        ("stale", Some(stale_cache), "stale"),
     ];
 
-    for (tag, claude_json, reading, want) in cases {
-        let got = reason_of(&home(tag, claude_json, reading));
-
-        if want.is_empty() {
-            assert!(got.is_null(), "{tag}: {got}");
-        } else {
-            assert_eq!(got, want, "{tag}");
-        }
+    for (tag, claude_json, want) in cases {
+        assert_eq!(reason_of(&home(tag, claude_json)), want, "{tag}");
     }
+}
+
+#[test]
+fn a_stored_reading_leaves_no_reason() {
+    let t = now();
+    let home = home("live", None);
+    let conn = aetop::db::open_db(&aetop::data::usage_db(&home)).expect("open the store");
+    aetop::limits::store::insert(
+        &conn,
+        &aetop::limits::store::LimitRow {
+            harness: aetop::harness::claude_code::ID.to_string(),
+            window: aetop::limits::store::Window::FiveHour,
+            source: aetop::limits::store::Source::Probe,
+            used_percent: 10.0,
+            resets_at: t + HOUR,
+            read_at: t,
+        },
+    )
+    .expect("store the reading");
+    drop(conn);
+
+    assert!(reason_of(&home).is_null());
 }
 
 #[test]
 fn a_429_in_the_store_is_named_and_listed_by_the_binary() {
     let t = now();
-    let home = home("429", Some(format!("{{{MAX_5X}}}")), None);
+    let home = home("429", Some(format!("{{{MAX_5X}}}")));
     let conn = aetop::db::open_db(&aetop::data::usage_db(&home)).expect("open the store");
     let err = aetop::telemetry_db::TelemetryError {
         session_id: "s1".into(),

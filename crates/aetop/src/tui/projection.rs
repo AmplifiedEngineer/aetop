@@ -294,7 +294,7 @@ mod tests {
         let l = Limit {
             unit: Unit::Percent,
             period: LimitPeriod::FiveHour,
-            origin: Origin::Measured,
+            origin: Origin::Reported("usage probe"),
             used: 50.0,
             limit: 100.0,
             start: NOW - 3 * 3600,
@@ -354,7 +354,7 @@ mod tests {
         let l = Limit {
             unit: Unit::Percent,
             period: LimitPeriod::FiveHour,
-            origin: Origin::Measured,
+            origin: Origin::Reported("usage probe"),
             used: 50.0,
             limit: 100.0,
             start: NOW - 2 * 3600,

@@ -209,11 +209,8 @@ pub fn limit_sources(
     since: i64,
     now: i64,
 ) -> limits_source::Sources {
-    let mut sources = limits_source::Sources::load(
-        paths.db.parent(),
-        &paths.claude_json,
-        &super::util::paths::home_dir(),
-    );
+    let mut sources =
+        limits_source::Sources::load(&paths.claude_json, &super::util::paths::home_dir());
     // The table keeps a week, the longest window a burn-up draws.
     sources.history = super::limits::store::history_rows(
         conn,

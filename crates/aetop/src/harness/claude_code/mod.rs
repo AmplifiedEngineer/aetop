@@ -61,10 +61,6 @@ impl Harness for ClaudeCode {
         let source = self.transcripts(paths);
         crate::backfill::run_once(&*source, conn)?;
         crate::backfill::run_request_ids_once(&*source, conn)?;
-        if let Some(dir) = paths.db.parent() {
-            crate::session_account::import(conn, dir)?;
-            crate::session_account::repair_joined_keys(conn)?;
-        }
         let account = account_label(&paths.claude_json);
         ingest_claude(&*source, &account, conn, progress.of(ID), on_batch)
     }

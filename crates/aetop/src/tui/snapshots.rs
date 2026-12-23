@@ -15,8 +15,9 @@ use super::icon::Icon;
 use super::sort::Panel;
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
+use crate::limits::store::{self, LimitRow};
 use crate::limits::LimitPeriod;
-use crate::limits_source::{Snapshot, Sources, Window};
+use crate::limits_source::Sources;
 use crate::query::{live_view, Range, WeekStart};
 use crate::UsageEvent;
 use ratatui::backend::TestBackend;
@@ -337,14 +338,9 @@ fn the_daily_table_marks_today_and_the_peak_day() {
     assert_eq!(buf[(p.spend.x + 2, peak_row)].fg, rgb(0xe6, 0x9f, 0x00));
 }
 
-fn with_limits(
-    a: App,
-    snapshot: Option<&Snapshot>,
-    budgets: &[(LimitPeriod, f64)],
-    range: Range,
-) -> App {
+fn with_limits(a: App, readings: &[LimitRow], budgets: &[(LimitPeriod, f64)], range: Range) -> App {
     let sources = Sources {
-        snapshot: snapshot.cloned(),
+        readings: readings.to_vec(),
         budgets: budgets.to_vec(),
         ..Sources::default()
     };
@@ -361,27 +357,29 @@ fn with_sources(mut a: App, sources: &Sources, range: Range) -> App {
     a
 }
 
-fn plan_snapshot() -> Snapshot {
-    Snapshot {
-        captured_at: NOW - 60,
-        five_hour: Some(Window {
-            used_percentage: 50.0,
-            resets_at: NOW + 3 * 3600,
-        }),
-        seven_day: Some(Window {
-            used_percentage: 30.0,
-            resets_at: NOW + 4 * DAY,
-        }),
-        spend_limit: None,
-        ..Snapshot::default()
+fn plan_reading(window: store::Window, used_percent: f64, resets_at: i64) -> LimitRow {
+    LimitRow {
+        harness: crate::harness::claude_code::ID.to_string(),
+        window,
+        source: store::Source::Probe,
+        used_percent,
+        resets_at,
+        read_at: NOW - 60,
     }
 }
 
+fn plan_readings() -> Vec<LimitRow> {
+    vec![
+        plan_reading(store::Window::FiveHour, 50.0, NOW + 3 * 3600),
+        plan_reading(store::Window::SevenDay, 30.0, NOW + 4 * DAY),
+    ]
+}
+
 #[test]
-fn the_header_shows_the_plan_windows_as_measured() {
+fn the_header_shows_the_plan_windows_and_their_source() {
     let a = with_limits(
         app(Theme::Standard),
-        Some(&plan_snapshot()),
+        &plan_readings(),
         &[],
         Range::ThisWeek(WeekStart::Monday),
     );
@@ -396,7 +394,7 @@ fn the_header_shows_the_plan_windows_as_measured() {
 fn the_header_shows_a_manual_limit_and_says_so() {
     let a = with_limits(
         app(Theme::Standard),
-        None,
+        &[],
         &[(LimitPeriod::Monthly, 40.0), (LimitPeriod::Weekly, 5.0)],
         Range::CurrentMonth,
     );
@@ -425,24 +423,10 @@ fn the_budget_is_drawn_in_the_header_at_every_supported_size() {
 }
 
 #[test]
-fn a_stale_plan_reading_is_marked() {
-    let mut snap = plan_snapshot();
-    snap.captured_at = NOW - 7 * 3600;
-    snap.five_hour = Some(Window {
-        used_percentage: 5.0,
-        resets_at: NOW + 3600,
-    });
-    let a = with_limits(app(Theme::Standard), Some(&snap), &[], Range::Today);
-    let text = draw(&a, 160, 50);
-    assert!(text.contains("stale"), "{text}");
-    assert!(text.contains("measured, stale"), "{text}");
-}
-
-#[test]
 fn the_state_wears_the_error_color_when_the_limit_will_be_exceeded() {
     let a = with_limits(
         app(Theme::Standard),
-        Some(&plan_snapshot()),
+        &plan_readings(),
         &[],
         Range::ThisWeek(WeekStart::Monday),
     );
@@ -1068,7 +1052,7 @@ fn tabbed(tab: usize) -> App {
 fn the_charts_tab_arranges_two_panels_per_row_at_100x30() {
     let a = with_limits(
         tabbed(0),
-        None,
+        &[],
         &[(LimitPeriod::Monthly, 100.0)],
         Range::LastDays(30),
     );
@@ -1212,7 +1196,7 @@ fn the_layout_editor_picker_at_100x30() {
 fn the_header_says_when_each_limit_is_reached_at_the_current_pace() {
     let mut a = with_limits(
         tabbed(1),
-        Some(&plan_snapshot()),
+        &plan_readings(),
         &[(LimitPeriod::Monthly, 100.0)],
         Range::LastDays(30),
     );
@@ -1419,7 +1403,7 @@ fn burn_case(kind: &str) -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
         let window = |period, used| Limit {
             unit: Unit::Percent,
             period,
-            origin: Origin::Measured,
+            origin: Origin::Reported("usage probe"),
             used,
             limit: 100.0,
             start: BURN_NOW - 3_600,
@@ -1453,7 +1437,7 @@ fn window_case() -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
     let l = Limit {
         unit: Unit::Percent,
         period: LimitPeriod::FiveHour,
-        origin: Origin::Measured,
+        origin: Origin::Reported("usage probe"),
         used: 50.0,
         limit: 100.0,
         start: BURN_NOW - 3 * 3_600,
@@ -1721,7 +1705,7 @@ fn before_the_period_starts_the_panel_says_so() {
 fn the_charts_tab_draws_the_burnup_on_its_own_row_at_140x40() {
     let a = with_limits(
         tabbed(0),
-        Some(&plan_snapshot()),
+        &plan_readings(),
         &[(LimitPeriod::Monthly, 100.0)],
         Range::LastDays(30),
     );
@@ -1736,7 +1720,7 @@ fn the_charts_tab_draws_the_burnup_on_its_own_row_at_140x40() {
 fn the_charts_tab_at_the_smallest_screen_shows_the_budget_and_every_panel() {
     let a = with_limits(
         tabbed(0),
-        None,
+        &[],
         &[(LimitPeriod::Monthly, 100.0)],
         Range::LastDays(30),
     );
@@ -1868,7 +1852,7 @@ fn numbers_with(sources: &Sources, icon: Icon, detail: bool) -> App {
 
 fn two_limits() -> Sources {
     Sources {
-        snapshot: Some(plan_snapshot()),
+        readings: plan_readings(),
         budgets: vec![(LimitPeriod::Monthly, 100.0)],
         ..Sources::default()
     }
@@ -1981,7 +1965,7 @@ fn the_header_stacks_the_budget_under_the_comparison_on_a_narrow_screen() {
 fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_stacked_width() {
     use crate::tui::view::{header_height, place};
     let week = Range::ThisWeek(WeekStart::Monday);
-    let none = with_limits(tabbed(0), None, &[], week);
+    let none = with_limits(tabbed(0), &[], &[], week);
     let one = with_sources(tabbed(0), &over_pace(), week);
     let two = with_sources(tabbed(0), &two_limits(), week);
 
@@ -2086,7 +2070,7 @@ fn the_header_splits_into_two_columns_exactly_when_the_budget_column_fits() {
 fn the_header_keeps_no_row_for_budget_data_that_does_not_exist() {
     let wide = |a: &App| crate::tui::view::header_height(a, 150);
     let stacked = |a: &App| crate::tui::view::header_height(a, 80);
-    let none = with_limits(tabbed(0), None, &[], Range::CurrentMonth);
+    let none = with_limits(tabbed(0), &[], &[], Range::CurrentMonth);
     let two = header_app();
 
     // Side by side the three metric rows set the height while the budget has

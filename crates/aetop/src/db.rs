@@ -96,9 +96,7 @@ pub fn open_db(path: &Path) -> Result<Connection, String> {
     }
     make_db_file_private(path)?;
     let conn = open_prepared(path)?;
-    if let Some(parent) = path.parent() {
-        super::machine_rows::adopt_local_machine(&conn, parent)?;
-    }
+    super::machine_rows::adopt_local_machine(&conn)?;
     Ok(conn)
 }
 
@@ -164,7 +162,6 @@ fn open_prepared(path: &Path) -> Result<Connection, String> {
         BUSY_TIMEOUT,
     )
     .map_err(|e| format!("failed to create the session accounts table: {e}"))?;
-    super::session_account::copy_legacy_rows(&conn)?;
     retry_busy(
         || conn.execute_batch(super::account_move::SCHEMA_SQL),
         BUSY_TIMEOUT,
@@ -898,48 +895,6 @@ mod tests {
     }
 
     #[test]
-    fn a_version_3_database_upgrades_to_4_with_its_rows_and_spans_copied() {
-        // Arrange: a database as version 3 left it, with a session account row.
-        let path = scratch_dir("usage-schema-v3").join("usage.db");
-        let conn = open_db(&path).unwrap();
-        conn.execute_batch(
-            "INSERT INTO usage_events (event_id, timestamp, session_id, account, model, effort,
-                 repo, branch, input_tokens, output_tokens, cache_creation_tokens,
-                 cache_read_tokens, cost_usd)
-             VALUES ('e', 1, 's', 'a', 'm', '', 'r', 'b', 1, 1, 0, 0, 0.5);
-             INSERT INTO session_accounts VALUES ('s', 'token:aaaa1111');
-             DROP TABLE session_account_spans;
-             DELETE FROM usage_watermarks WHERE source = 'session-account-spans-copied';
-             UPDATE meta SET value = '3' WHERE key = 'schema_version';",
-        )
-        .unwrap();
-        drop(conn);
-
-        // Act
-        let conn = open_db(&path).unwrap();
-        let again = open_db(&path).unwrap();
-
-        // Assert
-        assert_eq!(
-            stored_schema_version(&path),
-            Some(SCHEMA_VERSION.to_string())
-        );
-        let count = |c: &Connection, table: &str| -> i64 {
-            c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
-                .unwrap()
-        };
-        assert_eq!(count(&conn, "usage_events"), 1);
-        assert_eq!(count(&conn, "session_account_spans"), 1);
-        assert_eq!(count(&again, "session_account_spans"), 1);
-        assert_eq!(
-            crate::session_account::of_session_at(&conn, "s", 5)
-                .unwrap()
-                .as_deref(),
-            Some("token:aaaa1111")
-        );
-    }
-
-    #[test]
     fn a_version_4_database_upgrades_to_5_with_its_rows_and_gains_the_sync_tables() {
         // Arrange: a database as version 4 left it, without the sync objects.
         let path = scratch_dir("usage-schema-v4").join("usage.db");
@@ -1396,7 +1351,6 @@ mod tests {
                 "machine",
                 "meta",
                 "session_account_spans",
-                "session_accounts",
                 "session_state",
                 "sync_cursors",
                 "sync_state",
