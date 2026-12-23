@@ -5,20 +5,40 @@ SPDX-License-Identifier: Apache-2.0
 
 # aetop
 
-A token and cost dashboard for Claude Code and Codex. It reads the session history those tools already keep on your machine, prices it, and shows it in a terminal view or as a text or JSON report. Everything stays local unless you turn on sync.
+**See what your coding agents cost, and how close you are to your plan limits.** aetop is a terminal dashboard for Claude Code and Codex. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
 
-## What it shows
+![The aetop terminal view: a budget header above charts of spend, tokens and burn-up](docs/images/aetop-month.svg)
 
-- Cost and tokens per day, model, repo, branch and session, compared with the previous day, week or month.
-- Cache read and write tokens, split into the five minute and one hour tiers.
-- Tool, skill and agent breakdowns and latency, when telemetry is on.
-- Tabs with the panels you choose. Press `e` to edit the layout, `Tab` and `F1` to `F12` to switch tabs.
-- A budget in the header, with your plan limits and the time each one runs out at the current pace.
-- Claude Code and Codex side by side, with the last tab, range, sort and filter restored on the next start.
+<sub>Every picture here uses sample data.</sub>
 
-## Install
+## Features
 
-The install steps below work once the first release is out.
+- **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
+- **Plan limits** in the header, with the time each one runs out at the current pace and a burn-up chart.
+- **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
+- **Your layout.** Press `e` to choose panels, `Tab` or `F1` to `F12` to switch tabs. aetop restores your last view.
+
+## Quick start
+
+There is no release yet. Build with the Rust version in `rust-toolchain.toml`:
+
+```sh
+cargo build --release
+./target/release/aetop          # your history, no setup needed
+./target/release/aetop setup    # adds live telemetry, session state and plan limits
+```
+
+[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. `aetop uninstall` puts them back.
+
+## Screens
+
+| Numbers | Breakdown |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/numbers-light.svg"><img alt="The Numbers tab" src="docs/images/aetop/numbers-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
+
+## Install a release
+
+These steps work once the first release is out.
 
 Install with Homebrew on macOS or Linux:
 
@@ -44,37 +64,7 @@ gh attestation verify aetop-<version>-<target>.tar.gz --repo amplifiedengineer/a
 tar -xzf aetop-<version>-<target>.tar.gz -C ~/.local/bin
 ```
 
-Or build from source with the Rust version in `rust-toolchain.toml`:
-
-```sh
-cargo build --release
-./target/release/aetop
-```
-
-## Set up
-
-Run `aetop` once to see your history. It needs no setup to read transcripts. To add live telemetry, session state and plan limits, run:
-
-```sh
-aetop setup
-```
-
-Setup asks which harness to set up, then makes these changes:
-
-- Claude Code: in `~/.claude/settings.json` it adds the telemetry `env` keys that point at aetop's local collector, and five hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and `SessionEnd`) that run `aetop hook`.
-- Codex: in `~/.codex/config.toml` it sets `notify` to `aetop hook turn`, and fills `[otel]` so Codex sends its logs to the collector. It turns the trace exporter off and keeps prompt logging off.
-
-Setup asks before it replaces something that is not aetop's, such as a program Codex already runs at the end of a turn. For Claude Code it also asks whether aetop may read your login token to fetch plan limits (see Plan limits). Pass `--harness claude`, `--harness codex` or `--yes` to skip the questions. `--yes` takes the default answer: it replaces nothing and leaves the login token off.
-
-Setup records every change in a manifest, `~/.ae/aetop/setup.json`. To undo setup, run:
-
-```sh
-aetop uninstall
-```
-
-It puts back each value setup changed, removes the files setup created, and deletes the manifest. Backups of the edited files stay in `~/.ae/aetop/backups/`. The manifest format is in [docs/setup-manifest-v1.md](docs/setup-manifest-v1.md).
-
-## Use
+## Commands
 
 ```sh
 aetop                  # terminal view, this month against last month
@@ -97,19 +87,19 @@ Run `aetop --help` or `aetop <command> --help` for the options of each command.
 
 Times and days use your local time zone by default, and a day runs from local midnight to local midnight. Every view says which zone it uses. To use UTC, pass `--utc`, set `AETOP_TZ=utc`, or run `aetop config set usage.timeZone utc`. The flag beats the environment variable, which beats the setting. Weeks start on Monday unless `usage.weekStart` says otherwise.
 
-## What aetop reads
+## Privacy
 
-aetop only reads these files and never changes them, except where Set up says so:
+**Reads**, and changes only what [setup](docs/setup.md) lists:
 
 - Claude Code session history in `~/.claude/projects`, or in `$CLAUDE_CONFIG_DIR/projects` when that variable is set.
 - Codex rollouts in `~/.codex/sessions`.
 - The plan and usage fields Claude Code caches in `~/.claude.json`. `aetop doctor` lists which fields exist and never prints an email, name, id, organization or token.
 - The rate limits file a statusline writer leaves in `~/.config/ae/shared`. See [docs/rate-limits-file-v1.md](docs/rate-limits-file-v1.md).
-- With your consent and on macOS only, the Claude Code login token (see Plan limits).
+- With your consent and on macOS only, the Claude Code login token (see [Plan limits](#plan-limits)).
 
 The session history holds your prompts and replies. aetop reads the token counts, model, time, repo and branch from it. It does not store prompt text.
 
-## What aetop sends
+**Sends**:
 
 By default aetop sends only these requests:
 
@@ -117,7 +107,14 @@ By default aetop sends only these requests:
 - A call to `api.anthropic.com` to read your plan limits, only when you said yes to the login token question. The token goes to that host and nowhere else. Read [SECURITY.md](SECURITY.md) for the rules.
 - The `claude` program run for the `/usage` probe, which makes its own calls to Anthropic as any Claude Code command does. It costs no tokens.
 
-The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to it, and aetop forwards nothing. Sync sends data only when you turn it on (see Sync).
+The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to it, and aetop forwards nothing. Sync sends data only when you turn it on (see [Sync](docs/sync.md)).
+
+**Stores** everything in `~/.ae/aetop/`, a folder of mode `0700`:
+
+- `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
+- `config.json`, the settings.
+- `setup.json` and `backups/`, from `aetop setup`.
+- The collector's port and token, in a file of mode `0600`. `aetop status` shows the port and never the token.
 
 ## Plan limits
 
@@ -131,49 +128,15 @@ For Codex, aetop reads the `rate_limits` that Codex writes into its rollouts. Th
 
 When a plan has no 5 hour and weekly windows, the header says so and shows no zeros. aetop uses the monthly budget you set in `usage.budget.monthlyUsd` only when it detects no limit. Run `aetop doctor` to see which sources exist on a machine, and `aetop doctor --raw` for the six plan fields.
 
-## Where it keeps its data
+## Documentation
 
-Everything lives in `~/.ae/aetop/`, in a folder of mode `0700`:
-
-- `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
-- `config.json`, the settings.
-- `setup.json` and `backups/`, from `aetop setup`.
-- The collector's port and token, in a file of mode `0600`. `aetop status` shows the port and never the token.
-
-## Settings
-
-Read and change them with `aetop config get|set|list`, for example `aetop config set usage.theme dark`. An invalid value is ignored with a warning. A missing one means the default.
-
-| Key | Default | Values |
-| --- | --- | --- |
-| `usage.theme` | `default` | `default`, `spectrum`, `dark`, `light`, `mono` |
-| `usage.maskAccount` | `true` | true or false |
-| `usage.weekStart` | `monday` | `monday`, `sunday`, `saturday` |
-| `usage.timeZone` | `local` | `local`, `utc` |
-| `usage.telemetry` | `auto` | `auto`, `off` |
-| `usage.priceRefresh` | `auto` | `auto`, `off` |
-| `usage.budget.monthlyUsd` | `0` | number |
-| `usage.budget.weeklyUsd` | `0` | number |
-| `usage.ui.layout` | empty | text like `Charts=spend.daily,burnup\|tokens;Numbers=models,sessions`. Press `e` to edit it in the view |
-| `usage.ui.state` | empty | text aetop writes to restore the screen setup |
-| `collector.idleMinutes` | `30` | minutes of silence before the collector stops, 0 for never |
-| `limits.claude.command` | empty | path of the `claude` program for the probe, empty to search `PATH` |
-| `limits.claude.intervalMinutes` | `5` | minutes between two limit reads |
-| `limits.claude.tokenFetch` | `false` | true or false |
-
-`limits.claude.tokenFetch` lets aetop read the Claude Code login token. `aetop setup` asks for it, and `aetop setup --yes` leaves it off. Run `aetop config set limits.claude.tokenFetch false` to turn it off. `aetop uninstall` turns it off too.
-
-## Telemetry receiver
-
-`aetop collect` listens on 127.0.0.1 only and stores API request cost and token rows, tool call timings and API errors from the JSON telemetry. It does not store prompts, tool content, paths, emails or user ids. The receiver checks a bearer token. Its default port is 47328, chosen once and then kept.
-
-After `aetop setup`, aetop commands and hooks start the collector when none runs. It stops by itself after 30 minutes with no heartbeat or telemetry request. Without the receiver, every total still comes from the session transcripts. Where telemetry covers a request, it replaces the transcript values for that request only.
-
-## Sync
-
-Sync copies usage between your machines through a database you own. It is off until you run `aetop sync enable --remote <url> --account <key>`. Until then nothing talks to the network.
-
-When on, `aetop sync push` sends only these columns of each usage row: event id, time, model, effort, the harness id (for example `codex`), the token counts and the cost. The account and the repo leave as salted hashes. Session ids, branches, paths and emails never leave. Rows pushed before the harness id was sent carry no harness, and a machine that already pulled such a row keeps it without one, because a pull only updates the growing columns. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, and aetop does not store it. `aetop sync disable` turns it off and keeps local data, and `aetop sync purge` also removes this machine's rows from the remote. Run `aetop sync --help` for all options. Synced cost is the transcript estimate, and requests only telemetry saw stay on the machine that saw them.
+| Page | Covers |
+| --- | --- |
+| [Set up](docs/setup.md) | what setup changes, uninstall, the telemetry receiver |
+| [Settings](docs/settings.md) | every `aetop config` key and its default |
+| [Sync](docs/sync.md) | usage across machines, and what leaves yours |
+| [Harness contract](docs/harness-contract.md) | the exact hooks and commands for each harness |
+| [Releasing](docs/releasing.md) | how a release is cut |
 
 ## Develop
 
