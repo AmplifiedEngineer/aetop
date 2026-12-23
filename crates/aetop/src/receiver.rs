@@ -19,7 +19,7 @@ use super::heartbeat::Heartbeat;
 use super::limits::activity::{Activity, KeepAlive};
 use super::writer::{self, Job, Kind};
 use crate::util::store::Connection;
-use crate::util::time::{MonotonicClock, SharedClock};
+use crate::util::time::{Clock, SharedClock};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -498,7 +498,7 @@ pub fn serve(
         cfg,
         stop,
         now,
-        Arc::new(MonotonicClock::new()),
+        crate::util::time::SharedClock::monotonic(),
     )
 }
 
@@ -513,7 +513,7 @@ fn serve_timed(
     idle_clock: SharedClock,
 ) -> std::io::Result<&'static str> {
     let addr = listener.local_addr()?;
-    let (jobs, writer) = writer::spawn(conn, cfg.prune, Arc::clone(&now), Arc::clone(stop));
+    let (jobs, writer) = writer::spawn(conn, cfg.prune, now.clone(), Arc::clone(stop));
     let shared = Arc::new(
         Shared::new(addr, jobs, cfg.token.clone(), stop, now, idle_clock)
             .sharing(cfg.activity.clone()),
@@ -597,7 +597,7 @@ fn watch_idle(shared: &Shared, idle: &IdleWatch, finished: &Receiver<()>) {
             && idle
                 .keep_alive
                 .as_ref()
-                .is_some_and(|open| open(shared.now.now_secs()));
+                .is_some_and(|open| open.holds(shared.now.now_secs()));
         if quiet >= idle.limit && !held {
             shared.idled.store(true, Ordering::SeqCst);
             shared.halt();
@@ -717,7 +717,7 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
 mod tests {
     use super::*;
     use crate::telemetry_db::{count_requests, migrate_up};
-    use crate::util::time::{fixed, FakeClock, SystemClock};
+    use crate::util::time::{fixed, FakeClock};
     use crate::util::within;
     use std::io::Cursor;
 
@@ -975,7 +975,14 @@ mod tests {
             assert_eq!(e2.0, 200);
             [a.0, b.0, c.0, d.0, e.0]
         });
-        let why = serve(&listener, conn, &c, &stop, Arc::new(SystemClock)).unwrap();
+        let why = serve(
+            &listener,
+            conn,
+            &c,
+            &stop,
+            crate::util::time::SharedClock::Wall,
+        )
+        .unwrap();
         assert_eq!(client.join().unwrap(), [200, 200, 401, 400, 200]);
         assert_eq!(why, "idle");
         assert_eq!(count_requests(&reader).unwrap(), 1);
@@ -1084,7 +1091,14 @@ mod tests {
             }
         });
         let started = Instant::now();
-        let why = serve(&listener, conn, &c, &stop, Arc::new(SystemClock)).unwrap();
+        let why = serve(
+            &listener,
+            conn,
+            &c,
+            &stop,
+            crate::util::time::SharedClock::Wall,
+        )
+        .unwrap();
         done.store(true, Ordering::SeqCst);
         prober.join().unwrap();
         assert_eq!(why, "idle");
@@ -1315,7 +1329,11 @@ mod tests {
     fn with_no_traffic_serve_returns_idle() {
         const IDLE: Duration = Duration::from_secs(1);
         let (conn, _reader) = db("receiver-idle");
-        let mut server = Server::serve_on(conn, token_cfg(Some(IDLE)), Arc::new(SystemClock));
+        let mut server = Server::serve_on(
+            conn,
+            token_cfg(Some(IDLE)),
+            crate::util::time::SharedClock::Wall,
+        );
 
         assert_eq!(server.ended_within(IDLE + GRACE), Some("idle"));
     }
@@ -1342,7 +1360,7 @@ mod tests {
             activity: Activity::default(),
             keep_alive: None,
         };
-        let server = Server::serve_on(conn, cfg, clock.clone());
+        let server = Server::serve_on(conn, cfg, clock.clone().into());
         // Waits until the server has read the clock, so a test that moves it
         // next cannot move it before the server's first reading.
         assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
@@ -1375,7 +1393,7 @@ mod tests {
             activity: Activity::default(),
             keep_alive: None,
         };
-        let (wall_for_server, idle_for_server) = (wall.clone(), idle_clock.clone());
+        let (wall_for_server, idle_for_server) = (wall.clone().into(), idle_clock.clone().into());
         let mut server = Server::spawn(move |listener, stop| {
             serve_timed(listener, conn, &cfg, stop, wall_for_server, idle_for_server)
         });
@@ -1459,7 +1477,7 @@ mod tests {
             activity: activity.clone(),
             keep_alive,
         };
-        let server = Server::serve_on(conn, cfg, clock.clone());
+        let server = Server::serve_on(conn, cfg, clock.clone().into());
         assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
         (server, clock, reader)
     }
@@ -1483,10 +1501,7 @@ mod tests {
     fn an_open_session_keeps_the_collector_up_past_the_idle_limit_until_it_closes() {
         // Arrange
         let open = Arc::new(AtomicBool::new(true));
-        let keep_alive: KeepAlive = {
-            let open = Arc::clone(&open);
-            Arc::new(move |_now| open.load(Ordering::SeqCst))
-        };
+        let keep_alive = KeepAlive::Flag(Arc::clone(&open));
         let (mut server, clock, _reader) = serve_watched(
             "receiver-keep-alive",
             &Activity::default(),
@@ -1526,7 +1541,7 @@ mod tests {
             activity: Activity::default(),
             keep_alive: Some(keep_alive),
         };
-        let server = Server::serve_on(writer, cfg, clock.clone());
+        let server = Server::serve_on(writer, cfg, clock.clone().into());
         assert_eq!(post(server.port, "/v1/traces", &[AUTH], b"{}").0, 200);
         clock.advance(forty_minutes);
         (server, clock)

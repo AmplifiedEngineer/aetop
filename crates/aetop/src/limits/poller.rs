@@ -71,7 +71,7 @@ impl Poller {
         // the interval instead of running `claude` on every step.
         self.next_poll = Some(now.saturating_add(self.interval_seconds));
         Tick::Polled {
-            stored: store_first_fresh(&self.conn, &self.sources, self.clock.as_ref()),
+            stored: store_first_fresh(&self.conn, &self.sources, &self.clock),
         }
     }
 }
@@ -176,7 +176,7 @@ mod tests {
             poller: Poller::new(
                 sources,
                 INTERVAL,
-                clock.clone(),
+                clock.clone().into(),
                 activity.clone(),
                 crate::db::open_db(&path).unwrap(),
             ),

@@ -64,6 +64,12 @@ pub trait CommandRunner: Send + Sync {
     fn run(&self, spec: &CommandSpec) -> Result<Output, RunError>;
 }
 
+impl<T: CommandRunner> CommandRunner for std::sync::Arc<T> {
+    fn run(&self, spec: &CommandSpec) -> Result<Output, RunError> {
+        self.as_ref().run(spec)
+    }
+}
+
 /// How often the runner checks whether the child has finished.
 const POLL: Duration = Duration::from_millis(20);
 /// How long the runner waits for the output after the child has exited, since
@@ -71,6 +77,7 @@ const POLL: Duration = Duration::from_millis(20);
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
 /// Starts a real child process.
+#[derive(Clone, Copy)]
 pub struct ProcessRunner;
 
 impl CommandRunner for ProcessRunner {

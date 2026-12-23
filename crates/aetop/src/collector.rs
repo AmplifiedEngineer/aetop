@@ -31,7 +31,7 @@ use crate::limits::poller::{Poller, LIMITS_POLL, LIMITS_TICK};
 use crate::limits::source::LimitsSource;
 use crate::session_state;
 use crate::util::atomic::write_atomic_private;
-use crate::util::time::{SharedClock, SystemClock};
+use crate::util::time::{Clock, SharedClock};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -466,7 +466,7 @@ pub(crate) fn run_collect(
             retry: BIND_RETRY,
             limits,
         },
-        Arc::new(SystemClock),
+        crate::util::time::SharedClock::Wall,
     )
 }
 
@@ -517,12 +517,12 @@ fn start_poller(
     let mut poller = Poller::new(
         plan.sources,
         crate::config::claude_limits_interval_seconds(&paths.home),
-        Arc::clone(clock),
+        clock.clone(),
         activity.clone(),
         super::db::open_existing_db(&paths.db)?,
     );
     Ok(Some(Pulse::start(
-        Arc::clone(clock),
+        clock.clone(),
         plan.tick,
         plan.poll,
         move || {
@@ -809,7 +809,7 @@ pub(crate) mod tests {
                         poll: Duration::from_millis(5),
                     },
                 },
-                run_clock,
+                run_clock.into(),
             )
         });
         assert!(crate::util::within(Duration::from_secs(10), || {
@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
                 retry: Duration::from_secs(30),
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         );
 
         done.store(true, Ordering::SeqCst);
@@ -1206,7 +1206,7 @@ pub(crate) mod tests {
                 retry,
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         )
         .unwrap();
         let first = read_state(&state_path(&p)).unwrap();
@@ -1220,7 +1220,7 @@ pub(crate) mod tests {
                 retry,
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         )
         .unwrap();
         let second = read_state(&state_path(&p)).unwrap();
@@ -1245,7 +1245,7 @@ pub(crate) mod tests {
                 retry: Duration::from_millis(200),
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         )
         .unwrap();
 
@@ -1367,7 +1367,7 @@ pub(crate) mod tests {
                 retry: Duration::from_millis(200),
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         );
 
         let message = result.unwrap_err();
@@ -1401,7 +1401,7 @@ pub(crate) mod tests {
                 retry: Duration::from_millis(200),
                 limits: LimitsPlan::none(),
             },
-            Arc::new(SystemClock),
+            crate::util::time::SharedClock::Wall,
         )
         .unwrap();
 

@@ -18,7 +18,6 @@ use crate::read_progress::ReadProgress;
 use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::store::Connection;
-use crate::util::time::SystemClock;
 use crate::UsageSource;
 
 pub const ID: &str = "codex";
@@ -68,7 +67,11 @@ impl Harness for Codex {
         // The rollouts carry the plan windows too, so they are read
         // with the transcripts instead of on a timer.
         if progress.read_any() {
-            store_first_fresh(conn, &self.limits(paths), &SystemClock);
+            store_first_fresh(
+                conn,
+                &self.limits(paths),
+                &crate::util::time::SharedClock::Wall,
+            );
         }
         Ok(ingested)
     }

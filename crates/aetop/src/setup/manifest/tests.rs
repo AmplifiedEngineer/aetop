@@ -5,26 +5,16 @@
 //! harness file.
 
 use std::fs;
-use std::sync::Arc;
 
 use serde_json::json;
 
 use super::*;
 use crate::util::scratch_dir;
-use crate::util::time::Clock;
 
 const CLAUDE: &str = include_str!("../../../tests/fixtures/setup/claude-settings.json");
 const CODEX: &str = include_str!("../../../tests/fixtures/setup/codex-config.toml");
 const SETTINGS: &str = "~/.claude/settings.json";
 const NOW: i64 = 1_765_000_000;
-
-struct Fixed;
-
-impl Clock for Fixed {
-    fn now_secs(&self) -> i64 {
-        NOW
-    }
-}
 
 fn scratch_home(tag: &str) -> PathBuf {
     let home = scratch_dir(tag);
@@ -40,7 +30,7 @@ fn put(home: &Path, rel: &str, text: &str) -> PathBuf {
 }
 
 fn open(home: &Path) -> Setup {
-    Setup::open(home, Arc::new(Fixed)).expect("open the setup")
+    Setup::open(home, crate::util::time::SharedClock::Fixed(NOW)).expect("open the setup")
 }
 
 fn env_key(key: &str) -> Target {
@@ -467,7 +457,7 @@ fn a_manifest_that_does_not_parse_or_has_another_version_is_not_overwritten() {
         fs::write(&path, text).expect("write");
 
         // Act
-        let result = Setup::open(&home, Arc::new(Fixed));
+        let result = Setup::open(&home, crate::util::time::SharedClock::Fixed(NOW));
 
         // Assert
         assert!(result.err().expect("an error").contains(expect));

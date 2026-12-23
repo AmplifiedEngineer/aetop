@@ -6,7 +6,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde_json::{json, Value};
 
@@ -15,7 +14,7 @@ use crate::collector;
 use crate::run::Paths;
 use crate::setup::consent::Consent;
 use crate::setup::manifest::Setup;
-use crate::setup::testing::{put, scratch_home, Fixed, Script};
+use crate::setup::testing::{put, scratch_home, Script};
 use crate::setup::{HarnessSetup, SetupContext};
 
 const CLAUDE: &str = include_str!("../../../../tests/fixtures/setup/claude-settings.json");
@@ -81,7 +80,8 @@ fn home_with_state(tag: &str) -> PathBuf {
 }
 
 fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, String> {
-    let mut setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
+    let mut setup = Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
+        .expect("open the manifest");
     let mut ctx = SetupContext {
         setup: &mut setup,
         consent,

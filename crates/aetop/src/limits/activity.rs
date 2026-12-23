@@ -18,9 +18,28 @@ pub const ACTIVITY_WINDOW_MINUTES: i64 = 10;
 /// nothing in between.
 pub const OPEN_SESSION_MAX_HOURS: i64 = 6;
 
-/// Tells the receiver, at a clock reading, whether something other than a
-/// client keeps the collector from idling out.
-pub type KeepAlive = Arc<dyn Fn(i64) -> bool + Send + Sync>;
+/// What, besides a client, keeps the collector from idling out.
+#[derive(Clone)]
+pub enum KeepAlive {
+    /// A Claude Code session that the database says is open.
+    OpenSession(Arc<Mutex<Connection>>),
+    #[cfg(test)]
+    Flag(Arc<std::sync::atomic::AtomicBool>),
+}
+
+impl KeepAlive {
+    /// Whether it holds at `now`. A database that cannot be read does not.
+    pub fn holds(&self, now: i64) -> bool {
+        match self {
+            Self::OpenSession(conn) => conn
+                .lock()
+                .map(|conn| open_session(&conn, now))
+                .unwrap_or(false),
+            #[cfg(test)]
+            Self::Flag(open) => open.load(Ordering::SeqCst),
+        }
+    }
+}
 
 /// When the collector last heard from a client, in clock seconds. The receiver
 /// sets it and the poller reads it.
@@ -64,10 +83,5 @@ pub fn is_active(activity: &Activity, conn: &Connection, now: i64) -> bool {
 /// Keeps the collector up while a Claude Code session is open, so a long turn
 /// with telemetry off does not stop the poller.
 pub fn keep_alive_while_open(conn: Connection) -> KeepAlive {
-    let conn = Mutex::new(conn);
-    Arc::new(move |now| {
-        conn.lock()
-            .map(|conn| open_session(&conn, now))
-            .unwrap_or(false)
-    })
+    KeepAlive::OpenSession(Arc::new(Mutex::new(conn)))
 }

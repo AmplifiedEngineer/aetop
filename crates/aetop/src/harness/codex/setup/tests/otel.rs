@@ -16,7 +16,8 @@ const ENDPOINT: &str = "http://127.0.0.1:47411/v1/logs";
 
 /// The value of `otel` as the config holds it.
 fn otel_table(home: &Path) -> Option<Value> {
-    let setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
+    let setup = Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
+        .expect("open the manifest");
     setup
         .current_value(&Target::new(CONFIG_FILE, Format::Toml, &["otel"]))
         .expect("the config reads")

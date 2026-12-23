@@ -6,7 +6,6 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
 
 use clap::ValueEnum;
 
@@ -15,7 +14,7 @@ use super::manifest::Setup;
 use super::SetupContext;
 use crate::config;
 use crate::harness::{claude_code, codex, registry};
-use crate::util::time::{SharedClock, SystemClock};
+use crate::util::time::SharedClock;
 
 const NOTHING_TO_UNINSTALL: &str =
     "nothing to uninstall: aetop setup has not changed any harness file";
@@ -182,7 +181,7 @@ pub fn setup_from_command_line(
 ) -> Result<String, String> {
     let machine = Machine {
         home,
-        clock: Arc::new(SystemClock),
+        clock: crate::util::time::SharedClock::Wall,
     };
     let mut out = run_setup(&machine, &SetupArgs { harness, yes }, &mut StdinReader)?;
     let search = std::env::var_os("PATH").unwrap_or_default();
@@ -203,7 +202,7 @@ fn on_path(program: &str, search: &std::ffi::OsStr) -> bool {
 
 /// `aetop uninstall` on this machine.
 pub fn uninstall_from_command_line(home: &Path) -> Result<String, String> {
-    run_uninstall(home, Arc::new(SystemClock))
+    run_uninstall(home, crate::util::time::SharedClock::Wall)
 }
 
 #[cfg(test)]

@@ -14,7 +14,6 @@ use crate::limits::source::LimitsSource;
 use crate::run::Paths;
 use crate::util::command::CommandRunner;
 use std::path::Path;
-use std::sync::Arc;
 
 /// The folder the probe runs in, under the usage database's folder.
 const PROBE_DIR: &str = "limits-probe";
@@ -23,7 +22,10 @@ const PROBE_DIR: &str = "limits-probe";
 const USER_VAR: &str = "USER";
 
 /// Where Claude Code's limits come from, in the order to try them.
-pub fn sources(paths: &Paths, runner: Arc<dyn CommandRunner>) -> Vec<Box<dyn LimitsSource>> {
+pub fn sources(
+    paths: &Paths,
+    runner: impl CommandRunner + Clone + 'static,
+) -> Vec<Box<dyn LimitsSource>> {
     sources_for(
         paths,
         runner,
@@ -34,7 +36,7 @@ pub fn sources(paths: &Paths, runner: Arc<dyn CommandRunner>) -> Vec<Box<dyn Lim
 
 fn sources_for(
     paths: &Paths,
-    runner: Arc<dyn CommandRunner>,
+    runner: impl CommandRunner + Clone + 'static,
     platform: token::Platform,
     user: Option<String>,
 ) -> Vec<Box<dyn LimitsSource>> {

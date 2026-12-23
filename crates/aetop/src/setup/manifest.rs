@@ -22,7 +22,7 @@ use super::toml_edit::TomlDoc;
 use super::Document;
 use crate::util::atomic::{ensure_private_dir, write_atomic_private};
 use crate::util::paths::root_from;
-use crate::util::time::SharedClock;
+use crate::util::time::{Clock, SharedClock};
 
 /// The only manifest layout this build reads and writes.
 pub const VERSION: u32 = 1;

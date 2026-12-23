@@ -6,13 +6,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use super::*;
 use crate::collector::{self, State};
 use crate::run::Paths;
 use crate::setup::manifest::Setup;
-use crate::setup::testing::{put, scratch_home, Fixed, Script};
+use crate::setup::testing::{put, scratch_home, Script};
 
 const CLAUDE: &str = include_str!("../../../tests/fixtures/setup/claude-settings.json");
 const CODEX: &str = include_str!("../../../tests/fixtures/setup/codex-config.toml");
@@ -38,7 +37,7 @@ fn home_with_state(tag: &str) -> PathBuf {
 }
 
 fn clock() -> SharedClock {
-    Arc::new(Fixed)
+    crate::util::time::SharedClock::Fixed(1_765_000_000)
 }
 
 fn setup_with(

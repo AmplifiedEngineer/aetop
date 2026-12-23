@@ -21,7 +21,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 use ureq::http::Uri;
 use ureq::Agent;
@@ -201,17 +200,17 @@ fn classify(error: ureq::Error) -> TokenError {
     }
 }
 
-pub struct TokenSource {
-    runner: Arc<dyn CommandRunner>,
+pub struct TokenSource<R> {
+    runner: R,
     home: PathBuf,
     platform: Platform,
     user: Option<String>,
     client: UsageClient,
 }
 
-impl TokenSource {
+impl<R: CommandRunner> TokenSource<R> {
     pub fn new(
-        runner: Arc<dyn CommandRunner>,
+        runner: R,
         home: PathBuf,
         platform: Platform,
         user: Option<String>,
@@ -270,7 +269,7 @@ impl TokenSource {
     }
 }
 
-impl LimitsSource for TokenSource {
+impl<R: CommandRunner> LimitsSource for TokenSource<R> {
     fn read(&self, clock: &dyn Clock) -> Vec<LimitRow> {
         self.try_read(clock).unwrap_or_else(|error| {
             // The error names the step that stopped and carries no secret.
@@ -336,6 +335,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::path::Path;
+    use std::sync::Arc;
     use std::sync::Mutex;
 
     const NOW: i64 = 1_797_001_200;
@@ -405,7 +405,7 @@ mod tests {
         base_url: &str,
         token_fetch: Option<bool>,
         platform: Platform,
-    ) -> TokenSource {
+    ) -> TokenSource<Arc<FakeRunner>> {
         let client =
             UsageClient::with_proxy(SchemePolicy::LoopbackHttp, base_url, TEST_TIMEOUT, None)
                 .unwrap();
@@ -424,7 +424,7 @@ mod tests {
     }
 
     /// A source that is on and runs on macOS.
-    fn source(runner: &Arc<FakeRunner>, base_url: &str) -> TokenSource {
+    fn source(runner: &Arc<FakeRunner>, base_url: &str) -> TokenSource<Arc<FakeRunner>> {
         source_with(runner, base_url, Some(true), Platform::MacOs)
     }
 
@@ -656,7 +656,7 @@ mod tests {
         name: &'static str,
         /// How the call ends, `None` for the good call.
         ends_with: Option<TokenError>,
-        source: TokenSource,
+        source: TokenSource<Arc<FakeRunner>>,
         server: Listener,
         target: Option<Listener>,
     }

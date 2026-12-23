@@ -117,7 +117,7 @@ mod tests {
     }
 
     fn rows_of(root: PathBuf) -> Vec<LimitRow> {
-        RolloutLimits::new(root).read(fixed(0).as_ref())
+        RolloutLimits::new(root).read(&fixed(0))
     }
 
     fn rollout_with(tag: &str, lines: &[String]) -> PathBuf {

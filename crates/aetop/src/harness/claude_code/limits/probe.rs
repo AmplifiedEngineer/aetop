@@ -13,7 +13,6 @@ use crate::util::atomic::ensure_private_dir;
 use crate::util::command::{CommandRunner, CommandSpec};
 use crate::util::time::Clock;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 /// How long the probe may run. A run takes about three seconds.
@@ -32,8 +31,8 @@ const USAGE_ARGS: [&str; 7] = [
     r#"{"disableAllHooks":true,"env":{"CLAUDE_CODE_ENABLE_TELEMETRY":"0"}}"#,
 ];
 
-pub struct UsageProbe {
-    runner: Arc<dyn CommandRunner>,
+pub struct UsageProbe<R> {
+    runner: R,
     /// `limits.claude.command` when set, else `claude` from the search path.
     command: Option<PathBuf>,
     /// An empty folder, so no project's settings or hooks load.
@@ -41,13 +40,8 @@ pub struct UsageProbe {
     timeout: Duration,
 }
 
-impl UsageProbe {
-    pub fn new(
-        runner: Arc<dyn CommandRunner>,
-        command: Option<PathBuf>,
-        workdir: PathBuf,
-        timeout: Duration,
-    ) -> Self {
+impl<R: CommandRunner> UsageProbe<R> {
+    pub fn new(runner: R, command: Option<PathBuf>, workdir: PathBuf, timeout: Duration) -> Self {
         Self {
             runner,
             command,
@@ -57,7 +51,7 @@ impl UsageProbe {
     }
 }
 
-impl LimitsSource for UsageProbe {
+impl<R: CommandRunner> LimitsSource for UsageProbe<R> {
     fn read(&self, clock: &dyn Clock) -> Vec<LimitRow> {
         if ensure_private_dir(&self.workdir).is_err() {
             return Vec::new();
@@ -98,6 +92,7 @@ mod tests {
     use super::*;
     use crate::util::command::{FakeRunner, Output, RunError};
     use crate::util::time::FakeClock;
+    use std::sync::Arc;
 
     const NOW: i64 = 1_797_001_200;
     const HOUR: i64 = 3_600;
@@ -105,7 +100,11 @@ mod tests {
     /// Not the production timeout, so a test sees the value is passed on.
     const TEST_TIMEOUT: Duration = Duration::from_secs(7);
 
-    fn probe(runner: &Arc<FakeRunner>, command: Option<&str>, workdir: PathBuf) -> UsageProbe {
+    fn probe(
+        runner: &Arc<FakeRunner>,
+        command: Option<&str>,
+        workdir: PathBuf,
+    ) -> UsageProbe<Arc<FakeRunner>> {
         UsageProbe::new(
             runner.clone(),
             command.map(PathBuf::from),
