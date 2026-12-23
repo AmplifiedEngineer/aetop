@@ -22,9 +22,19 @@ aetop reads `~/.claude/projects/**/*.jsonl`, or `$CLAUDE_CONFIG_DIR/projects` wh
 
 ### Hooks
 
-`aetop setup` adds three hooks to `~/.claude/settings.json`: `SessionStart` runs `aetop hook start`, `Stop` runs `aetop hook stop` and `Notification` runs `aetop hook waiting`. A hook reads Claude Code's JSON on stdin, starts the collector when none runs, posts a heartbeat to `POST /v1/heartbeat` with the bearer token, and records the session state. It always exits 0 and prints nothing, so a failure never blocks Claude Code. A hook run with `AETOP_PROBE=1` set does nothing.
+`aetop setup` adds five hooks to `~/.claude/settings.json`:
 
-Hooks fire only at start, stop and notification, so a long turn sends no heartbeat. Claude Code counts as in use when one of these holds:
+| Claude Code event | Command | State it leaves |
+| --- | --- | --- |
+| `SessionStart` | `aetop hook start` | waiting |
+| `UserPromptSubmit` | `aetop hook prompt` | working |
+| `Stop`, at the end of a turn | `aetop hook stop` | waiting |
+| `Notification` | `aetop hook waiting` | waiting |
+| `SessionEnd` | `aetop hook end` | stopped |
+
+A `SessionStart` that comes from a compaction leaves the state as it is, because a compaction can happen during a turn. `aetop hook end` does not start a collector. A hook reads Claude Code's JSON on stdin, starts the collector when none runs, posts a heartbeat to `POST /v1/heartbeat` with the bearer token, and records the session state. It always exits 0 and prints nothing, so a failure never blocks Claude Code. A hook run with `AETOP_PROBE=1` set does nothing.
+
+No hook fires during a turn, so a long turn sends no heartbeat. Claude Code counts as in use when one of these holds:
 
 - A Claude Code heartbeat or telemetry batch arrived in the last 10 minutes.
 - A Claude Code session is not `stopped` and was updated in the last 6 hours.
