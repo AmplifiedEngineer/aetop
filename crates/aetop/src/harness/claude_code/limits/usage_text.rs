@@ -193,6 +193,20 @@ mod tests {
     }
 
     #[test]
+    fn the_current_wording_with_at_and_a_long_zone_is_read() {
+        // Arrange
+        let text = reply(
+            "Current session: 86% used \u{b7} resets Dec 23 at 12:40am (Australia/Sydney)\n\nCurrent week (all models): 8% used \u{b7} resets Dec 28 at 2pm (Australia/Sydney)",
+        );
+
+        // Act
+        let windows = parse(&text, 1_797_932_000);
+
+        // Assert
+        assert_eq!(windows.len(), 2);
+    }
+
+    #[test]
     fn a_reset_with_no_date_that_has_passed_today_means_tomorrow() {
         // Arrange
         let text = reply("Current session: 10% used · resets 9am (America/Sao_Paulo)");

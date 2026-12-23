@@ -84,10 +84,12 @@ pub fn store_first_fresh(
     sources: &[Box<dyn LimitsSource>],
     clock: &dyn Clock,
 ) -> bool {
-    let now = clock.now_secs();
     for source in sources {
-        let fresh: Vec<LimitRow> = source
-            .read(clock)
+        let rows = source.read(clock);
+        // Taken after the read: a probe takes seconds, so a reading stamped
+        // when it finished is later than the time before it started.
+        let now = clock.now_secs();
+        let fresh: Vec<LimitRow> = rows
             .into_iter()
             .filter(|row| is_fresh(row.read_at, now))
             .collect();
@@ -220,6 +222,44 @@ mod tests {
         assert_eq!(tick, Tick::Polled { stored: true });
         assert_eq!(rig.shown()[0].source, Source::Probe);
         assert_eq!((rig.called(0), rig.called(1)), (1, 0));
+    }
+
+    /// A source whose read takes `seconds` and stamps the reading at its end.
+    struct Slow {
+        clock: Arc<FakeClock>,
+        seconds: i64,
+    }
+
+    impl LimitsSource for Slow {
+        fn read(&self, _: &dyn Clock) -> Vec<LimitRow> {
+            self.clock.advance(self.seconds);
+            vec![LimitRow {
+                harness: HARNESS.to_string(),
+                window: Window::FiveHour,
+                source: Source::Probe,
+                used_percent: 30.0,
+                resets_at: self.clock.now_secs() + HOUR,
+                read_at: self.clock.now_secs(),
+            }]
+        }
+    }
+
+    #[test]
+    fn a_reading_stamped_when_a_slow_read_ends_is_stored() {
+        // Arrange
+        let conn =
+            crate::db::open_db(&crate::util::scratch_dir("poller-slow").join("usage.db")).unwrap();
+        let clock = FakeClock::at(NOW);
+        let sources: Vec<Box<dyn LimitsSource>> = vec![Box::new(Slow {
+            clock: clock.clone(),
+            seconds: 4,
+        })];
+
+        // Act
+        let stored = store_first_fresh(&conn, &sources, clock.as_ref());
+
+        // Assert
+        assert!(stored);
     }
 
     #[test]

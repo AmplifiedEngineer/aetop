@@ -225,12 +225,47 @@ fn value_at(b: &Burnup, at: i64) -> Option<f64> {
     match next {
         None => b.points.last().map(|(_, v)| *v),
         Some(0) => None,
-        Some(i) => {
-            let ((t0, v0), (t1, v1)) = (b.points[i - 1], b.points[i]);
-            let share = (at - t0) as f64 / (t1 - t0) as f64;
-            Some(v0 + (v1 - v0) * share)
-        }
+        Some(i) => Some(smooth_between(&b.points, i, at)),
     }
+}
+
+/// The monotone cubic (Fritsch-Carlson) curve between `points[i - 1]` and
+/// `points[i]` at `at`. It passes through every point and never dips or
+/// overshoots, so used capacity stays non-decreasing and the line has no
+/// corners at the readings.
+fn smooth_between(points: &[(i64, f64)], i: usize, at: i64) -> f64 {
+    let (t0, v0) = points[i - 1];
+    let (t1, v1) = points[i];
+    let width = (t1 - t0) as f64;
+    let slope = |a: usize, b: usize| {
+        (points[b].1 - points[a].1) / (points[b].0 - points[a].0).max(1) as f64
+    };
+    let tangent = |k: usize| {
+        if k == 0 || k + 1 == points.len() {
+            return if k == 0 { slope(0, 1) } else { slope(k - 1, k) };
+        }
+        let (before, after) = (slope(k - 1, k), slope(k, k + 1));
+        if before * after <= 0.0 {
+            0.0
+        } else {
+            2.0 * before * after / (before + after)
+        }
+    };
+    let secant = slope(i - 1, i);
+    let limit = |m: f64| {
+        if secant == 0.0 {
+            0.0
+        } else {
+            m.clamp(0.0, 3.0 * secant.abs()) * secant.signum()
+        }
+    };
+    let (m0, m1) = (limit(tangent(i - 1).abs()), limit(tangent(i).abs()));
+    let s = (at - t0) as f64 / width;
+    let (s2, s3) = (s * s, s * s * s);
+    (2.0 * s3 - 3.0 * s2 + 1.0) * v0
+        + (s3 - 2.0 * s2 + s) * width * m0
+        + (-2.0 * s3 + 3.0 * s2) * v1
+        + (s3 - s2) * width * m1
 }
 
 /// `MM-DD` of a second for a period of days or a window longer than a day,
@@ -638,6 +673,23 @@ mod tests {
             crossings: Vec::new(),
             rate_limited: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_curve_passes_through_each_reading_and_never_goes_down() {
+        // Arrange
+        let points = vec![(0, 0.0), (100, 10.0), (200, 10.0), (300, 60.0), (400, 62.0)];
+        let burnup = line(points.clone(), 400);
+
+        // Act
+        let values: Vec<f64> = (0..=400).map(|at| value_at(&burnup, at).unwrap()).collect();
+
+        // Assert
+        for (at, expected) in &points {
+            assert!((values[*at as usize] - expected).abs() < 1e-9);
+        }
+        assert!(values.windows(2).all(|pair| pair[1] >= pair[0] - 1e-9));
+        assert!(values.iter().all(|v| (0.0..=62.0 + 1e-9).contains(v)));
     }
 
     fn fine(b: &Burnup) -> Plot {
