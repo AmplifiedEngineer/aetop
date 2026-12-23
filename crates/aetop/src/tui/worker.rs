@@ -170,12 +170,24 @@ impl Worker {
                     reset = false;
                     asked = true;
                     progress = ReadProgress::default();
-                    let update = match crate::db::reset_usage(&conn) {
-                        Ok(()) => snapshot(&conn, &paths, &query),
-                        Err(e) => Update::Error(e),
+                    let failed = crate::db::reset_usage(&conn).err();
+                    let waits = failed.is_some();
+                    let update = match failed {
+                        Some(e) => Update::Error(e),
+                        None => snapshot(&conn, &paths, &query),
                     };
                     if update_tx.send(update).is_err() {
                         return;
+                    }
+                    // A snapshot sent now would replace the error before it is read.
+                    if waits {
+                        match request_rx.recv_timeout(every) {
+                            Ok(request) => apply(request, &mut query, &mut reset),
+                            Err(RecvTimeoutError::Timeout) => {}
+                            Err(RecvTimeoutError::Disconnected) => return,
+                        }
+                        shown = None;
+                        continue;
                     }
                 }
                 // Show what the store holds before any ingest, so the screen

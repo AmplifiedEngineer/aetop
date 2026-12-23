@@ -5,6 +5,7 @@
 //! the usage rows say what a session cost and where it ran, and
 //! `session_state` says what its hooks last reported.
 
+use crate::cost_merge::{merge, Extent};
 use crate::session_view::{Record, State};
 use crate::util::store::{Connection, Error};
 
@@ -44,16 +45,34 @@ const USAGE_ONLY: Source = Source {
 /// branch and context size come from each session's newest usage row, and a
 /// session with no usage yet takes its agent from the hook.
 pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<Record>, String> {
-    query(conn, &WITH_HOOKS, limit).map_err(fail)
+    priced(conn, query(conn, &WITH_HOOKS, limit).map_err(fail)?)
 }
 
 /// [`recent`] for a store that may lack `session_state`: it then reads the
 /// sessions from usage alone. Any other failure is returned as it is.
 pub fn recent_or_usage(conn: &Connection, limit: usize) -> Result<Vec<Record>, String> {
-    match query(conn, &WITH_HOOKS, limit) {
-        Err(e) if is_missing_session_state(&e) => query(conn, &USAGE_ONLY, limit).map_err(fail),
-        other => other.map_err(fail),
+    let records = match query(conn, &WITH_HOOKS, limit) {
+        Err(e) if is_missing_session_state(&e) => query(conn, &USAGE_ONLY, limit),
+        other => other,
+    };
+    priced(conn, records.map_err(fail)?)
+}
+
+/// Gives each session the cost the other views show: priced from the tokens
+/// and the telemetry, not the cost stored at ingest.
+fn priced(conn: &Connection, mut records: Vec<Record>) -> Result<Vec<Record>, String> {
+    let ids: Vec<String> = records.iter().map(|r| r.id.clone()).collect();
+    let events = crate::db::load_transcript_events_of_sessions(conn, &ids)?;
+    let events = merge(conn, events, Extent::Sessions(&ids))?;
+    for record in &mut records {
+        record.cost_usd = events
+            .iter()
+            .filter(|e| e.session_id == record.id)
+            .map(|e| e.cost_usd)
+            .sum::<f64>()
+            + 0.0;
     }
+    Ok(records)
 }
 
 fn fail(e: Error) -> String {
@@ -175,7 +194,9 @@ mod tests {
         assert_eq!(got[0].state, None);
         assert_eq!(got[0].last_activity, NOW - 60);
         assert_eq!(got[0].context_tokens, 31_200);
-        assert_eq!(got[0].cost_usd, 0.5);
+        let mut priced = event("s", 60, "alpha", "main");
+        priced.apply_pricing();
+        assert_eq!(got[0].cost_usd, priced.cost_usd);
     }
 
     #[test]
@@ -211,7 +232,14 @@ mod tests {
         // Assert
         assert_eq!((got[0].repo.as_str(), got[0].branch.as_str()), ("beta", ""));
         assert_eq!(got[0].context_tokens, 1_200);
-        assert_eq!(got[0].cost_usd, 1.0);
+        let cost: f64 = [event("s", 600, "alpha", "main"), newest.clone()]
+            .into_iter()
+            .map(|mut e| {
+                e.apply_pricing();
+                e.cost_usd
+            })
+            .sum();
+        assert_eq!(got[0].cost_usd, cost);
     }
 
     #[test]

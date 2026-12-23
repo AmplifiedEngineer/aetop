@@ -5,8 +5,9 @@
 //! working days with three models, hourly activity and a monthly budget. It
 //! is fixed arrays and arithmetic only, so every run gives the same events.
 
+use crate::limits::store::{self, LimitRow};
 use crate::limits::LimitPeriod;
-use crate::limits_source::{Snapshot, Sources, Window};
+use crate::limits_source::Sources;
 use crate::query::month_first_day;
 use crate::UsageEvent;
 
@@ -57,8 +58,8 @@ const FIVE_HOUR_USED: f64 = 38.0;
 const SEVEN_DAY_USED: f64 = 57.0;
 const FIVE_HOUR_LEFT: i64 = 3 * HOUR;
 const SEVEN_DAY_LEFT: i64 = 4 * DAY;
-/// The statusline read the plan windows this long ago.
-const SNAPSHOT_AGE: i64 = MINUTE;
+/// The plan windows were read this long ago.
+const READING_AGE: i64 = MINUTE;
 
 fn event(ts: i64, session: String, model: &str, repo: &str, cost: f64) -> UsageEvent {
     UsageEvent {
@@ -121,17 +122,19 @@ pub(super) fn events(now: i64) -> Vec<UsageEvent> {
 
 /// The plan windows and the monthly budget a user of the pictures would have.
 pub(super) fn sources(now: i64) -> Sources {
-    let window = |used_percentage, left| Window {
-        used_percentage,
+    let reading = |window, used_percent, left| LimitRow {
+        harness: crate::harness::claude_code::ID.to_string(),
+        window,
+        source: store::Source::Probe,
+        used_percent,
         resets_at: now + left,
+        read_at: now - READING_AGE,
     };
     Sources {
-        snapshot: Some(Snapshot {
-            captured_at: now - SNAPSHOT_AGE,
-            five_hour: Some(window(FIVE_HOUR_USED, FIVE_HOUR_LEFT)),
-            seven_day: Some(window(SEVEN_DAY_USED, SEVEN_DAY_LEFT)),
-            ..Snapshot::default()
-        }),
+        readings: vec![
+            reading(store::Window::FiveHour, FIVE_HOUR_USED, FIVE_HOUR_LEFT),
+            reading(store::Window::SevenDay, SEVEN_DAY_USED, SEVEN_DAY_LEFT),
+        ],
         budgets: vec![(LimitPeriod::Monthly, MONTHLY_BUDGET)],
         ..Sources::default()
     }

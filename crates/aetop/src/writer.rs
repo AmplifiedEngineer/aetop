@@ -16,7 +16,7 @@ use super::telemetry_db::{
 };
 use crate::session_state;
 use crate::util::store::Connection;
-use crate::util::time::SharedClock;
+use crate::util::time::{Clock, SharedClock};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};

@@ -15,21 +15,11 @@ Only the latest release gets fixes.
 
 ## What aetop touches
 
-aetop reads the session history of your coding agents, and it can read the Claude Code login token. The sections below say what it does with each, and what it never does.
+aetop reads the session history of your coding agents. It does not read the Claude Code login token from the Keychain. The one exception is `aetop account fingerprint`: it reads `CLAUDE_CODE_OAUTH_TOKEN` to print a short one-way hash, and it does not store or send the token. The sections below say what it does with each, and what it never does.
 
-### The Claude Code login token
+### Plan limits
 
-aetop can fetch your plan limits from Anthropic with the login token Claude Code keeps in the macOS Keychain. These rules hold for the token:
-
-1. Consent first. The token source runs only when `limits.claude.tokenFetch` is `true`. A typed yes in `aetop setup` sets it, and so does `aetop config set`. Unset means off, `aetop setup --yes` leaves it unset, and `aetop uninstall` removes it.
-2. The source of the token is the Keychain item with service `Claude Code-credentials` and the macOS user name as the account. aetop reads it through `/usr/bin/security`. The second item, with account `unknown`, holds only MCP tokens and is not read.
-3. aetop reads the token before every call and drops it after the call. It never refreshes, logs, stores, caches or syncs it, and it never puts it in an error message.
-4. aetop sends the token only to `api.anthropic.com`, over TLS, in the `Authorization` header of one request.
-5. The call uses its own HTTP agent with redirects off. A fixed host check runs before the header is added, so no other host can receive it. The agent follows the same proxy rule as the shared agent, because Claude Code sends this token through the same proxy.
-6. An expired token, or any failure, gives no reading, and aetop falls back to the `/usage` probe. It does not try to renew the token.
-7. This source works on macOS only. On Linux and Windows it returns nothing.
-
-A test fails when any Rust source file other than `crates/aetop/src/harness/claude_code/limits/token.rs` names the Anthropic API host.
+aetop gets your Claude Code plan limits from the `/usage` command of the `claude` program and from the shared rate limits file. It does not read the Keychain and it does not call Anthropic itself. A test fails when a Rust source file names the Anthropic API host or the Keychain item of the token.
 
 ### Files and the collector
 
@@ -40,7 +30,7 @@ A test fails when any Rust source file other than `crates/aetop/src/harness/clau
 
 ### Sync
 
-Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns. The account and the repo leave as salted hashes, and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, is never stored and prints as `[redacted]`.
+Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns. The account and the repo leave as salted hashes (the salt sits in the same database, so a reader of it can test guesses), and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, is never stored and prints as `[redacted]`.
 
 ### Releases
 

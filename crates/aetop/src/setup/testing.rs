@@ -12,15 +12,6 @@ use super::consent::PromptReader;
 use crate::collector::{self, State};
 use crate::run::Paths;
 use crate::util::scratch_dir;
-use crate::util::time::Clock;
-
-pub(crate) struct Fixed;
-
-impl Clock for Fixed {
-    fn now_secs(&self) -> i64 {
-        1_765_000_000
-    }
-}
 
 /// Scripted answers. A question with no answer left fails the test.
 #[derive(Default)]

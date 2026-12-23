@@ -6,13 +6,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use super::*;
 use crate::collector::{self, State};
 use crate::run::Paths;
 use crate::setup::manifest::Setup;
-use crate::setup::testing::{put, scratch_home, Fixed, Script};
+use crate::setup::testing::{put, scratch_home, Script};
 
 const CLAUDE: &str = include_str!("../../../tests/fixtures/setup/claude-settings.json");
 const CODEX: &str = include_str!("../../../tests/fixtures/setup/codex-config.toml");
@@ -38,7 +37,7 @@ fn home_with_state(tag: &str) -> PathBuf {
 }
 
 fn clock() -> SharedClock {
-    Arc::new(Fixed)
+    crate::util::time::SharedClock::Fixed(1_765_000_000)
 }
 
 fn setup_with(
@@ -213,29 +212,6 @@ fn a_harness_flag_skips_the_pick() {
 }
 
 #[test]
-fn uninstall_withdraws_the_token_consent_even_when_an_entry_cannot_be_restored() {
-    for broken in [false, true] {
-        // Arrange
-        let home = home_with_state("uninstall-token");
-        setup_yes(&home, Some(HarnessChoice::Claude)).expect("setup");
-        config::save_app(&home, config::TOKEN_FETCH_KEY, &true.into()).expect("consent");
-        assert!(config::token_fetch_enabled(&home));
-        if broken {
-            put(&home, SETTINGS_REL, "{\"env\": ");
-        }
-
-        // Act
-        let result = run_uninstall(&home, clock());
-
-        // Assert
-        assert_eq!(result.is_err(), broken, "{result:?}");
-        assert!(!config::token_fetch_enabled(&home));
-        let kept = config::stored_strict(&home, config::TOKEN_FETCH_KEY).expect("read");
-        assert_eq!(kept, None);
-    }
-}
-
-#[test]
 fn uninstall_with_no_manifest_prints_one_line_and_changes_nothing() {
     // Arrange
     let home = scratch_home("cmd-no-manifest");
@@ -392,4 +368,16 @@ fn uninstall_keeps_the_manifest_and_fails_when_an_entry_cannot_be_restored() {
     assert!(message.contains("run aetop uninstall again"), "{message}");
     assert!(!message.contains(UNINSTALLED), "{message}");
     assert!(Setup::manifest_path(&home).exists());
+}
+
+#[test]
+fn a_program_is_on_the_path_only_when_one_of_its_folders_holds_it() {
+    // Arrange
+    let home = scratch_home("on-path");
+    put(&home, "bin/aetop", "");
+    let search = home.join("bin").into_os_string();
+
+    // Act and Assert
+    assert!(on_path("aetop", &search));
+    assert!(!on_path("other", &search));
 }

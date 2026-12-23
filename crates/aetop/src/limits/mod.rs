@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Spending limits and budget headroom. A limit is a dollar budget (manual, or
-//! measured behind a Claude apps gateway) or a Pro and Max usage window in
-//! percent (measured, from Claude Code's statusline input). The math here is
+//! reported by Claude Code) or a Pro and Max usage window in
+//! percent (read by aetop's probe or from a cache). The math here is
 //! pure: it takes the period bounds, the amount used so far and the limit, and
 //! says how fast the amount is being used, how fast it may be used for the
 //! rest of the period, and where that ends. Every instant is a UTC second.
@@ -118,8 +118,6 @@ impl LimitPeriod {
 /// mistaken for one the user typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// Read from Claude Code's own statusline input (`rate_limits`).
-    Measured,
     /// Set by the user in `usage.budget.*`.
     Manual,
     /// Read from the usage numbers Claude Code caches in its config file.
@@ -132,7 +130,6 @@ pub enum Origin {
 impl Origin {
     pub fn key(self) -> &'static str {
         match self {
-            Origin::Measured => "measured",
             Origin::Manual => "manual",
             Origin::Cached => "cached",
             Origin::Reported(_) => "reported",
@@ -552,7 +549,7 @@ mod tests {
         Limit {
             unit: Unit::Percent,
             period,
-            origin: Origin::Measured,
+            origin: Origin::Reported("usage probe"),
             used,
             limit: 100.0,
             start: 0,

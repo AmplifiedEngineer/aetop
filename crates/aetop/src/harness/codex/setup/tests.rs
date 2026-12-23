@@ -6,14 +6,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde_json::json;
 
 use super::*;
 use crate::setup::consent::Consent;
 use crate::setup::manifest::Setup;
-use crate::setup::testing::{put, scratch_home, seed_collector_state, Fixed, Script};
+use crate::setup::testing::{put, scratch_home, seed_collector_state, Script};
 
 mod otel;
 
@@ -26,7 +25,8 @@ const COLLECTOR_PORT: u16 = 47_411;
 const COLLECTOR_TOKEN: &str = "aetop-test-token";
 
 fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, String> {
-    let mut setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
+    let mut setup = Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
+        .expect("open the manifest");
     let mut ctx = SetupContext {
         setup: &mut setup,
         consent,
@@ -35,7 +35,7 @@ fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, S
 }
 
 fn uninstall(home: &Path) -> Vec<String> {
-    Setup::open(home, Arc::new(Fixed))
+    Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
         .expect("open the manifest")
         .restore_all()
 }

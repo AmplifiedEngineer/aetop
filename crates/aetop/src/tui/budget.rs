@@ -17,8 +17,8 @@
 //! for every limit and puts the full text of the notes where the spend line
 //! was.
 //!
-//! The source glyph: `m` is measured, read from Claude Code's own statusline
-//! input. `c` is cached, read from the usage numbers Claude Code keeps in its
+//! The source glyph: `c` is cached, read from the usage numbers Claude Code
+//! keeps in its
 //! config file (past six hours this machine's messages since the read are
 //! added). `u` is a manual `usage.budget.*` config value. `h` is local
 //! history, estimated from the session transcripts.
@@ -107,7 +107,6 @@ const SPEND_AVERAGE_RANK: u8 = 4;
 /// A lead over the pace past this many points is drawn in the warning color.
 const AHEAD_WARN_POINTS: f64 = 10.0;
 
-const GLYPH_MEASURED: &str = "m";
 const GLYPH_CACHED: &str = "c";
 const GLYPH_REPORTED: &str = "r";
 const GLYPH_MANUAL: &str = "u";
@@ -193,7 +192,6 @@ fn short_name(l: &Limit) -> &'static str {
 
 fn origin_glyph(origin: Origin) -> &'static str {
     match origin {
-        Origin::Measured => GLYPH_MEASURED,
         Origin::Cached => GLYPH_CACHED,
         Origin::Manual => GLYPH_MANUAL,
         Origin::Reported(_) => GLYPH_REPORTED,
@@ -422,7 +420,6 @@ fn clause(pal: &Palette, l: &Limit, now: i64, v: &LimitsView, state: Option<Stat
 /// because a stale number can mislead.
 fn stale_text(l: &Limit, v: &LimitsView) -> Option<String> {
     match (l.origin, v.cache_age) {
-        (Origin::Measured, _) if v.stale => Some("stale".to_string()),
         (Origin::Cached, Some(a)) if a > STALE_SECONDS => {
             Some(format!("stale {}", elapsed_text(a)))
         }
@@ -432,22 +429,14 @@ fn stale_text(l: &Limit, v: &LimitsView) -> Option<String> {
 
 /// The source label of a limit: where it came from, and how old when that
 /// matters.
-fn tag(
-    origin: Origin,
-    stale: bool,
-    cache_age: Option<i64>,
-    plus_local: bool,
-    all_machines: bool,
-) -> String {
-    match (origin, stale) {
-        (Origin::Measured, true) => "measured, stale".to_string(),
-        (Origin::Measured, _) => "measured".to_string(),
+fn tag(origin: Origin, cache_age: Option<i64>, plus_local: bool, all_machines: bool) -> String {
+    match origin {
         // A manual budget is counted from this machine's transcripts, plus the
         // synced events of other machines when there are any.
-        (Origin::Reported(source), _) => source.to_string(),
-        (Origin::Manual, _) if all_machines => "manual, all machines".to_string(),
-        (Origin::Manual, _) => "manual, local".to_string(),
-        (Origin::Cached, _) => match cache_age {
+        Origin::Reported(source) => source.to_string(),
+        Origin::Manual if all_machines => "manual, all machines".to_string(),
+        Origin::Manual => "manual, local".to_string(),
+        Origin::Cached => match cache_age {
             // Past the freshness limit the cache's used amount is the floor
             // and this machine's messages since the read are added; other
             // machines and the web apps since then are missed.
@@ -566,13 +555,7 @@ fn column(text: String, width: usize) -> String {
 fn figures_line(pal: &Palette, l: &Limit, now: i64, v: &LimitsView, width: usize) -> Line<'static> {
     let dim = fg(pal, pal.inactive);
     let plain = fg(pal, pal.fg);
-    let source = tag(
-        l.origin,
-        v.stale,
-        v.cache_age,
-        v.cached_plus_local,
-        v.all_machines,
-    );
+    let source = tag(l.origin, v.cache_age, v.cached_plus_local, v.all_machines);
     let mut segs = Vec::new();
     if let Some(h) = l.headroom(now) {
         segs.push(Seg::text(
@@ -662,7 +645,7 @@ fn reported_note(v: &LimitsView, now: i64) -> Option<(String, String)> {
     // The bar of a fresh cache already shows the newest figure, whichever
     // source the reported one came from.
     let fresh_cache = v.cache_age.is_some_and(|a| a <= STALE_SECONDS);
-    if monthly.origin == Origin::Measured || (monthly.origin == Origin::Cached && fresh_cache) {
+    if monthly.origin == Origin::Cached && fresh_cache {
         return None;
     }
     let suffix = if stale { " (stale)" } else { "" };
@@ -693,10 +676,8 @@ fn both_budgets_line(v: &LimitsView) -> Option<String> {
 fn windows_short(note: &str) -> &'static str {
     if note.contains("Enterprise") {
         "5 hour and weekly windows: not used on Enterprise"
-    } else if note.contains("no recent reading") {
-        "5 hour and weekly windows: no recent reading"
     } else {
-        "5 hour and weekly windows: not on this plan"
+        "5 hour and weekly windows: no recent reading"
     }
 }
 
@@ -921,7 +902,7 @@ mod tests {
         // (other machines synced, label)
         for (all_machines, want) in [(false, "manual, local"), (true, "manual, all machines")] {
             // Act
-            let label = tag(Origin::Manual, false, None, false, all_machines);
+            let label = tag(Origin::Manual, None, false, all_machines);
 
             // Assert
             assert_eq!(label, want);
@@ -1189,9 +1170,6 @@ mod tests {
     fn a_stale_reading_is_named_on_the_row() {
         let mut v = view_with(vec![limit(50.0)]);
         let mut l = limit(50.0);
-        l.origin = Origin::Measured;
-        v.stale = true;
-        assert_eq!(stale_text(&l, &v).as_deref(), Some("stale"));
         l.origin = Origin::Cached;
         v.cache_age = Some(7 * HOUR);
         assert_eq!(stale_text(&l, &v).as_deref(), Some("stale 7h 0m"));
@@ -1231,7 +1209,7 @@ mod tests {
 
         assert_eq!(
             windows_short(note),
-            "5 hour and weekly windows: not on this plan"
+            "5 hour and weekly windows: no recent reading"
         );
         assert!(windows_short("x, no recent reading, x").ends_with("no recent reading"));
         assert!(windows_short("Enterprise").ends_with("not used on Enterprise"));

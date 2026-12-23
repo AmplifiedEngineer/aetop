@@ -126,8 +126,6 @@ struct DayAcc {
 pub struct LimitsView {
     /// Worst first (reached, then will exceed), then measured before manual.
     pub limits: Vec<Limit>,
-    /// The plan limits were read more than six hours ago.
-    pub stale: bool,
     /// Seconds since Claude Code cached the numbers a cached limit uses.
     pub cache_age: Option<i64>,
     /// What Claude Code last reported as used this month, as `(read at, USD)`.
@@ -174,7 +172,6 @@ impl Default for LimitsView {
     fn default() -> Self {
         LimitsView {
             limits: Vec::new(),
-            stale: false,
             cache_age: None,
             reported: None,
             cached_plus_local: false,
@@ -233,7 +230,6 @@ impl LimitsView {
             limits,
             burnups,
             spend_only,
-            stale: sources.stale(now),
             cache_age,
             reported: limits_source::billed_anchor(sources, now),
             cached_plus_local: limits_source::reported_plus_local(sources, now),

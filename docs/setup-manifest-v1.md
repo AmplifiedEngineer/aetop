@@ -28,7 +28,7 @@ Every entry has `kind`, `owner` and `state`. The other fields depend on the kind
 | Field | Meaning |
 |---|---|
 | `kind` | `value` or `array_element`. |
-| `file` | The edited file as a path below the home folder with a leading `~/`, for example `~/.claude/settings.json`. Never absolute, never with `..`. |
+| `file` | The edited file as a path below the home folder with a leading `~/`, for example `~/.claude/settings.json`. A file of a tool whose folder is outside home (`CLAUDE_CONFIG_DIR`) is a full path. Never with `..`. |
 | `format` | `json` or `toml`. |
 | `key_path` | A JSON array of strings, the keys from the top of the file, for example `["env", "OTEL_EXPORTER_OTLP_ENDPOINT"]`. |
 | `prior` | What the key held before setup: its JSON value, or the object `{"absent": true}` when the key did not exist. A TOML value is stored as the same JSON value. |
@@ -75,4 +75,4 @@ The first edit of a file copies it to `backups/<name>.<epoch>` in the manifest f
 
 ## For a reader
 
-To tell whether a key is aetop's, look for any entry whose `file` equals the string `~/.claude/settings.json` and whose `key_path` equals the array `["env", "<KEY>"]`, whatever its `owner` or `state`. A `pending` entry counts, because the crash may have come after the file was written.
+To tell whether a key is aetop's, look for any entry whose `file` names Claude Code's `settings.json` (`~/.claude/settings.json` unless `CLAUDE_CONFIG_DIR` moves it) and whose `key_path` equals the array `["env", "<KEY>"]`, whatever its `owner` or `state`. A `pending` entry counts, because the crash may have come after the file was written.

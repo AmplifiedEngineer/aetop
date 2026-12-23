@@ -3,17 +3,12 @@
 
 //! The id and display name of this machine, kept in the one-row `machine`
 //! table of `usage.db`. The id is random, so it never derives from a path or
-//! hostname. An older build kept them in `machine.json` beside the database;
-//! that file is read once to carry its id over and is never changed or deleted.
+//! hostname.
 
 use crate::run::Paths;
 use crate::util::store::{params, Connection, OptionalExtension};
-use serde::Deserialize;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
-
-const LEGACY_FILE_NAME: &str = "machine.json";
 
 /// The table holds at most one row, enforced by the `id = 1` check.
 pub const SCHEMA_SQL: &str = "
@@ -53,28 +48,19 @@ impl Machine {
     }
 }
 
-/// The shape of the legacy `machine.json`.
-#[derive(Deserialize)]
-struct LegacyMachine {
-    id: String,
-    hostname: String,
-    name: Option<String>,
-}
-
-/// Reads this machine's row, making it on the first call: from a valid legacy
-/// `machine.json` in `dir` when there is one, else with an id from `generate`.
+/// Reads this machine's row, making it on the first call with an id from
+/// `generate`.
 pub fn load_or_create(
     conn: &Connection,
-    dir: &Path,
     generate: impl FnOnce() -> IdBytes,
 ) -> Result<Machine, String> {
     if let Some(machine) = stored(conn)? {
         return Ok(machine);
     }
-    let machine = read_legacy(dir).unwrap_or_else(|| Machine {
+    let machine = Machine {
         id: id_text(generate()),
         name: None,
-    });
+    };
     // OR IGNORE: a concurrent opener may have won; the re-read returns its row.
     conn.execute(
         "INSERT OR IGNORE INTO machine (id, machine_id, name) VALUES (1, ?1, ?2)",
@@ -103,11 +89,10 @@ pub fn stored(conn: &Connection) -> Result<Option<Machine>, String> {
 /// Keeps `name` as the display name. An empty name restores the hostname.
 pub fn rename(
     conn: &Connection,
-    dir: &Path,
     name: &str,
     generate: impl FnOnce() -> IdBytes,
 ) -> Result<Machine, String> {
-    let mut machine = load_or_create(conn, dir, generate)?;
+    let mut machine = load_or_create(conn, generate)?;
     machine.name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
     conn.execute(
         "UPDATE machine SET name = ?1 WHERE id = 1",
@@ -134,14 +119,10 @@ pub fn current_hostname() -> String {
 
 /// The text of `aetop machine`.
 pub fn run(paths: &Paths, name: Option<&str>) -> Result<String, String> {
-    let dir = paths
-        .db
-        .parent()
-        .ok_or_else(|| format!("{} has no data folder", paths.db.display()))?;
     let conn = crate::db::open_db(&paths.db)?;
     let machine = match name {
-        Some(name) => rename(&conn, dir, name, random_bytes)?,
-        None => load_or_create(&conn, dir, random_bytes)?,
+        Some(name) => rename(&conn, name, random_bytes)?,
+        None => load_or_create(&conn, random_bytes)?,
     };
     Ok(machine.text(&current_hostname()))
 }
@@ -170,41 +151,21 @@ fn id_text(mut bytes: IdBytes) -> String {
     groups.join("-")
 }
 
-fn is_id_text(text: &str) -> bool {
-    let groups: Vec<&str> = text.split('-').collect();
-    groups.len() == GROUP_LENGTHS.len()
-        && groups.iter().zip(GROUP_LENGTHS).all(|(group, digits)| {
-            group.len() == digits && group.bytes().all(|b| b.is_ascii_hexdigit())
-        })
-}
-
-/// The machine in `dir/machine.json`, `None` when the file is missing, cannot be
-/// parsed or holds a bad id: the row is then made fresh and the file is ignored.
-/// Its hostname is dropped, and a name equal to it was only the default.
-fn read_legacy(dir: &Path) -> Option<Machine> {
-    let text = std::fs::read_to_string(dir.join(LEGACY_FILE_NAME)).ok()?;
-    let legacy: LegacyMachine = serde_json::from_str(&text).ok()?;
-    let name = legacy
-        .name
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty() && *n != legacy.hostname);
-    is_id_text(&legacy.id).then_some(Machine {
-        id: legacy.id,
-        name,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    fn is_id_text(text: &str) -> bool {
+        let groups: Vec<&str> = text.split('-').collect();
+        groups.len() == GROUP_LENGTHS.len()
+            && groups.iter().zip(GROUP_LENGTHS).all(|(group, digits)| {
+                group.len() == digits && group.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+    }
+
     const FIXED: IdBytes = 0x1234_5678_9abc_4def_8123_4567_89ab_cdef_u128.to_be_bytes();
     const FIXED_TEXT: &str = "12345678-9abc-4def-8123-456789abcdef";
-    const LEGACY_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    const LEGACY_JSON: &str =
-        r#"{"id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","hostname":"old-host","name":"old-name"}"#;
-
     fn dir(tag: &str) -> PathBuf {
         crate::util::scratch_dir(tag)
     }
@@ -215,13 +176,6 @@ mod tests {
         conn
     }
 
-    fn legacy_file(dir: &Path, text: &str) -> PathBuf {
-        std::fs::create_dir_all(dir).unwrap();
-        let path = dir.join(LEGACY_FILE_NAME);
-        std::fs::write(&path, text).unwrap();
-        path
-    }
-
     fn never() -> IdBytes {
         panic!("the id exists, so no new one is made")
     }
@@ -229,20 +183,20 @@ mod tests {
     #[test]
     fn two_reads_give_the_same_id() {
         // Arrange
-        let (conn, d) = (table(), dir("machine-twice"));
+        let conn = table();
         // Act
-        let first = load_or_create(&conn, &d, || FIXED).unwrap();
-        let second = load_or_create(&conn, &d, never).unwrap();
+        let first = load_or_create(&conn, || FIXED).unwrap();
+        let second = load_or_create(&conn, never).unwrap();
         // Assert
         assert_eq!(first, second);
     }
 
     #[test]
-    fn a_missing_file_and_an_empty_table_make_an_id_with_no_name() {
+    fn an_empty_table_make_an_id_with_no_name() {
         // Arrange
-        let (conn, d) = (table(), dir("machine-shape"));
+        let conn = table();
         // Act
-        let machine = load_or_create(&conn, &d, || FIXED).unwrap();
+        let machine = load_or_create(&conn, || FIXED).unwrap();
         // Assert
         assert_eq!(machine.id, FIXED_TEXT);
         assert_eq!(machine.name, None);
@@ -250,18 +204,14 @@ mod tests {
             machine.text("host-a"),
             format!("id: {FIXED_TEXT}\nname: host-a")
         );
-        assert!(
-            !d.join(LEGACY_FILE_NAME).exists(),
-            "no legacy file is written"
-        );
     }
 
     #[test]
     fn the_real_generator_makes_a_random_v4_id() {
         // Arrange
-        let (conn, d) = (table(), dir("machine-random"));
+        let conn = table();
         // Act
-        let machine = load_or_create(&conn, &d, random_bytes).unwrap();
+        let machine = load_or_create(&conn, random_bytes).unwrap();
         // Assert
         assert!(is_id_text(&machine.id), "{}", machine.id);
         assert_eq!(machine.id.as_bytes()[14], b'4');
@@ -282,119 +232,38 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_file_is_copied_into_the_table_and_left_byte_identical() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-legacy"));
-        let path = legacy_file(&d, LEGACY_JSON);
-        // Act
-        let machine = load_or_create(&conn, &d, never).unwrap();
-        // Assert
-        assert_eq!(machine.id, LEGACY_ID);
-        assert_eq!(machine.name.as_deref(), Some("old-name"));
-        assert_eq!(stored(&conn).unwrap(), Some(machine));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), LEGACY_JSON);
-    }
-
-    #[test]
-    fn a_legacy_name_equal_to_its_hostname_is_not_a_set_name() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-legacy-unnamed"));
-        legacy_file(
-            &d,
-            r#"{"id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","hostname":"old-host","name":"old-host"}"#,
-        );
-        // Act
-        let machine = load_or_create(&conn, &d, never).unwrap();
-        // Assert
-        assert_eq!(machine.name, None);
-    }
-
-    #[test]
-    fn the_table_wins_over_a_legacy_file_that_differs() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-table-wins"));
-        let before = load_or_create(&conn, &d, || FIXED).unwrap();
-        let path = legacy_file(&d, LEGACY_JSON);
-        // Act
-        let after = load_or_create(&conn, &d, never).unwrap();
-        // Assert
-        assert_eq!(after, before);
-        assert_eq!(std::fs::read_to_string(path).unwrap(), LEGACY_JSON);
-    }
-
-    #[test]
-    fn a_corrupt_file_and_an_empty_table_make_a_new_id_and_leave_the_file() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-corrupt"));
-        let path = legacy_file(&d, "{not json");
-        // Act
-        let machine = load_or_create(&conn, &d, || FIXED).unwrap();
-        // Assert
-        assert_eq!(machine.id, FIXED_TEXT);
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "{not json");
-    }
-
-    #[test]
-    fn a_corrupt_file_is_ignored_when_the_table_has_its_row() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-corrupt-row"));
-        let before = load_or_create(&conn, &d, || FIXED).unwrap();
-        legacy_file(&d, "{not json");
-        // Act
-        let after = load_or_create(&conn, &d, never).unwrap();
-        // Assert
-        assert_eq!(after, before);
-    }
-
-    #[test]
-    fn a_file_with_a_bad_id_is_ignored() {
-        // Arrange
-        let (conn, d) = (table(), dir("machine-bad-id"));
-        legacy_file(&d, r#"{"id":"abc","hostname":"h","name":null}"#);
-        // Act
-        let machine = load_or_create(&conn, &d, || FIXED).unwrap();
-        // Assert
-        assert_eq!(machine.id, FIXED_TEXT);
-    }
-
-    #[test]
     fn a_new_name_persists_in_the_table_and_the_id_stays() {
         // Arrange
-        let (conn, d) = (table(), dir("machine-rename"));
-        let before = load_or_create(&conn, &d, || FIXED).unwrap();
+        let conn = table();
+        let before = load_or_create(&conn, || FIXED).unwrap();
         // Act
-        rename(&conn, &d, " laptop ", never).unwrap();
-        let after = load_or_create(&conn, &d, never).unwrap();
+        rename(&conn, " laptop ", never).unwrap();
+        let after = load_or_create(&conn, never).unwrap();
         // Assert
         assert_eq!(after.name.as_deref(), Some("laptop"));
         assert_eq!(after.id, before.id);
-        assert!(
-            !d.join(LEGACY_FILE_NAME).exists(),
-            "no legacy file is written"
-        );
     }
 
     #[test]
     fn an_empty_name_clears_the_name() {
         // Arrange
-        let (conn, d) = (table(), dir("machine-clear"));
-        rename(&conn, &d, "laptop", || FIXED).unwrap();
+        let conn = table();
+        rename(&conn, "laptop", || FIXED).unwrap();
         // Act
-        let machine = rename(&conn, &d, "", never).unwrap();
+        let machine = rename(&conn, "", never).unwrap();
         // Assert
         assert_eq!(machine.name, None);
         assert_eq!(stored(&conn).unwrap().unwrap().name, None);
     }
 
     #[test]
-    fn the_id_ignores_the_hostname_and_the_folder() {
+    fn each_store_gets_its_own_id() {
         // Arrange
         let (a, b) = (table(), table());
-        let d = dir("machine-path");
         // Act
-        let first = load_or_create(&a, &d, random_bytes).unwrap();
-        let second = load_or_create(&b, &d, random_bytes).unwrap();
-        let moved = load_or_create(&a, &d, never).unwrap();
+        let first = load_or_create(&a, random_bytes).unwrap();
+        let second = load_or_create(&b, random_bytes).unwrap();
+        let moved = load_or_create(&a, never).unwrap();
         // Assert
         assert_ne!(first.id, second.id);
         assert_eq!(moved.id, first.id);
@@ -414,18 +283,5 @@ mod tests {
         assert!(renamed.starts_with(id_line), "{renamed}");
         assert!(renamed.ends_with("name: laptop"), "{renamed}");
         assert_eq!(again, renamed);
-    }
-
-    #[test]
-    fn the_command_succeeds_beside_a_corrupt_legacy_file() {
-        // Arrange
-        let d = dir("machine-cmd-corrupt");
-        legacy_file(&d, "{not json");
-        let mut paths = Paths::from_home(&dir("machine-cmd-corrupt-home"));
-        paths.db = d.join("usage.db");
-        // Act
-        let shown = run(&paths, None).unwrap();
-        // Assert
-        assert!(shown.starts_with("id: "), "{shown}");
     }
 }

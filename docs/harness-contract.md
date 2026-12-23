@@ -41,9 +41,9 @@ No hook fires during a turn, so a long turn sends no heartbeat. Claude Code coun
 
 ### Telemetry
 
-`aetop setup` writes these keys under `env` in `~/.claude/settings.json`: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, `OTEL_TRACES_EXPORTER=none`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_ENDPOINT` (the collector's local URL), `OTEL_EXPORTER_OTLP_HEADERS` (the bearer header), `OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false` and `OTEL_LOG_TOOL_DETAILS=1`. The header is written as `authorization=Bearer <token>`, in lowercase, which Claude Code sends as a header named `authorization`. The collector keeps its port and token across restarts, because these settings name them.
+`aetop setup` writes these keys under `env` in `~/.claude/settings.json` (or `settings.json` in `$CLAUDE_CONFIG_DIR` when set): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, `OTEL_TRACES_EXPORTER=none`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_ENDPOINT` (the collector's local URL), `OTEL_EXPORTER_OTLP_HEADERS` (the bearer header), `OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false` and `OTEL_LOG_TOOL_DETAILS=1`. The header is written as `authorization=Bearer <token>`, in lowercase, which Claude Code sends as a header named `authorization`. The collector keeps its port and token across restarts, because these settings name them.
 
-When `OTEL_EXPORTER_OTLP_ENDPOINT` already points at a collector that is not aetop's, setup asks before it replaces it. The default answer keeps it, and so does `--yes`. Setup then writes none of these keys, and aetop shows Claude Code usage from its transcripts only.
+When an OTLP endpoint or header key, general or per signal (logs or metrics), is set to something aetop did not write, setup asks before it replaces it. On a yes it also points each per-signal key that is present at aetop. The default answer keeps it, and so does `--yes`. Setup then writes none of these keys, and aetop shows Claude Code usage from its transcripts only.
 
 The join key is `SessionRequest`: a telemetry request and a transcript request match on the session and the request.
 
@@ -51,21 +51,10 @@ The join key is `SessionRequest`: a telemetry request and a transcript request m
 
 aetop tries these sources in order and stores the first fresh reading. A reading older than 15 minutes is never shown.
 
-1. The login token, on macOS and only when `limits.claude.tokenFetch` is `true`.
-2. The `/usage` probe.
-3. The shared rate limits file (see [rate-limits-file-v1.md](rate-limits-file-v1.md)).
+1. The `/usage` probe.
+2. The shared rate limits file (see [rate-limits-file-v1.md](rate-limits-file-v1.md)).
 
 The collector polls every `limits.claude.intervalMinutes` (5 by default), and only while Claude Code is in use or the dashboard is open.
-
-### The login token
-
-aetop reads the Claude Code login token from the macOS Keychain item with service `Claude Code-credentials`, and the macOS user name as the account. It calls `GET https://api.anthropic.com/api/oauth/usage` with the `Authorization` header and `anthropic-beta: oauth-2025-04-20`, and reads `five_hour` and `seven_day`. Anthropic does not document this endpoint, so it can change.
-
-- The token is read before every call and dropped after it. It is never refreshed, logged, stored, cached or synced.
-- An expired token, a missing item, a reply that is not 200 or a platform other than macOS gives no reading, and the probe runs next.
-- The call uses its own HTTP agent with redirects off and checks the host before it adds the header.
-
-[SECURITY.md](../SECURITY.md) lists the same rules as a policy.
 
 ### The `/usage` probe
 

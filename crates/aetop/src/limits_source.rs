@@ -1,17 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! Where limits come from. Measured limits come from the `rate_limits` object
-//! Claude Code passes to the statusline command on stdin (documented at
-//! code.claude.com/docs/en/statusline). The statusline keeps the latest copy
-//! in a small private file next to the usage database, and the usage views read
-//! it back. The burn-up history of the two windows comes from the `limits`
-//! table. Only percentages, reset times and, behind a Claude apps gateway,
-//! the dollar spend limit are kept: no account, no token, no session id. The
-//! rate limit fields exist only for Pro and Max subscribers (or a gateway), so
-//! on an API key there is nothing to read and the file is never written.
-//!
-//! Manual limits come from the `usage.budget.*` config keys.
+//! Where limits come from: the fresh readings of the `limits` table, then the
+//! usage numbers Claude Code caches in its config file, then the manual budgets
+//! of the `usage.budget.*` config keys.
 
 use super::burnup::burnups_for;
 use super::limits::store::{HistoryReading, LimitRow};
@@ -22,7 +14,7 @@ use super::query::{utc_month_bounds, WeekStart};
 use super::spend::{BilledComparison, NotCompared, SpendFigure};
 use super::UsageEvent;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The most days the plain burn-up table prints: a month is at most 31.
 const BURNUP_TABLE_ROWS: usize = 31;
@@ -41,38 +33,9 @@ pub struct Window {
     pub resets_at: i64,
 }
 
-/// The gateway spend limit. The dollar fields are optional in Claude Code.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Spend {
-    pub used_percentage: f64,
-    pub resets_at: i64,
-    pub used_usd: Option<f64>,
-    pub limit_usd: Option<f64>,
-    pub period: Option<LimitPeriod>,
-}
-
-/// The latest `rate_limits` seen by the statusline.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Snapshot {
-    pub captured_at: i64,
-    pub five_hour: Option<Window>,
-    pub seven_day: Option<Window>,
-    pub spend_limit: Option<Spend>,
-    /// When each part was read, where that differs from `captured_at`: a
-    /// reading that carries one window keeps the other as it was stored.
-    pub read: ReadTimes,
-}
-
-/// When each part of a [`Snapshot`] was read, UTC seconds. `None` means
-/// `captured_at`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ReadTimes {
-    pub five_hour: Option<i64>,
-    pub seven_day: Option<i64>,
-    pub spend_limit: Option<i64>,
-}
-
-fn window(v: Option<&Value>) -> Option<Window> {
+/// One `{used_percentage, resets_at}` object, `None` when a part is missing
+/// or the percentage is not a finite number from zero up.
+pub(crate) fn window(v: Option<&Value>) -> Option<Window> {
     let v = v?;
     let pct = v.get("used_percentage")?.as_f64()?;
     let at = v.get("resets_at")?.as_i64()?;
@@ -80,161 +43,6 @@ fn window(v: Option<&Value>) -> Option<Window> {
         used_percentage: pct,
         resets_at: at,
     })
-}
-
-fn spend(v: Option<&Value>) -> Option<Spend> {
-    let w = window(v)?;
-    let v = v?;
-    let usd = |k: &str| {
-        v.get(k)
-            .and_then(Value::as_f64)
-            .filter(|n| n.is_finite() && *n >= 0.0)
-    };
-    Some(Spend {
-        used_percentage: w.used_percentage,
-        resets_at: w.resets_at,
-        used_usd: usd("used_usd"),
-        limit_usd: usd("limit_usd"),
-        period: v
-            .get("period")
-            .and_then(Value::as_str)
-            .and_then(LimitPeriod::parse),
-    })
-}
-
-impl Snapshot {
-    /// Reads `rate_limits` from the statusline input. `None` when the input is
-    /// not JSON or has no usable window (API key accounts, or before the first
-    /// response of a session).
-    pub fn from_statusline(input: &str, now: i64) -> Option<Snapshot> {
-        let root: Value = serde_json::from_str(input).ok()?;
-        let r = root.get("rate_limits")?;
-        let snap = Snapshot {
-            captured_at: now,
-            five_hour: window(r.get("five_hour")),
-            seven_day: window(r.get("seven_day")),
-            spend_limit: spend(r.get("spend_limit")),
-            read: ReadTimes::default(),
-        };
-        (snap.five_hour.is_some() || snap.seven_day.is_some() || snap.spend_limit.is_some())
-            .then_some(snap)
-    }
-
-    fn from_value(v: &Value) -> Snapshot {
-        Snapshot {
-            captured_at: v.get("captured_at").and_then(Value::as_i64).unwrap_or(0),
-            five_hour: window(v.get("five_hour")),
-            seven_day: window(v.get("seven_day")),
-            spend_limit: spend(v.get("spend_limit")),
-            read: ReadTimes {
-                five_hour: v
-                    .pointer("/read/five_hour")
-                    .and_then(Value::as_i64)
-                    .filter(|t| *t >= 0),
-                seven_day: v
-                    .pointer("/read/seven_day")
-                    .and_then(Value::as_i64)
-                    .filter(|t| *t >= 0),
-                spend_limit: v
-                    .pointer("/read/spend_limit")
-                    .and_then(Value::as_i64)
-                    .filter(|t| *t >= 0),
-            },
-        }
-    }
-
-    /// When the oldest part held was read. A snapshot is stale as soon as one
-    /// part is.
-    pub fn oldest_read(&self) -> i64 {
-        [
-            (self.five_hour.is_some(), self.read.five_hour),
-            (self.seven_day.is_some(), self.read.seven_day),
-            (self.spend_limit.is_some(), self.read.spend_limit),
-        ]
-        .into_iter()
-        .filter(|(held, _)| *held)
-        .map(|(_, at)| at.unwrap_or(self.captured_at))
-        .min()
-        .unwrap_or(self.captured_at)
-    }
-
-    pub fn is_stale(&self, now: i64) -> bool {
-        now.saturating_sub(self.oldest_read()) > STALE_SECONDS
-    }
-
-    /// When the part for `period` was read: its own read time, else when the
-    /// file was captured.
-    pub fn read_of(&self, period: LimitPeriod) -> i64 {
-        match period {
-            LimitPeriod::FiveHour => self.read.five_hour,
-            LimitPeriod::SevenDay => self.read.seven_day,
-            _ => self.read.spend_limit,
-        }
-        .unwrap_or(self.captured_at)
-    }
-
-    /// The measured limits that still apply at `now`. A window whose reset time
-    /// has passed is dropped: Claude Code does the same, and its percentage no
-    /// longer describes the current window.
-    pub fn limits(&self, now: i64) -> Vec<Limit> {
-        let mut out = Vec::new();
-        let pct = |w: &Window, period: LimitPeriod| {
-            let (start, end) = period.ending_at(w.resets_at);
-            Limit {
-                unit: Unit::Percent,
-                period,
-                origin: Origin::Measured,
-                used: w.used_percentage,
-                limit: 100.0,
-                start,
-                end,
-            }
-        };
-        if let Some(w) = self.five_hour.as_ref().filter(|w| w.resets_at > now) {
-            out.push(pct(w, LimitPeriod::FiveHour));
-        }
-        if let Some(w) = self.seven_day.as_ref().filter(|w| w.resets_at > now) {
-            out.push(pct(w, LimitPeriod::SevenDay));
-        }
-        if let Some(s) = self.spend_limit.as_ref().filter(|s| s.resets_at > now) {
-            match (s.used_usd, s.limit_usd, s.period) {
-                (Some(used), Some(limit), Some(period)) => {
-                    let (start, end) = period.ending_at(s.resets_at);
-                    out.push(Limit {
-                        unit: Unit::Dollars,
-                        period,
-                        origin: Origin::Measured,
-                        used,
-                        limit,
-                        start,
-                        end,
-                    });
-                }
-                // The dollar fields come on a slower schedule and can be
-                // absent, so fall back to the percent that always comes.
-                _ => {
-                    let w = Window {
-                        used_percentage: s.used_percentage,
-                        resets_at: s.resets_at,
-                    };
-                    out.push(pct(&w, s.period.unwrap_or(LimitPeriod::Monthly)));
-                }
-            }
-        }
-        out
-    }
-}
-
-/// `rate_limits.json` in the usage folder.
-pub fn snapshot_path(usage_dir: &Path) -> PathBuf {
-    usage_dir.join("rate_limits.json")
-}
-
-/// The stored snapshot, or `None` when there is none or it is unreadable.
-pub fn load(usage_dir: &Path) -> Option<Snapshot> {
-    let text = std::fs::read_to_string(snapshot_path(usage_dir)).ok()?;
-    let v: Value = serde_json::from_str(&text).ok()?;
-    Some(Snapshot::from_value(&v))
 }
 
 /// The manual budgets from the config: `(period, usd)` for each key that is
@@ -253,11 +61,10 @@ pub fn manual_budgets(home: &Path) -> Vec<(LimitPeriod, f64)> {
     .collect()
 }
 
-/// Everything limits are built from: the statusline reading, the manual
-/// budgets and what Claude Code keeps in its config file.
+/// Everything limits are built from: the stored readings, the manual budgets
+/// and what Claude Code keeps in its config file.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sources {
-    pub snapshot: Option<Snapshot>,
     pub budgets: Vec<(LimitPeriod, f64)>,
     pub account: Account,
     /// When Claude Code logged an HTTP 429, in UTC seconds, from the usage
@@ -273,22 +80,16 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Reads the sources. `usage_dir` is the folder of the usage database.
-    pub fn load(usage_dir: Option<&Path>, claude_json: &Path, home: &Path) -> Sources {
-        Sources::new(usage_dir, claude_json, manual_budgets(home), true)
+    /// Reads the sources that live outside the usage database.
+    pub fn load(claude_json: &Path, home: &Path) -> Sources {
+        Sources::new(claude_json, manual_budgets(home), true)
     }
 
     /// The sources with the budgets given. The terminal view asks for the
     /// config file to be read through the cache (`cached`), since it reads on
     /// every refresh.
-    pub fn new(
-        usage_dir: Option<&Path>,
-        claude_json: &Path,
-        budgets: Vec<(LimitPeriod, f64)>,
-        cached: bool,
-    ) -> Sources {
+    pub fn new(claude_json: &Path, budgets: Vec<(LimitPeriod, f64)>, cached: bool) -> Sources {
         Sources {
-            snapshot: usage_dir.and_then(load),
             budgets,
             account: if cached {
                 super::plan::read_cached(claude_json)
@@ -300,19 +101,11 @@ impl Sources {
             readings: Vec::new(),
         }
     }
-
-    /// The plan limits were read over six hours ago.
-    pub fn stale(&self, now: i64) -> bool {
-        self.snapshot.as_ref().is_some_and(|s| s.is_stale(now))
-    }
 }
 
 /// Where the monthly dollar limit comes from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Monthly {
-    /// The statusline reported one (behind a Claude apps gateway). The cache
-    /// and the manual budget are not used then.
-    Measured,
     /// The spend limit in the Claude Code cache. `fresh` is false once the
     /// cache is over six hours old.
     Cached {
@@ -327,9 +120,9 @@ pub enum Monthly {
     Unset,
 }
 
-/// The monthly limit to use. A detected budget (the statusline reading, or a
-/// cache fetched after it, else the cache however old) always beats
-/// `usage.budget.monthlyUsd`, which is only for when nothing can be detected.
+/// The monthly limit to use. The limit in the Claude Code cache, however old,
+/// always beats `usage.budget.monthlyUsd`, which is only for when nothing can
+/// be detected.
 pub fn monthly(s: &Sources, now: i64) -> Monthly {
     let cached = s
         .account
@@ -345,19 +138,6 @@ pub fn monthly(s: &Sources, now: i64) -> Monthly {
                 fresh: c.is_fresh(now),
             })
         });
-    let measured = s.snapshot.as_ref().is_some_and(|sn| {
-        sn.limits(now)
-            .iter()
-            .any(|l| l.period == LimitPeriod::Monthly)
-    });
-    // A cache fetched after the statusline last read the spend is the newer
-    // word from Claude Code, whatever its age: the six hour rule only decides
-    // whether its used amount is trusted.
-    let cache_is_newer = matches!(cached, Some(Monthly::Cached { fetched_at, .. })
-        if s.snapshot.as_ref().is_none_or(|sn| fetched_at > sn.read_of(LimitPeriod::Monthly)));
-    if measured && !cache_is_newer {
-        return Monthly::Measured;
-    }
     // What Claude Code reports, however old, comes before the manual budget,
     // which is only for when nothing can be detected.
     match (
@@ -385,33 +165,22 @@ pub fn reported_plus_local(s: &Sources, now: i64) -> bool {
 /// `None` otherwise, including when the detected limit has no dollar amount.
 pub fn manual_beside_detected(s: &Sources, now: i64) -> Option<(f64, f64)> {
     let (_, manual) = s.budgets.iter().find(|(p, _)| *p == LimitPeriod::Monthly)?;
-    let detected = match monthly(s, now) {
-        Monthly::Cached { limit_usd, .. } => limit_usd,
-        Monthly::Measured => {
-            s.snapshot
-                .as_ref()?
-                .limits(now)
-                .into_iter()
-                .find(|l| l.period == LimitPeriod::Monthly && l.unit == Unit::Dollars)?
-                .limit
-        }
-        _ => return None,
+    let Monthly::Cached {
+        limit_usd: detected,
+        ..
+    } = monthly(s, now)
+    else {
+        return None;
     };
     ((detected - manual).abs() > 0.005).then_some((*manual, detected))
 }
 
-/// Every known limit at `now`: measured first, then cached, then manual.
+/// Every known limit at `now`: cached first, then reported, then manual.
 /// Empty when nothing is known, which the views show as the "limit unknown"
 /// empty state.
 pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart) -> Vec<Limit> {
-    let mut out = s
-        .snapshot
-        .as_ref()
-        .map(|s| s.limits(now))
-        .unwrap_or_default();
-    // A cached window fills in a window the statusline has not reported, or
-    // replaces one the statusline read before the cache was fetched. Only a
-    // fresh cache is used: a percentage changes within minutes.
+    let mut out: Vec<Limit> = Vec::new();
+    // Only a fresh cache is used: a percentage changes within minutes.
     if let Some(c) = s.account.cache.as_ref().filter(|c| c.is_fresh(now)) {
         for (period, w) in [
             (LimitPeriod::FiveHour, &c.five_hour),
@@ -420,17 +189,6 @@ pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart)
             let Some(w) = w.as_ref().filter(|w| w.resets_at > now) else {
                 continue;
             };
-            // The cache replaces a reading of the same window only when it was
-            // fetched after that window was read.
-            let newer = s
-                .snapshot
-                .as_ref()
-                .is_none_or(|sn| c.fetched_at > sn.read_of(period));
-            let known = out.iter().any(|l| l.period == period);
-            if known && !newer {
-                continue;
-            }
-            out.retain(|l| l.period != period);
             let (start, end) = period.ending_at(w.resets_at);
             out.push(Limit {
                 unit: Unit::Percent,
@@ -443,21 +201,16 @@ pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart)
             });
         }
     }
-    // A stored reading takes a window only from a reading that is older: the
-    // statusline and the cache keep their say while they are the newer.
+    // A stored reading takes a window from the cache only when the cache is
+    // older.
     for row in s.readings.iter().filter(|r| r.resets_at > now) {
         let period = row.window.period();
-        let held = out
+        let cache_read = out
             .iter()
-            .find(|l| l.period == period)
-            .map(|l| match l.origin {
-                Origin::Cached => s.account.cache.as_ref().map_or(i64::MIN, |c| c.fetched_at),
-                _ => s
-                    .snapshot
-                    .as_ref()
-                    .map_or(i64::MIN, |sn| sn.read_of(period)),
-            });
-        if held.is_some_and(|read| read >= row.read_at) {
+            .any(|l| l.period == period && l.origin == Origin::Cached)
+            .then(|| s.account.cache.as_ref().map(|c| c.fetched_at))
+            .flatten();
+        if cache_read.is_some_and(|read| read >= row.read_at) {
             continue;
         }
         out.retain(|l| l.period != period);
@@ -474,9 +227,8 @@ pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart)
     }
     let choice = monthly(s, now);
     // The configured monthly budget is only for when nothing is detected.
-    let detected = matches!(choice, Monthly::Cached { .. } | Monthly::Measured);
-    let cached_wins = matches!(choice, Monthly::Cached { .. });
-    if cached_wins {
+    let detected = matches!(choice, Monthly::Cached { .. });
+    if detected {
         out.retain(|l| l.period != LimitPeriod::Monthly);
     }
     for (period, usd) in &s.budgets {
@@ -529,36 +281,15 @@ pub fn all_limits(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart)
     out
 }
 
-/// The figure Claude reports for this UTC month with an amount used: the
-/// statusline gateway amount when it is monthly, else the usage cache. A
-/// gateway figure counts its own period, so only a monthly one is comparable
-/// with the local spend of the month.
+/// The figure the usage cache reports for this UTC month with an amount used.
 fn billed_figure(s: &Sources, now: i64) -> Option<SpendFigure> {
     let month_start = utc_month_bounds(now).0;
-    let usable = |f: &SpendFigure| f.used.is_some() && f.fetched_at >= month_start;
-    let statusline = s
-        .snapshot
+    s.account
+        .cache
         .as_ref()
-        .and_then(|sn| {
-            let sp = sn
-                .spend_limit
-                .as_ref()
-                .filter(|sp| sp.resets_at > now && sp.period == Some(LimitPeriod::Monthly))?;
-            SpendFigure::from_usd(
-                sp.limit_usd,
-                sp.used_usd,
-                sn.read.spend_limit.unwrap_or(sn.captured_at),
-            )
-        })
-        .filter(usable);
-    statusline.or_else(|| {
-        s.account
-            .cache
-            .as_ref()
-            .filter(|c| !c.is_from_the_future(now))
-            .and_then(|c| c.billed.clone())
-            .filter(usable)
-    })
+        .filter(|c| !c.is_from_the_future(now))
+        .and_then(|c| c.billed.clone())
+        .filter(|f| f.used.is_some() && f.fetched_at >= month_start)
 }
 
 /// When Claude read the amount used this month and what it was, in dollars,
@@ -574,9 +305,8 @@ pub(crate) fn is_monthly_dollars(l: &Limit) -> bool {
 }
 
 /// The amount Claude Code reports as used next to this machine's estimate for
-/// the UTC month that holds `now`. The figure is the statusline gateway
-/// `spend_limit` when there is one, else the `spend` block of the usage cache.
-/// `None` when neither carries an amount used this month, or the cache is dated
+/// the UTC month that holds `now`. The figure is the `spend` block of the
+/// usage cache. `None` when it does not carry an amount used this month, or the cache is dated
 /// in the future. The inner error says why the two were not compared, so a
 /// figure in another currency or without one is reported and never dropped.
 pub fn compare_billed(
@@ -599,9 +329,8 @@ pub fn compare_billed(
 }
 
 /// The line for the 5 hour and weekly windows when none is known. A plan
-/// known to have them asks for a reading. Enterprise is told the whole limit
-/// is the monthly extra usage budget, and always gets that line. Any other
-/// plan is told they are not available and where Pro and Max plans get them.
+/// other than Enterprise is told how to get a reading. Enterprise is told the whole limit
+/// is the monthly extra usage budget, and always gets that line.
 /// `None` when a window is known on a plan that has them.
 pub fn windows_note(s: &Sources, limits: &[Limit]) -> Option<&'static str> {
     if s.account.plan == crate::plan::Plan::Enterprise {
@@ -613,11 +342,7 @@ pub fn windows_note(s: &Sources, limits: &[Limit]) -> Option<&'static str> {
     {
         return None;
     }
-    Some(if s.account.plan.has_windows() {
-        "5 hour and weekly windows: no recent reading, no statusline has written the shared limits file recently (see docs/rate-limits-file-v1.md)"
-    } else {
-        "5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)"
-    })
+    Some("5 hour and weekly windows: no recent reading, run `aetop doctor`")
 }
 
 /// The plan label, for views that name it.
@@ -626,7 +351,7 @@ pub fn plan_label(s: &Sources) -> &'static str {
 }
 
 /// The empty state shown where a limit would be.
-pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and let a statusline write the shared limits file (see docs/rate-limits-file-v1.md)";
+pub const UNKNOWN_HINT: &str = "limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and run `aetop setup`";
 
 /// The oldest event the limits report needs: the start of the previous month,
 /// week and day, whichever is earliest.
@@ -652,7 +377,6 @@ pub fn burn_pair(events: &[UsageEvent], period: Period, now: i64) -> (Burn, Burn
 
 /// The limits and burn rates as JSON, for `--json`.
 pub fn report_json(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart) -> Value {
-    let snapshot = s.snapshot.as_ref();
     let limits = all_limits(s, events, now, week);
     let burnups = burnups_for(s, &limits, events, now);
     let burn: serde_json::Map<String, Value> = [Period::Today, Period::Week(week), Period::Month]
@@ -668,8 +392,6 @@ pub fn report_json(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart
     json!({
         "known": !limits.is_empty(),
         "hint": limits.is_empty().then_some(UNKNOWN_HINT),
-        "snapshot_captured_at": snapshot.map(|s| s.captured_at),
-        "snapshot_stale": snapshot.map(|s| s.is_stale(now)),
         "plan": s.account.plan.key(),
         "plan_label": plan_label(s),
         "windows_note": windows_note(s, &limits),
@@ -696,14 +418,12 @@ pub fn report_json(s: &Sources, events: &[UsageEvent], now: i64, week: WeekStart
 /// every one has a line that says what to do, or that nothing can be done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
-    /// No statusline reading and no usable cache yet.
+    /// No stored reading and no usable cache yet.
     NoReading,
     /// The only reading is a cache over six hours old, which is not used.
     Stale,
     /// Nothing identifies a limit on this login and no source carries one.
     CapUnknown,
-    /// The last reading held windows, and they have all reset.
-    WindowsReset,
     /// Claude Code was rate limited (HTTP 429) and no limit is reported.
     RateLimitedSeen,
 }
@@ -714,7 +434,6 @@ impl Reason {
             Reason::NoReading => "no-reading",
             Reason::Stale => "stale",
             Reason::CapUnknown => "cap-unknown",
-            Reason::WindowsReset => "windows-reset",
             Reason::RateLimitedSeen => "rate-limited-seen",
         }
     }
@@ -723,17 +442,14 @@ impl Reason {
     pub fn line(self) -> &'static str {
         match self {
             Reason::NoReading => {
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)"
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`"
             }
             Reason::Stale => {
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived"
             }
             Reason::CapUnknown => "cap not reported by Claude Code on this login",
-            Reason::WindowsReset => {
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)"
-            }
             Reason::RateLimitedSeen => {
-                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)"
+                "Claude Code was rate limited, yet it reports no limit: run `aetop setup` and then `aetop doctor`"
             }
         }
     }
@@ -748,24 +464,19 @@ pub fn reason(s: &Sources, now: i64) -> Option<Reason> {
     if has_limit {
         return None;
     }
-    // Enterprise drops the windows, so a held window is not a reset one there.
-    let windows = s.account.plan != crate::plan::Plan::Enterprise;
-    let held = s.snapshot.as_ref().is_some_and(|sn| {
-        (windows && (sn.five_hour.is_some() || sn.seven_day.is_some())) || sn.spend_limit.is_some()
-    });
-    Some(if held {
-        Reason::WindowsReset
-    } else if s.account.cache.as_ref().is_some_and(|c| !c.is_fresh(now)) {
-        Reason::Stale
-    } else if s.account.plan.has_windows() {
-        if newest_rate_limit(s, now).is_some() {
-            Reason::RateLimitedSeen
+    Some(
+        if s.account.cache.as_ref().is_some_and(|c| !c.is_fresh(now)) {
+            Reason::Stale
+        } else if s.account.plan.has_windows() {
+            if newest_rate_limit(s, now).is_some() {
+                Reason::RateLimitedSeen
+            } else {
+                Reason::NoReading
+            }
         } else {
-            Reason::NoReading
-        }
-    } else {
-        Reason::CapUnknown
-    })
+            Reason::CapUnknown
+        },
+    )
 }
 
 /// The newest 429 within [`RATE_LIMIT_RECENT_SECONDS`] of `now`.
@@ -873,7 +584,6 @@ pub fn amount(unit: Unit, n: f64) -> String {
 /// One limit as a plain sentence for `--summary`.
 pub fn describe(l: &Limit, now: i64) -> String {
     let source = match l.origin {
-        Origin::Measured => "measured from Claude Code",
         Origin::Manual => "manual limit",
         Origin::Cached => "cached by Claude Code",
         Origin::Reported(source) => source,
@@ -922,9 +632,6 @@ pub fn summary_section(s: &Sources, events: &[UsageEvent], now: i64, week: WeekS
     }
     for l in &limits {
         out.push_str(&format!("  {}\n", describe(l, now)));
-    }
-    if s.stale(now) {
-        out.push_str("  note: the plan limits were read over 6 hours ago\n");
     }
     if let Some(c) = s
         .account
@@ -982,141 +689,6 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000;
 
-    fn input(extra: &str) -> String {
-        format!(r#"{{"model":{{"id":"m"}},"rate_limits":{{{extra}}}}}"#)
-    }
-
-    #[test]
-    fn reads_both_subscription_windows() {
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""five_hour":{{"used_percentage":23.5,"resets_at":{}}},
-                   "seven_day":{{"used_percentage":41.2,"resets_at":{}}}"#,
-                NOW + 3600,
-                NOW + 86_400
-            )),
-            NOW,
-        )
-        .unwrap();
-        let limits = s.limits(NOW);
-        assert_eq!(limits.len(), 2);
-        assert_eq!(limits[0].period, LimitPeriod::FiveHour);
-        assert_eq!(limits[0].used, 23.5);
-        assert_eq!(limits[0].origin, Origin::Measured);
-        assert_eq!(limits[0].end, NOW + 3600);
-        assert_eq!(limits[1].period, LimitPeriod::SevenDay);
-    }
-
-    #[test]
-    fn one_missing_window_is_fine() {
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""seven_day":{{"used_percentage":1,"resets_at":{}}}"#,
-                NOW + 5
-            )),
-            NOW,
-        )
-        .unwrap();
-        assert!(s.five_hour.is_none());
-        assert_eq!(s.limits(NOW).len(), 1);
-    }
-
-    #[test]
-    fn api_key_input_has_nothing() {
-        assert!(Snapshot::from_statusline(r#"{"cost":{"total_cost_usd":1}}"#, NOW).is_none());
-        assert!(Snapshot::from_statusline("not json", NOW).is_none());
-        assert!(Snapshot::from_statusline(&input(""), NOW).is_none());
-        assert!(Snapshot::from_statusline(
-            &input(r#""five_hour":{"used_percentage":"x","resets_at":1}"#),
-            NOW
-        )
-        .is_none());
-    }
-
-    #[test]
-    fn an_expired_window_is_dropped() {
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""five_hour":{{"used_percentage":90,"resets_at":{}}}"#,
-                NOW - 1
-            )),
-            NOW - 100,
-        )
-        .unwrap();
-        assert!(s.limits(NOW).is_empty());
-    }
-
-    #[test]
-    fn a_gateway_spend_limit_reads_dollars_when_present() {
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""spend_limit":{{"used_percentage":62.8,"resets_at":{},"used_usd":314.12,"limit_usd":500,"period":"monthly"}}"#,
-                NOW + 86_400
-            )),
-            NOW,
-        )
-        .unwrap();
-        let l = &s.limits(NOW)[0];
-        assert_eq!((l.unit, l.period), (Unit::Dollars, LimitPeriod::Monthly));
-        assert_eq!((l.used, l.limit), (314.12, 500.0));
-    }
-
-    #[test]
-    fn a_gateway_spend_limit_falls_back_to_percent() {
-        let s = Snapshot::from_statusline(
-            &input(&format!(
-                r#""spend_limit":{{"used_percentage":62.8,"resets_at":{}}}"#,
-                NOW + 86_400
-            )),
-            NOW,
-        )
-        .unwrap();
-        let l = &s.limits(NOW)[0];
-        assert_eq!((l.unit, l.used, l.limit), (Unit::Percent, 62.8, 100.0));
-    }
-
-    #[test]
-    fn the_file_loads_into_a_snapshot() {
-        // Arrange
-        let dir = std::env::temp_dir().join(format!("aetop-limits-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = format!(
-            r#"{{"captured_at":{NOW},"five_hour":{{"used_percentage":5.0,"resets_at":{}}},"read":{{"five_hour":{NOW}}}}}"#,
-            NOW + 60
-        );
-        std::fs::write(snapshot_path(&dir), file).unwrap();
-
-        // Act
-        let loaded = load(&dir);
-
-        // Assert
-        let expected = Snapshot {
-            captured_at: NOW,
-            five_hour: Some(Window {
-                used_percentage: 5.0,
-                resets_at: NOW + 60,
-            }),
-            read: ReadTimes {
-                five_hour: Some(NOW),
-                ..ReadTimes::default()
-            },
-            ..Snapshot::default()
-        };
-        assert_eq!(loaded, Some(expected));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(load(&dir), None);
-    }
-
-    #[test]
-    fn a_snapshot_goes_stale_after_six_hours() {
-        let s = Snapshot {
-            captured_at: NOW,
-            ..Snapshot::default()
-        };
-        assert!(!s.is_stale(NOW + STALE_SECONDS));
-        assert!(s.is_stale(NOW + STALE_SECONDS + 1));
-    }
-
     #[test]
     fn nothing_known_is_an_empty_list() {
         let l = all_limits(&Sources::default(), &[], NOW, WeekStart::Monday);
@@ -1124,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_budgets_follow_the_snapshot() {
+    fn manual_budgets_are_limits() {
         let s = Sources {
             budgets: vec![(LimitPeriod::Monthly, 100.0), (LimitPeriod::Weekly, 30.0)],
             ..Sources::default()
@@ -1171,20 +743,6 @@ mod tests {
             timestamp,
             cost_usd,
             ..UsageEvent::default()
-        }
-    }
-
-    fn gateway_snapshot() -> Snapshot {
-        Snapshot {
-            captured_at: NOW - 60,
-            spend_limit: Some(Spend {
-                used_percentage: 10.0,
-                resets_at: NOW + 86_400,
-                used_usd: Some(10.0),
-                limit_usd: Some(100.0),
-                period: Some(LimitPeriod::Monthly),
-            }),
-            ..Snapshot::default()
         }
     }
 
@@ -1275,29 +833,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_cache_newer_than_the_statusline_spend_reading_wins() {
-        // The statusline last read the spend ten days ago.
-        let mut sn = gateway_snapshot();
-        sn.captured_at = NOW - 10 * 86_400;
-        let s = Sources {
-            snapshot: Some(sn),
-            account: cache(600, spend(500.0, Some(120.0)), None),
-            ..Sources::default()
-        };
-
-        let l = all_limits(&s, &[], NOW, WeekStart::Monday);
-
-        let monthly: Vec<_> = l
-            .iter()
-            .filter(|x| x.period == LimitPeriod::Monthly)
-            .collect();
-        assert_eq!(monthly.len(), 1);
-        assert_eq!(monthly[0].origin, Origin::Cached);
-        assert_eq!(monthly[0].limit, 500.0);
-        assert_eq!(monthly[0].used, 120.0);
-    }
-
-    #[test]
     fn a_stale_cached_spend_limit_is_used_when_no_budget_is_set() {
         let s = Sources {
             account: cache(48 * 3600, spend(500.0, Some(120.0)), None),
@@ -1313,34 +848,21 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_cached_window_fills_in_but_never_replaces_a_statusline_window() {
+    fn a_fresh_cached_window_is_a_limit() {
         let cached = Window {
             used_percentage: 70.0,
             resets_at: NOW + 3600,
         };
-        let mut s = Sources {
+        let s = Sources {
             account: cache(600, None, Some(cached)),
             ..Sources::default()
         };
 
         let filled = all_limits(&s, &[], NOW, WeekStart::Monday);
-        s.snapshot = Some(Snapshot {
-            captured_at: NOW,
-            five_hour: Some(Window {
-                used_percentage: 10.0,
-                resets_at: NOW + 7200,
-            }),
-            ..Snapshot::default()
-        });
-        let kept = all_limits(&s, &[], NOW, WeekStart::Monday);
 
         assert_eq!(
             (filled.len(), filled[0].origin, filled[0].used),
             (1, Origin::Cached, 70.0)
-        );
-        assert_eq!(
-            (kept.len(), kept[0].origin, kept[0].used),
-            (1, Origin::Measured, 10.0)
         );
     }
 
@@ -1353,6 +875,28 @@ mod tests {
             resets_at,
             read_at,
         }
+    }
+
+    #[test]
+    fn a_reading_replaces_an_older_cached_window_but_not_a_newer_one() {
+        // Arrange: the cache was fetched 600 s ago.
+        let cached = window_at(70.0, NOW + 3_600);
+        let with_reading = |read_at| Sources {
+            account: cache(600, None, Some(cached.clone())),
+            readings: vec![limit_row(
+                store::Window::FiveHour,
+                42.0,
+                read_at,
+                NOW + 3_600,
+            )],
+            ..Sources::default()
+        };
+        let used =
+            |read_at| all_limits(&with_reading(read_at), &[], NOW, WeekStart::Monday)[0].used;
+
+        // Act and assert
+        assert_eq!(used(NOW - 60), 42.0);
+        assert_eq!(used(NOW - 700), 70.0);
     }
 
     #[test]
@@ -1376,49 +920,6 @@ mod tests {
         assert_eq!(
             (l[0].period, l[0].used, l[0].origin),
             (LimitPeriod::FiveHour, 42.0, Origin::Reported("usage probe"))
-        );
-    }
-
-    #[test]
-    fn a_reading_replaces_an_older_statusline_window_but_not_a_newer_one() {
-        // Arrange
-        let statusline = |captured_at: i64| Snapshot {
-            captured_at,
-            five_hour: Some(Window {
-                used_percentage: 10.0,
-                resets_at: NOW + 3_600,
-            }),
-            ..Snapshot::default()
-        };
-        let readings = vec![limit_row(
-            store::Window::FiveHour,
-            42.0,
-            NOW - 60,
-            NOW + 3_600,
-        )];
-        let older = Sources {
-            snapshot: Some(statusline(NOW - 120)),
-            readings: readings.clone(),
-            ..Sources::default()
-        };
-        let newer = Sources {
-            snapshot: Some(statusline(NOW - 30)),
-            readings,
-            ..Sources::default()
-        };
-
-        // Act
-        let replaced = all_limits(&older, &[], NOW, WeekStart::Monday);
-        let kept = all_limits(&newer, &[], NOW, WeekStart::Monday);
-
-        // Assert
-        assert_eq!(
-            (replaced.len(), replaced[0].origin, replaced[0].used),
-            (1, Origin::Reported("usage probe"), 42.0)
-        );
-        assert_eq!(
-            (kept.len(), kept[0].origin, kept[0].used),
-            (1, Origin::Measured, 10.0)
         );
     }
 
@@ -1461,7 +962,7 @@ mod tests {
 
         assert_eq!(
             note,
-            Some("5 hour and weekly windows: not available for this plan (Pro and Max get them from a statusline, see docs/rate-limits-file-v1.md)")
+            Some("5 hour and weekly windows: no recent reading, run `aetop doctor`")
         );
     }
 
@@ -1481,24 +982,6 @@ mod tests {
     }
 
     #[test]
-    fn there_is_no_windows_note_when_a_window_is_known() {
-        let snap = Snapshot::from_statusline(
-            &input(&format!(
-                r#""five_hour":{{"used_percentage":1.0,"resets_at":{}}}"#,
-                NOW + 3600
-            )),
-            NOW,
-        );
-        let s = Sources {
-            snapshot: snap,
-            ..Sources::default()
-        };
-        let limits = all_limits(&s, &[], NOW, WeekStart::Monday);
-
-        assert_eq!(windows_note(&s, &limits), None);
-    }
-
-    #[test]
     fn the_json_names_the_plan_and_the_cache_age() {
         let s = Sources {
             account: cache(600, spend(500.0, None), None),
@@ -1514,50 +997,7 @@ mod tests {
         assert!(v["windows_note"]
             .as_str()
             .unwrap()
-            .contains("not available"));
-    }
-
-    #[test]
-    fn a_measured_monthly_limit_hides_the_cache_and_the_manual_monthly_budget() {
-        let s = Sources {
-            snapshot: Some(gateway_snapshot()),
-            budgets: vec![(LimitPeriod::Monthly, 100.0), (LimitPeriod::Weekly, 30.0)],
-            account: cache(600, spend(500.0, Some(120.0)), None),
-            rate_limited: Vec::new(),
-            history: Vec::new(),
-            readings: Vec::new(),
-        };
-
-        let l = all_limits(&s, &[], NOW, WeekStart::Monday);
-
-        let found: Vec<_> = l.iter().map(|x| (x.period, x.origin)).collect();
-        assert_eq!(
-            found,
-            vec![
-                (LimitPeriod::Monthly, Origin::Measured),
-                (LimitPeriod::Weekly, Origin::Manual)
-            ]
-        );
-        assert_eq!(monthly(&s, NOW), Monthly::Measured);
-    }
-
-    #[test]
-    fn a_newer_cache_beats_an_older_statusline_reading_even_when_the_cache_is_stale() {
-        // The statusline read the spend ten days ago, the cache 7 hours ago.
-        let mut sn = gateway_snapshot();
-        sn.captured_at = NOW - 10 * 86_400;
-        let s = Sources {
-            snapshot: Some(sn),
-            account: cache(7 * 3600, spend(500.0, Some(120.0)), None),
-            ..Sources::default()
-        };
-
-        let l = all_limits(&s, &[], NOW, WeekStart::Monday);
-
-        assert_eq!(l.len(), 1);
-        assert_eq!((l[0].origin, l[0].limit), (Origin::Cached, 500.0));
-        // The stale used amount stays as the floor.
-        assert_eq!(l[0].used, 120.0);
+            .contains("no recent reading"));
     }
 
     #[test]
@@ -1642,7 +1082,7 @@ mod tests {
     #[test]
     fn an_enterprise_account_shows_no_five_hour_or_weekly_window() {
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             account: enterprise(),
             budgets: vec![(LimitPeriod::Monthly, 1000.0)],
             ..Sources::default()
@@ -1659,7 +1099,7 @@ mod tests {
     #[test]
     fn an_enterprise_reading_of_only_windows_is_not_called_a_reset() {
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             account: enterprise(),
             ..Sources::default()
         };
@@ -1699,20 +1139,9 @@ mod tests {
     }
 
     #[test]
-    fn a_manual_budget_beside_a_gateway_limit_is_reported_with_both_amounts() {
-        let s = Sources {
-            snapshot: Some(gateway_snapshot()),
-            budgets: vec![(LimitPeriod::Monthly, 50.0)],
-            ..Sources::default()
-        };
-
-        assert_eq!(manual_beside_detected(&s, NOW), Some((50.0, 100.0)));
-    }
-
-    #[test]
     fn a_manual_budget_equal_to_the_detected_one_is_not_reported() {
         let s = Sources {
-            snapshot: Some(gateway_snapshot()),
+            account: cache(600, spend(100.0, None), None),
             budgets: vec![(LimitPeriod::Monthly, 100.0)],
             ..Sources::default()
         };
@@ -1752,40 +1181,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cache_fetched_after_the_statusline_reading_replaces_its_window() {
-        let snap = Snapshot {
-            captured_at: NOW - 2 * 86_400,
-            seven_day: Some(window_at(20.0, NOW + 86_400)),
-            ..Snapshot::default()
-        };
-        let newer = Sources {
-            snapshot: Some(snap.clone()),
-            account: cache_at(NOW - 60, None, None, Some(window_at(85.0, NOW + 86_400))),
-            ..Sources::default()
-        };
-        let older = Sources {
-            snapshot: Some(Snapshot {
-                captured_at: NOW,
-                ..snap
-            }),
-            account: cache_at(NOW - 60, None, None, Some(window_at(85.0, NOW + 86_400))),
-            ..Sources::default()
-        };
-
-        let replaced = all_limits(&newer, &[], NOW, WeekStart::Monday);
-        let kept = all_limits(&older, &[], NOW, WeekStart::Monday);
-
-        assert_eq!(
-            (replaced.len(), replaced[0].origin, replaced[0].used),
-            (1, Origin::Cached, 85.0)
-        );
-        assert_eq!(
-            (kept.len(), kept[0].origin, kept[0].used),
-            (1, Origin::Measured, 20.0)
-        );
-    }
-
-    #[test]
     fn the_summary_names_the_cache_age_and_the_missing_windows() {
         let s = Sources {
             account: cache(600, spend(500.0, Some(120.0)), None),
@@ -1799,7 +1194,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("fetched by Claude Code 10m ago"), "{text}");
-        assert!(text.contains("not available for this plan"), "{text}");
+        assert!(text.contains("no recent reading"), "{text}");
     }
 
     #[test]
@@ -1890,21 +1285,6 @@ mod tests {
     }
 
     #[test]
-    fn the_statusline_gateway_amount_is_compared_too() {
-        let s = Sources {
-            snapshot: Some(gateway_snapshot()),
-            ..Sources::default()
-        };
-
-        let c = compare_billed(&s, &[cost(NOW - 120, 4.0)], NOW)
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(c.billed_usd, 10.0);
-        assert_eq!(c.local_estimate_usd, 4.0);
-    }
-
-    #[test]
     fn the_cached_used_amount_counts_from_the_utc_month_not_the_local_one() {
         let month_start = utc_month_bounds(NOW).0;
         let s = Sources {
@@ -1950,63 +1330,6 @@ mod tests {
         assert_eq!(c.local_estimate_usd, 3.0);
     }
 
-    #[test]
-    fn the_statusline_amount_wins_over_the_cache_only_when_monthly_and_usable() {
-        let cached = |s: &mut Sources| {
-            s.account = cache(60, None, None);
-            s.account.cache.as_mut().unwrap().billed =
-                SpendFigure::from_usd(Some(500.0), Some(77.0), NOW - 60);
-        };
-        let mut both = Sources {
-            snapshot: Some(gateway_snapshot()),
-            ..Sources::default()
-        };
-        cached(&mut both);
-        let billed = |s: &Sources| compare_billed(s, &[], NOW).unwrap().unwrap().billed_usd;
-
-        assert_eq!(billed(&both), 10.0);
-
-        let weekly = both
-            .snapshot
-            .as_mut()
-            .unwrap()
-            .spend_limit
-            .as_mut()
-            .unwrap();
-        weekly.period = Some(LimitPeriod::Weekly);
-        assert_eq!(billed(&both), 77.0);
-
-        let mut no_used = both.clone();
-        let sp = no_used
-            .snapshot
-            .as_mut()
-            .unwrap()
-            .spend_limit
-            .as_mut()
-            .unwrap();
-        sp.period = Some(LimitPeriod::Monthly);
-        sp.used_usd = None;
-        assert_eq!(billed(&no_used), 77.0);
-
-        let mut ended = both.clone();
-        let sp = ended
-            .snapshot
-            .as_mut()
-            .unwrap()
-            .spend_limit
-            .as_mut()
-            .unwrap();
-        sp.period = Some(LimitPeriod::Monthly);
-        sp.resets_at = NOW;
-        assert_eq!(billed(&ended), 77.0);
-
-        let mut old = both.clone();
-        let snap = old.snapshot.as_mut().unwrap();
-        snap.captured_at = utc_month_bounds(NOW).0 - 1;
-        snap.spend_limit.as_mut().unwrap().period = Some(LimitPeriod::Monthly);
-        assert_eq!(billed(&old), 77.0);
-    }
-
     // Why no limit is shown, the crossings and the comparison in the outputs.
 
     const HOUR: i64 = 3600;
@@ -2018,12 +1341,13 @@ mod tests {
         }
     }
 
-    fn window_snapshot(resets_in: i64) -> Snapshot {
-        Snapshot {
-            captured_at: NOW - 60,
-            five_hour: Some(window_at(50.0, NOW + resets_in)),
-            ..Snapshot::default()
-        }
+    fn window_readings(resets_in: i64) -> Vec<LimitRow> {
+        vec![limit_row(
+            store::Window::FiveHour,
+            50.0,
+            NOW - 60,
+            NOW + resets_in,
+        )]
     }
 
     #[test]
@@ -2032,11 +1356,11 @@ mod tests {
             fetched_at: NOW - 7 * HOUR,
             ..crate::plan::UsageCache::default()
         };
-        let cases: [(Sources, Option<Reason>, &str); 11] = [
+        let cases: [(Sources, Option<Reason>, &str); 8] = [
             (
                 Sources { account: max_plan(None), ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`",
             ),
             (
                 Sources::default(),
@@ -2046,27 +1370,17 @@ mod tests {
             (
                 Sources { account: max_plan(Some(stale_cache)), ..Sources::default() },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
-            ),
-            (
-                Sources { snapshot: Some(window_snapshot(0)), ..Sources::default() },
-                Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::RateLimitedSeen),
-                "Claude Code was rate limited, yet it reports no limit: no statusline has written the shared limits file yet (see docs/rate-limits-file-v1.md)",
+                "Claude Code was rate limited, yet it reports no limit: run `aetop setup` and then `aetop doctor`",
             ),
             (
                 Sources { rate_limited: vec![NOW - 60], ..Sources::default() },
                 Some(Reason::CapUnknown),
                 "cap not reported by Claude Code on this login",
-            ),
-            (
-                Sources { snapshot: Some(window_snapshot(0)), rate_limited: vec![NOW - 60], ..Sources::default() },
-                Some(Reason::WindowsReset),
-                "the windows of the last reading have reset: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
             ),
             (
                 Sources {
@@ -2078,20 +1392,15 @@ mod tests {
                     ..Sources::default()
                 },
                 Some(Reason::Stale),
-                "the last limit reading is over 6 hours old and is not used: no statusline has written the shared limits file since (see docs/rate-limits-file-v1.md)",
+                "the last limit reading is over 6 hours old and is not used: run `aetop doctor` to see why no newer one arrived",
             ),
             (
                 Sources { account: max_plan(None), rate_limited: vec![NOW - RATE_LIMIT_RECENT_SECONDS - 1], ..Sources::default() },
                 Some(Reason::NoReading),
-                "no limit reading yet: no statusline has written the shared limits file (see docs/rate-limits-file-v1.md)",
+                "no limit reading yet: run `aetop setup` and then `aetop doctor`",
             ),
             (
-                Sources { snapshot: Some(window_snapshot(3600)), ..Sources::default() },
-                None,
-                "",
-            ),
-            (
-                Sources { snapshot: Some(gateway_snapshot()), ..Sources::default() },
+                Sources { readings: window_readings(3600), ..Sources::default() },
                 None,
                 "",
             ),
@@ -2118,26 +1427,19 @@ mod tests {
             Reason::NoReading,
             Reason::Stale,
             Reason::CapUnknown,
-            Reason::WindowsReset,
             Reason::RateLimitedSeen,
         ]
         .map(Reason::key);
         assert_eq!(
             keys,
-            [
-                "no-reading",
-                "stale",
-                "cap-unknown",
-                "windows-reset",
-                "rate-limited-seen"
-            ]
+            ["no-reading", "stale", "cap-unknown", "rate-limited-seen"]
         );
     }
 
     #[test]
     fn a_rate_limit_time_gets_its_own_line_even_when_a_limit_is_known() {
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             rate_limited: vec![NOW - 600, NOW - 60],
             ..Sources::default()
         };
@@ -2183,7 +1485,7 @@ mod tests {
     fn the_summary_lists_when_50_80_and_100_percent_are_crossed_for_each_limit() {
         crate::tz::set(crate::tz::Zone::Utc);
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             ..Sources::default()
         };
 
@@ -2191,7 +1493,7 @@ mod tests {
 
         let line = text
             .lines()
-            .find(|l| l.contains("five hour crossings (measured):"))
+            .find(|l| l.contains("five hour crossings (reported):"))
             .unwrap_or_else(|| panic!("{text}"));
         // The window began 4 hours before NOW and ends 1 hour after it, and 50
         // percent of it is used, so 50 percent is crossed at NOW.
@@ -2199,7 +1501,7 @@ mod tests {
         assert_eq!(
             line.trim(),
             format!(
-                "five hour crossings (measured): 50% crossed about {}, 80% not before the period ends {end}, 100% not before the period ends {end}",
+                "five hour crossings (reported): 50% crossed about {}, 80% not before the period ends {end}, 100% not before the period ends {end}",
                 at(NOW),
                 end = at(NOW + HOUR)
             )
@@ -2270,7 +1572,7 @@ mod tests {
     #[test]
     fn every_limit_in_the_json_carries_three_thresholds() {
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             ..Sources::default()
         };
 
@@ -2298,7 +1600,7 @@ mod tests {
             ..Sources::default()
         };
         let window = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             ..Sources::default()
         };
         let events = [
@@ -2330,7 +1632,7 @@ mod tests {
     fn the_json_gives_every_limit_a_series_by_its_unit() {
         crate::tz::set(crate::tz::Zone::Utc);
         let s = Sources {
-            snapshot: Some(window_snapshot(3600)),
+            readings: window_readings(3600),
             budgets: vec![(LimitPeriod::Monthly, 100.0), (LimitPeriod::Weekly, 40.0)],
             ..Sources::default()
         };

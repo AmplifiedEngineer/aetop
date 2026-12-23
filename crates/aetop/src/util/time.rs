@@ -21,43 +21,48 @@ pub trait Clock: Send + Sync {
     fn now_secs(&self) -> i64;
 }
 
-/// The shared handle the collector and its threads read the time through.
-pub type SharedClock = std::sync::Arc<dyn Clock>;
+/// The clock the collector and its threads read the time through.
+#[derive(Clone)]
+pub enum SharedClock {
+    Wall,
+    /// Seconds since the instant given, which no clock change moves. It
+    /// measures how long something has lasted, not what time it is.
+    Monotonic(std::time::Instant),
+    #[cfg(test)]
+    Fixed(i64),
+    #[cfg(test)]
+    Fake(std::sync::Arc<FakeClock>),
+}
 
-/// The wall clock.
-pub struct SystemClock;
+impl SharedClock {
+    pub fn monotonic() -> Self {
+        Self::Monotonic(std::time::Instant::now())
+    }
+}
 
-impl Clock for SystemClock {
+impl Clock for SharedClock {
     fn now_secs(&self) -> i64 {
-        now_secs()
+        match self {
+            Self::Wall => now_secs(),
+            Self::Monotonic(since) => i64::try_from(since.elapsed().as_secs()).unwrap_or(i64::MAX),
+            #[cfg(test)]
+            Self::Fixed(secs) => *secs,
+            #[cfg(test)]
+            Self::Fake(clock) => clock.now_secs(),
+        }
     }
 }
 
-/// Seconds since this clock was made, read from a source that no clock change
-/// moves. It measures how long something has lasted, not what time it is.
-pub struct MonotonicClock(std::time::Instant);
-
-impl MonotonicClock {
-    pub fn new() -> Self {
-        Self(std::time::Instant::now())
-    }
-}
-
-impl Default for MonotonicClock {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Clock for MonotonicClock {
-    fn now_secs(&self) -> i64 {
-        i64::try_from(self.0.elapsed().as_secs()).unwrap_or(i64::MAX)
+#[cfg(test)]
+impl From<std::sync::Arc<FakeClock>> for SharedClock {
+    fn from(clock: std::sync::Arc<FakeClock>) -> Self {
+        Self::Fake(clock)
     }
 }
 
 /// A clock a test sets and moves by hand.
 #[cfg(test)]
-pub(crate) struct FakeClock(std::sync::atomic::AtomicI64);
+pub struct FakeClock(std::sync::atomic::AtomicI64);
 
 #[cfg(test)]
 impl FakeClock {
@@ -80,7 +85,7 @@ impl Clock for FakeClock {
 /// A clock that never moves, for a test that only needs some timestamp.
 #[cfg(test)]
 pub(crate) fn fixed(secs: i64) -> SharedClock {
-    FakeClock::at(secs)
+    SharedClock::Fixed(secs)
 }
 
 /// `secs` since the unix epoch as `YYYY-MM-DDTHH:MM:SSZ` (UTC), for logs a

@@ -19,7 +19,7 @@ use std::time::Duration;
 /// 3 the one-row `machine` table, 4 the `session_account_spans` table, 5 the
 /// sync tables and the `usage_events_all` view, 6 the `request_id` column, 7 the
 /// `session_state` table, 8 the `limits` table, 9 the `agent` column of
-/// `telemetry_requests`). A database without the row counts as version 0 and
+/// `telemetry_requests`, 10 the `agent` column of synced rows). A database without the row counts as version 0 and
 /// is stamped on open.
 pub const SCHEMA_VERSION: i64 = 10;
 
@@ -96,9 +96,7 @@ pub fn open_db(path: &Path) -> Result<Connection, String> {
     }
     make_db_file_private(path)?;
     let conn = open_prepared(path)?;
-    if let Some(parent) = path.parent() {
-        super::machine_rows::adopt_local_machine(&conn, parent)?;
-    }
+    super::machine_rows::adopt_local_machine(&conn)?;
     Ok(conn)
 }
 
@@ -164,7 +162,6 @@ fn open_prepared(path: &Path) -> Result<Connection, String> {
         BUSY_TIMEOUT,
     )
     .map_err(|e| format!("failed to create the session accounts table: {e}"))?;
-    super::session_account::copy_legacy_rows(&conn)?;
     retry_busy(
         || conn.execute_batch(super::account_move::SCHEMA_SQL),
         BUSY_TIMEOUT,
@@ -457,12 +454,17 @@ pub fn clear_backfilled_files(conn: &Connection) -> Result<(), String> {
 }
 
 /// Empties the usage history in one transaction: the events, the tool
-/// events and the read progress, so the next ingest reads every transcript
+/// events, the read progress and the sync push mark, so the next ingest reads every transcript
 /// again like a first run. Settings, the budget, the limit readings, the
 /// account names, the account moves and the telemetry rows stay, and a move
 /// labels its events again when they are read. A reader sees the history
 /// before the call or none of it, never a part.
+///
+/// Destructive: rows whose transcript is gone cannot be read again, so the
+/// store is copied to its `backups` folder first and a failed copy stops
+/// the reset.
 pub fn reset_usage(conn: &Connection) -> Result<(), String> {
+    back_up_before_reset(conn)?;
     let tx = crate::util::store::Transaction::new_unchecked(
         conn,
         crate::util::store::TransactionBehavior::Immediate,
@@ -476,12 +478,72 @@ pub fn reset_usage(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("failed to commit the usage reset: {e}"))
 }
 
-/// The tables `reset_usage` empties: the history and where its reading got to.
-const RESET_TABLES: [&str; 4] = [
+const RESET_BACKUPS_DIR: &str = "backups";
+const RESET_BACKUP_PREFIX: &str = "usage-before-reset-";
+const RESET_BACKUP_SUFFIX: &str = ".db";
+/// How many reset copies stay; the oldest go first.
+const RESET_BACKUPS_KEPT: usize = 5;
+
+/// Copies the store next to itself, owner-only. An empty history is not
+/// copied, so repeated resets never push out a copy that holds data.
+fn back_up_before_reset(conn: &Connection) -> Result<(), String> {
+    let fail = |e: String| format!("failed to back up the usage history, nothing was deleted: {e}");
+    let has_history: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM usage_events)
+                 OR EXISTS(SELECT 1 FROM tool_invocation_events)",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| fail(e.to_string()))?;
+    let Some(db) = conn.path().filter(|p| has_history && !p.is_empty()) else {
+        return Ok(());
+    };
+    let dir = Path::new(db).with_file_name(RESET_BACKUPS_DIR);
+    ensure_private_dir(&dir).map_err(|e| fail(e.to_string()))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let backup = dir.join(format!("{RESET_BACKUP_PREFIX}{stamp}{RESET_BACKUP_SUFFIX}"));
+    // Made first so the copy is never readable by others; VACUUM INTO accepts
+    // an empty file.
+    make_db_file_private(&backup).map_err(fail)?;
+    if let Err(e) = conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()]) {
+        let _ = std::fs::remove_file(&backup);
+        return Err(fail(e.to_string()));
+    }
+    prune_reset_backups(&dir);
+    Ok(())
+}
+
+fn prune_reset_backups(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut copies: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with(RESET_BACKUP_PREFIX) && n.ends_with(RESET_BACKUP_SUFFIX)
+            })
+        })
+        .collect();
+    copies.sort();
+    let excess = copies.len().saturating_sub(RESET_BACKUPS_KEPT);
+    for old in copies.into_iter().take(excess) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// The tables `reset_usage` empties: the history, where its reading got to and
+/// the sync push mark, which names row numbers that start again at 1.
+const RESET_TABLES: [&str; 5] = [
     "usage_events",
     "tool_invocation_events",
     "usage_backfill_files",
     "usage_watermarks",
+    "sync_watermarks",
 ];
 
 /// The newest usage timestamp stored for an agent, or 0.
@@ -833,48 +895,6 @@ mod tests {
     }
 
     #[test]
-    fn a_version_3_database_upgrades_to_4_with_its_rows_and_spans_copied() {
-        // Arrange: a database as version 3 left it, with a session account row.
-        let path = scratch_dir("usage-schema-v3").join("usage.db");
-        let conn = open_db(&path).unwrap();
-        conn.execute_batch(
-            "INSERT INTO usage_events (event_id, timestamp, session_id, account, model, effort,
-                 repo, branch, input_tokens, output_tokens, cache_creation_tokens,
-                 cache_read_tokens, cost_usd)
-             VALUES ('e', 1, 's', 'a', 'm', '', 'r', 'b', 1, 1, 0, 0, 0.5);
-             INSERT INTO session_accounts VALUES ('s', 'token:aaaa1111');
-             DROP TABLE session_account_spans;
-             DELETE FROM usage_watermarks WHERE source = 'session-account-spans-copied';
-             UPDATE meta SET value = '3' WHERE key = 'schema_version';",
-        )
-        .unwrap();
-        drop(conn);
-
-        // Act
-        let conn = open_db(&path).unwrap();
-        let again = open_db(&path).unwrap();
-
-        // Assert
-        assert_eq!(
-            stored_schema_version(&path),
-            Some(SCHEMA_VERSION.to_string())
-        );
-        let count = |c: &Connection, table: &str| -> i64 {
-            c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
-                .unwrap()
-        };
-        assert_eq!(count(&conn, "usage_events"), 1);
-        assert_eq!(count(&conn, "session_account_spans"), 1);
-        assert_eq!(count(&again, "session_account_spans"), 1);
-        assert_eq!(
-            crate::session_account::of_session_at(&conn, "s", 5)
-                .unwrap()
-                .as_deref(),
-            Some("token:aaaa1111")
-        );
-    }
-
-    #[test]
     fn a_version_4_database_upgrades_to_5_with_its_rows_and_gains_the_sync_tables() {
         // Arrange: a database as version 4 left it, without the sync objects.
         let path = scratch_dir("usage-schema-v4").join("usage.db");
@@ -1183,6 +1203,7 @@ mod tests {
              INSERT INTO tool_invocation_events VALUES ('t', 1, 's', 'a', 'skill', 'n', '');
              INSERT INTO usage_backfill_files VALUES ('/f', 1);
              INSERT INTO usage_watermarks VALUES ('claude-code', 5);
+             INSERT INTO sync_watermarks VALUES ('usage_events', 1000);
              INSERT INTO account_names (key, name) VALUES ('k', 'Work');",
         )
         .unwrap();
@@ -1200,6 +1221,77 @@ mod tests {
             assert_eq!(count(table), 0, "{table}");
         }
         assert_eq!(count("account_names"), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reset_keeps_a_copy_of_the_history_it_deletes() {
+        // Arrange
+        let dir = scratch_dir("usage-reset-backup");
+        let conn = open_db(&dir.join("usage.db")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tool_invocation_events VALUES ('t', 1, 's', 'a', 'skill', 'n', '');",
+        )
+        .unwrap();
+
+        // Act
+        reset_usage(&conn).unwrap();
+        reset_usage(&conn).unwrap();
+
+        // Assert
+        let copies: Vec<_> = fs::read_dir(dir.join(RESET_BACKUPS_DIR))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(copies.len(), 1, "an empty store is not copied again");
+        let copy = Connection::open(&copies[0]).unwrap();
+        let rows: i64 = copy
+            .query_row("SELECT COUNT(*) FROM tool_invocation_events", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_the_oldest_reset_copies_are_pruned() {
+        // Arrange
+        let dir = scratch_dir("usage-reset-prune");
+        fs::create_dir_all(&dir).unwrap();
+        let name = |n: usize| format!("{RESET_BACKUP_PREFIX}{n}{RESET_BACKUP_SUFFIX}");
+        for n in 0..=RESET_BACKUPS_KEPT {
+            fs::write(dir.join(name(n)), b"").unwrap();
+        }
+        fs::write(dir.join("settings.json.bak"), b"").unwrap();
+
+        // Act
+        prune_reset_backups(&dir);
+
+        // Assert
+        assert!(!dir.join(name(0)).exists());
+        assert!((1..=RESET_BACKUPS_KEPT).all(|n| dir.join(name(n)).exists()));
+        assert!(dir.join("settings.json.bak").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reset_deletes_nothing_when_the_copy_fails() {
+        // Arrange: a file where the backup folder goes.
+        let dir = scratch_dir("usage-reset-no-backup");
+        let conn = open_db(&dir.join("usage.db")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tool_invocation_events VALUES ('t', 1, 's', 'a', 'skill', 'n', '');",
+        )
+        .unwrap();
+        fs::write(dir.join(RESET_BACKUPS_DIR), b"").unwrap();
+
+        // Act
+        let result = reset_usage(&conn);
+
+        // Assert
+        assert!(result.is_err());
+        assert!(has_tool_event(&conn, "t").unwrap());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1280,7 +1372,6 @@ mod tests {
                 "machine",
                 "meta",
                 "session_account_spans",
-                "session_accounts",
                 "session_state",
                 "sync_cursors",
                 "sync_state",

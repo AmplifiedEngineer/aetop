@@ -224,6 +224,9 @@ pub fn ingest_claude(
     }
     let mut stats = IngestStats::default();
     let mut rest = files.as_slice();
+    // A file that could not be opened stays unfinished, so a later run reads it.
+    // One that is gone, like a dangling link, has nothing left to read.
+    let mut unread = false;
     while !rest.is_empty() {
         let mut take = 0;
         let mut bytes = 0;
@@ -240,6 +243,10 @@ pub fn ingest_claude(
             .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;
         write_events(&tx, events, account, name, 0, &mut stats)?;
         for (f, mtime, _) in batch {
+            if std::fs::File::open(f).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                unread = true;
+                continue;
+            }
             db::record_backfilled_file(&tx, &f.to_string_lossy(), *mtime)?;
         }
         tx.commit()
@@ -248,6 +255,9 @@ pub fn ingest_claude(
         if !on_batch(done, total) {
             return Ok(stats);
         }
+    }
+    if unread {
+        return Ok(stats);
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .map_err(|e| format!("failed to begin ingest transaction: {e}"))?;
@@ -386,8 +396,7 @@ mod tests {
         )
         .unwrap();
         let conn = db::open_db(&dir.join("usage.db")).unwrap();
-        crate::session_account::record(&dir, "s1", Some("token:aaaa1111"), 0);
-        crate::session_account::import(&conn, &dir).unwrap();
+        crate::session_account::add_span(&conn, "s1", "token:aaaa1111", 0);
 
         ingest(
             &ClaudeCodeSource::new(dir.join("projects")),
@@ -501,9 +510,8 @@ mod tests {
         // Arrange: events at 100, 200, 300 and 400 and spans A from 0, B from 250.
         let dir = scratch_dir("usage-span-labels");
         let conn = db::open_db(&dir.join("usage.db")).unwrap();
-        crate::session_account::record(&dir, "sx", Some("token:aaaa1111"), 0);
-        crate::session_account::record(&dir, "sx", Some("token:bbbb2222"), 250);
-        crate::session_account::import(&conn, &dir).unwrap();
+        crate::session_account::add_span(&conn, "sx", "token:aaaa1111", 0);
+        crate::session_account::add_span(&conn, "sx", "token:bbbb2222", 250);
         let usage = [100, 200, 300, 400]
             .map(|t| {
                 let mut event = usage(&format!("u{t}"), t, 0.5);
@@ -807,6 +815,28 @@ mod tests {
         .unwrap();
         assert_eq!(calls, 0);
         assert_eq!(count(&conn, "usage_events"), TOTAL as i64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_transcript_link_does_not_keep_the_backfill_open() {
+        // Arrange
+        let (root, source) = transcripts("usage-batched-dangling", 2);
+        std::os::unix::fs::symlink(root.join("gone"), root.join("proj0/dangling.jsonl")).unwrap();
+        let conn = db::open_db(&scratch_dir("usage-dangling-db").join("usage.db")).unwrap();
+
+        // Act
+        ingest_claude(
+            &source,
+            "a",
+            &conn,
+            &mut SourceProgress::default(),
+            &mut |_, _| true,
+        )
+        .unwrap();
+
+        // Assert
+        assert!(db::get_watermark(&conn, "backfill-complete:claude-code").unwrap() > 0);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ╭╭─┤Sessions├──────────────────────────────────────────────────────────────────order: activity  UTC╮
 │state   session  repo         branch             last  ctx    cost                                │
-│working ws-worki alpha        feat/x             now   23k    $0.75                               │
-│stopped ws-stopp beta         main               1h    23k    $0.75                               │
+│working ws-worki alpha        feat/x             now   23k    $0.05                               │
+│stopped ws-stopp beta         main               1h    23k    $0.05                               │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

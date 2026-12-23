@@ -42,8 +42,9 @@ pub fn salted_hash(salt: &str, domain: Domain, value: &str) -> String {
     to_hex(&hasher.finalize()[..HASH_BYTES])
 }
 
-/// A fresh salt: 16 random bytes as hex. std seeds every `RandomState` from the
-/// operating system, so no random-number crate is needed.
+/// A fresh salt: 16 random bytes as hex. std seeds `RandomState` from the
+/// operating system once per thread and steps the key for each new one, which
+/// is enough for a salt without a random-number crate.
 pub fn random_salt() -> String {
     let mut bytes = [0u8; SALT_BYTES];
     for chunk in bytes.chunks_mut(WORD_BYTES) {

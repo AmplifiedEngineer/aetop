@@ -8,9 +8,6 @@ use clap::Subcommand;
 /// `aetop` subcommands.
 #[derive(Subcommand, Debug, Clone)]
 pub enum UsageCommand {
-    /// Warm the usage store in the background (run by the `usage-warm` hook)
-    #[command(hide = true)]
-    Warm,
     /// Run the local OpenTelemetry receiver in the foreground
     ///
     /// Listens on 127.0.0.1 only (default port 47328, chosen once and then kept; the
@@ -24,8 +21,7 @@ pub enum UsageCommand {
     /// last heartbeat or telemetry request, so a status check does not keep it alive.
     /// Use `--idle-seconds 0` to keep it running in a tmux window. Sessions that sent no
     /// telemetry are read from transcripts as before. When the settings that `setup` wrote point at it and
-    /// none runs, aetop commands and hooks start one that stops after the idle time
-    /// (see `docs/internals/04-usage-dashboard.md`).
+    /// none runs, the session hooks start one that stops after the idle time.
     ///
     /// Example: `aetop collect --idle-seconds 3600`
     Collect {
@@ -42,7 +38,7 @@ pub enum UsageCommand {
     /// disabled it in your Claude Code settings, or off because nothing sets it) with a one-line
     /// fix, then the pid, port, idle limit, how many telemetry rows are stored
     /// (API requests, tool calls, API errors, metric points), the retention limits, and the time of the newest
-    /// event. Like most aetop commands it can start the collector first. It never prints the token. With `--json` it
+    /// event. It never prints the token. With `--json` it
     /// prints the same as JSON. Exit code 0 whether or not a receiver runs.
     ///
     /// Example: `aetop status --json`
@@ -58,7 +54,7 @@ pub enum UsageCommand {
     /// go. One that does not answer is killed, but only after checking that
     /// the process is really the aetop collector. Prints `stopped`, or
     /// `not running` with exit code 0 when no collector runs. The next
-    /// aetop command or session starts a new one. A collector from
+    /// session starts a new one. A collector from
     /// 0.38.0 or older holds no lock, so this does not see it.
     ///
     /// Example: `aetop stop`
@@ -66,17 +62,15 @@ pub enum UsageCommand {
     /// Show where aetop can read your usage limits on this machine
     ///
     /// Lists which sources exist: the plan fields and cached usage numbers
-    /// in the Claude Code config file (`~/.claude.json`), the statusline
-    /// reading and the manual `usage.budget.*` keys. It prints field names,
+    /// in the Claude Code config file (`~/.claude.json`), the stored
+    /// readings and the manual `usage.budget.*` keys. It prints field names,
     /// ages, the plan label, the window percentages and the manual budget
     /// amounts, and never an email, name, id, organization or token. Run it
     /// on a machine where the limits look wrong and share the output. Add
     /// `--raw` to also print the values of six plan fields (billing type,
     /// organization type, seat tier, the two rate limit tiers and the extra
     /// usage flag) and the numbers behind each choice: the cache fetch time as
-    /// written, the type of each cache field, and the monthly amount used
-    /// against the reported limit and your budget, in dollars. It also says
-    /// what the statusline budget line will show. It only reads files and
+    /// written and the type of each cache field. It only reads files and
     /// creates nothing.
     ///
     /// Example: `aetop doctor --raw`
@@ -141,11 +135,9 @@ pub enum UsageCommand {
     /// `~/.claude/settings.json`, and the `notify` program into Codex's
     /// `~/.codex/config.toml`. Every change is recorded so `aetop uninstall`
     /// can put it back. Without `--harness` it asks which harness to set up.
-    /// It also asks before it replaces a telemetry endpoint you set, before it
-    /// replaces another program Codex runs at the end of a turn, and whether
-    /// limits may be fetched with your login token. `--yes` answers with the
-    /// default, which never replaces an endpoint or a program and never allows
-    /// the token.
+    /// It also asks before it replaces a telemetry endpoint you set and before it
+    /// replaces another program Codex runs at the end of a turn. `--yes` answers with the
+    /// default, which never replaces an endpoint or a program.
     ///
     /// Example: `aetop setup --harness claude`
     Setup {

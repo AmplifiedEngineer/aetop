@@ -16,12 +16,13 @@ use ratatui::Frame;
 const CONFIRM: [KeyCode; 2] = [KeyCode::Char('y'), KeyCode::Char('Y')];
 
 const WIDTH: u16 = 60;
-const HEIGHT: u16 = 8;
+const HEIGHT: u16 = 9;
 
 /// What the window says, one line each.
-const BODY: [&str; 4] = [
+const BODY: [&str; 5] = [
     "Delete the stored usage history and read it again from the",
-    "session transcripts, as on a first run?",
+    "session transcripts? Older usage with no transcript left",
+    "is lost. A copy is saved in ~/.ae/aetop/backups first.",
     "The budget, the limit readings, the account names and the",
     "layout stay.",
 ];

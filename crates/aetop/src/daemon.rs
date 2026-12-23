@@ -38,7 +38,7 @@ const RETRY_PAUSE: Duration = Duration::from_millis(50);
 const INCOMPLETE_HOLDER_WAIT: Duration = Duration::from_secs(1);
 
 /// What to do when telemetry points at the collector and none runs: the
-/// commands and the session hook start it (`ensure`), so no service is needed.
+/// session hooks start it (`ensure`), so no service is needed.
 pub const START_HINT: &str = "aetop collect";
 
 /// Test-only: the respawn stamp window in seconds, so a test can let every
@@ -465,6 +465,19 @@ mod unix {
         }
     }
     const LOG_FILE: &str = "collector.log";
+    /// A log past this size is emptied at the next collector start.
+    const MAX_LOG_BYTES: u64 = 1024 * 1024;
+    /// What a hook's environment holds about its own session, which a long
+    /// running collector must not keep or hand to its probes. One of them is a
+    /// login header for telemetry.
+    const SESSION_VARS: [&str; 6] = [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SSE_PORT",
+        "CLAUDE_PROJECT_DIR",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+    ];
 
     /// Starts a collector process.
     pub trait Spawner: Sync {
@@ -587,7 +600,13 @@ mod unix {
             let mut options = std::fs::OpenOptions::new();
             options.create(true).append(true);
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, super::LOCK_MODE);
-            options.open(dir.join(LOG_FILE))?
+            let path = dir.join(LOG_FILE);
+            let too_big = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG_BYTES);
+            let file = options.open(path)?;
+            if too_big {
+                file.set_len(0)?;
+            }
+            file
         };
         let mut cmd = std::process::Command::new(exe);
         cmd.arg("collect")
@@ -595,7 +614,7 @@ mod unix {
             .stdout(std::process::Stdio::null())
             .stderr(log)
             .current_dir(dir);
-        for var in TEST_VARS {
+        for var in TEST_VARS.into_iter().chain(SESSION_VARS) {
             cmd.env_remove(var);
         }
         cmd.process_group(0);
@@ -672,7 +691,7 @@ mod unix {
         }
     }
 
-    /// Takes the stamp (unless the caller already did), retires a lockless older collector, spawns, and with
+    /// Takes the stamp (unless the caller already did), spawns, and with
     /// a `wait` polls until the new one holds the lock and listens.
     fn spawn(
         paths: &Paths,
@@ -685,7 +704,6 @@ mod unix {
         if !stamped && !take_stamp(paths, deps.window, crate::util::time::now_secs()) {
             return Ensured::Down;
         }
-        retire_lockless(paths, opts.stop_budget, deps);
         if deps.spawner.spawn(exe, paths).is_err() {
             return Ensured::Down;
         }
@@ -700,25 +718,6 @@ mod unix {
             done
         } else {
             Ensured::Down
-        }
-    }
-
-    /// A collector from 0.38.0 or older holds no lock and has no shutdown
-    /// route: when one answers with the header on the recorded port, it gets
-    /// `SIGTERM` after the pid checks, and the port gets `budget` to close.
-    /// It runs only after a stamp was taken, so once per stamp window.
-    fn retire_lockless(paths: &Paths, budget: Duration, deps: &Deps) {
-        let Some(state) = recorded(paths).filter(|s| s.pid != 0) else {
-            return;
-        };
-        let lockless = state.pid != std::process::id()
-            && pid_alive(state.pid)
-            && probe(deps, state.port) == Probe::Collector
-            && deps.process.is_aetop(state.pid)
-            // A collector that took the lock since is not lockless.
-            && lock_state(paths) == LockState::Free;
-        if lockless && deps.process.signal(state.pid, Signal::TERM) {
-            within(budget, || !answers(deps, state.port));
         }
     }
 
@@ -1036,7 +1035,6 @@ mod tests {
         use super::{lock_frees_soon, seed_stamp};
         use crate::collector::tests::Running;
         use crate::collector::{read_state, State};
-        use crate::receiver::bind;
         use crate::util::scratch_dir;
         use crate::util::scratch_paths as paths;
         use crate::util::within;
@@ -1212,17 +1210,6 @@ mod tests {
                     write_state(&p, pid, port);
                     loop {
                         std::thread::park();
-                    }
-                }
-                // An older collector: no lock, answers with the header.
-                "lockless" => {
-                    let listener = bind(0).unwrap();
-                    write_state(&p, pid, listener.local_addr().unwrap().port());
-                    for stream in listener.incoming() {
-                        let Ok(mut stream) = stream else { continue };
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 405 Method Not Allowed\r\nX-Aetop-Collector: 1\r\nContent-Length: 0\r\n\r\n",
-                        );
                     }
                 }
                 // A writer stopped mid-transaction, as SIGTERM finds an old
@@ -1608,19 +1595,6 @@ mod tests {
         }
 
         #[test]
-        fn a_lockless_older_collector_gets_one_sigterm_then_a_spawn() {
-            let p = paths("ensure-lockless");
-            let exe = std::env::current_exe().unwrap();
-            let mut helper = Helper::start(&exe, &p, "lockless", &[]);
-            let fakes = Fakes::new(Process::saying(true));
-
-            assert_eq!(ensure_now(&p, opts(false, false), &fakes), Ensured::Started);
-            assert_eq!(fakes.process.sent(), [Signal::TERM]);
-            assert_eq!(fakes.spawns(), 1);
-            assert!(helper.exited_within(SLACK));
-        }
-
-        #[test]
         fn a_read_only_data_folder_is_down_without_a_panic() {
             use std::os::unix::fs::PermissionsExt;
             let p = paths("ensure-read-only");
@@ -1685,8 +1659,8 @@ mod tests {
                 .filter(|(_, v)| v.is_none())
                 .map(|(k, _)| k.to_string_lossy().into_owned())
                 .collect();
-            assert_eq!(removed.len(), TEST_VARS.len());
             assert!(TEST_VARS.iter().all(|v| removed.iter().any(|r| r == v)));
+            assert!(removed.iter().any(|r| r == "OTEL_EXPORTER_OTLP_HEADERS"));
             cmd.status().unwrap();
 
             let log = dir.join("collector.log");

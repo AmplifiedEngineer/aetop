@@ -6,7 +6,8 @@
 use super::*;
 
 fn uninstall(home: &Path) -> Vec<String> {
-    let setup = Setup::open(home, Arc::new(Fixed)).expect("open the manifest");
+    let setup = Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
+        .expect("open the manifest");
     setup.restore_all()
 }
 

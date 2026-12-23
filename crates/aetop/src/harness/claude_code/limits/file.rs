@@ -6,7 +6,7 @@
 use crate::harness::claude_code::ID;
 use crate::limits::source::LimitsSource;
 use crate::limits::store::{LimitRow, Source, Window};
-use crate::limits_source::{Snapshot, Window as Reading};
+use crate::limits_source::{window as reading, Window as Reading};
 use crate::util::time::Clock;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -15,7 +15,6 @@ use std::path::PathBuf;
 pub const SHARED_FILE: &str = "claude-code-rate-limits.v1.json";
 const SHARED_VERSION: i64 = 1;
 const HARNESS_KEY: &str = "harness";
-const RATE_LIMITS_KEY: &str = "rate_limits";
 const WINDOW_KEYS: [&str; 2] = ["five_hour", "seven_day"];
 
 pub struct RateLimitsFile {
@@ -52,23 +51,18 @@ fn shared_rows(text: &str) -> Vec<LimitRow> {
     if version != Some(SHARED_VERSION) || harness != Some(ID) {
         return Vec::new();
     }
-    // The contract keeps the windows at the top level; the statusline parser
-    // expects them under `rate_limits`, as Claude Code passes them on stdin.
-    let windows: serde_json::Map<String, Value> = WINDOW_KEYS
+    WINDOW_KEYS
         .iter()
-        .filter_map(|key| Some((key.to_string(), root.get(*key)?.clone())))
-        .collect();
-    let wrapped = serde_json::json!({ RATE_LIMITS_KEY: windows }).to_string();
-    let Some(snapshot) = Snapshot::from_statusline(&wrapped, written_at) else {
-        return Vec::new();
-    };
-    [
-        (Window::FiveHour, snapshot.five_hour),
-        (Window::SevenDay, snapshot.seven_day),
-    ]
-    .into_iter()
-    .filter_map(|(window, reading)| Some(row(window, Source::File, &reading?, written_at)))
-    .collect()
+        .zip([Window::FiveHour, Window::SevenDay])
+        .filter_map(|(key, window)| {
+            Some(row(
+                window,
+                Source::File,
+                &reading(root.get(*key))?,
+                written_at,
+            ))
+        })
+        .collect()
 }
 
 fn row(window: Window, source: Source, reading: &Reading, read_at: i64) -> LimitRow {

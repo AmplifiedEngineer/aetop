@@ -32,10 +32,8 @@ pub mod http;
 pub mod ingest;
 pub mod limits;
 pub mod limits_source;
-pub mod local_total;
 pub mod machine;
 pub mod machine_rows;
-pub mod monthly_use;
 pub mod otlp;
 pub mod period;
 pub mod plan;
@@ -64,7 +62,6 @@ pub mod telemetry_status;
 pub mod tui;
 pub mod tz;
 pub mod util;
-pub mod warm;
 pub mod writer;
 
 /// Where an event's cost came from. Only a telemetry cost is exact: the other

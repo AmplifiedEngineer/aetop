@@ -7,7 +7,7 @@
 use crate::collector::{read_state, state_path, State};
 use crate::receiver::HEARTBEAT_PATH;
 use crate::run::Paths;
-use crate::util::time::{SharedClock, SystemClock};
+use crate::util::time::{Clock, SharedClock};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -145,7 +145,7 @@ impl Drop for Pulse {
 pub fn start_dashboard_pulse(paths: &Paths) -> Pulse {
     let path = state_path(paths);
     Pulse::start(
-        std::sync::Arc::new(SystemClock),
+        crate::util::time::SharedClock::Wall,
         Duration::from_secs(DASHBOARD_HEARTBEAT_SECS),
         PULSE_POLL,
         move || {
@@ -301,7 +301,7 @@ mod tests {
         let sent = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&sent);
         let pulse = Pulse::start(
-            clock.clone(),
+            clock.clone().into(),
             Duration::from_secs(DASHBOARD_HEARTBEAT_SECS),
             TEST_POLL,
             move || {

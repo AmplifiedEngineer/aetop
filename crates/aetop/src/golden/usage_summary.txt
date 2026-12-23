@@ -35,7 +35,7 @@ Top skills
        1  plan
 
 Limits and burn rate (UTC)
-  limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and let a statusline write the shared limits file (see docs/rate-limits-file-v1.md)
+  limit unknown: set usage.budget.monthlyUsd or usage.budget.weeklyUsd, or sign in with a Pro or Max plan and run `aetop setup`
   cap not reported by Claude Code on this login
   today: $0.00 so far, $0.00/h $0.00/day; yesterday $0.00/h $0.00/day
   this week: $0.00 so far, $0.00/h $0.00/day; last week $0.00/h $0.00/day

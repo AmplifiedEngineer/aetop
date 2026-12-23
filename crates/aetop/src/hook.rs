@@ -13,7 +13,7 @@ use crate::harness::{claude_code, codex};
 use crate::heartbeat::{self, Heartbeat, HEARTBEAT_TIMEOUT};
 use crate::run::Paths;
 use crate::session_state::{self, Status};
-use crate::util::time::{SharedClock, SystemClock};
+use crate::util::time::{Clock, SharedClock};
 use std::io::{IsTerminal, Read};
 use std::time::Duration;
 
@@ -218,7 +218,7 @@ pub fn run_from_command_line(paths: &Paths, event: &str, args: &[String]) {
     let probing = std::env::var(PROBE_VAR).is_ok_and(|v| v == PROBE_ON);
     Hook::new(
         paths,
-        std::sync::Arc::new(SystemClock),
+        crate::util::time::SharedClock::Wall,
         &RealStarter,
         HEARTBEAT_TIMEOUT,
         probing,
@@ -308,7 +308,7 @@ mod tests {
         }
 
         fn run_with_args(&self, event: &str, args: &[&str], stdin: &str, probing: bool) {
-            let clock: SharedClock = self.clock.clone();
+            let clock: SharedClock = self.clock.clone().into();
             let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
             Hook::new(&self.paths, clock, &self.starter, TIMEOUT, probing).run(
                 event,

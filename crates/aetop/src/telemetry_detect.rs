@@ -68,7 +68,7 @@ fn settings_configure_telemetry(settings: &Value) -> bool {
 /// The settings files that can carry an `env` block, lowest precedence first.
 fn settings_files(home: &Path, cwd: &Path) -> Vec<PathBuf> {
     let mut files = vec![
-        home.join(".claude/settings.json"),
+        crate::run::claude_dir(home).join("settings.json"),
         cwd.join(".claude/settings.json"),
         cwd.join(".claude/settings.local.json"),
     ];

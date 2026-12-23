@@ -172,7 +172,6 @@ pub fn run(
             | UsageCommand::Setup { .. }
             | UsageCommand::Uninstall,
         ) => Ok(String::new()),
-        Some(UsageCommand::Warm) => super::warm::run_warm(paths).map(|()| String::new()),
         Some(UsageCommand::Collect { port, idle_seconds }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let idle = super::collector::idle_seconds(&paths.home, idle_seconds);
