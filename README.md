@@ -20,15 +20,16 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Quick start
 
-There is no release yet. Build with the Rust version in `rust-toolchain.toml`:
+Install a [release](#install-a-release), then run:
 
 ```sh
-cargo build --release
-./target/release/aetop          # your history, no setup needed
-./target/release/aetop setup    # adds live telemetry, session state and plan limits
+aetop          # your history, no setup needed
+aetop setup    # adds live telemetry, session state and plan limits
 ```
 
-[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. Setup can also install a background service that keeps collecting while aetop is closed. `aetop uninstall` puts everything back.
+To build from source, use the Rust version in `rust-toolchain.toml`: `cargo build --release`, then run `./target/release/aetop`.
+
+[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. Setup can also install a background service that keeps collecting while aetop is closed. It is on by default. In a terminal, `aetop setup` shows a wizard. For a script, pass `--daemon` or `--no-daemon` with `--yes`, and add `--dry-run` to preview. `aetop uninstall` puts everything back.
 
 ## Screens
 
@@ -37,8 +38,6 @@ cargo build --release
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/numbers-light.svg"><img alt="The Numbers tab" src="docs/images/aetop/numbers-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
 
 ## Install a release
-
-These steps work once the first release is out.
 
 Install with Homebrew on macOS or Linux:
 
@@ -54,7 +53,7 @@ Or use the install script. It checks the archive against `SHA256SUMS`, checks th
 curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash
 ```
 
-The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. For a private repository, log in with `gh auth login` first. It supports macOS and Linux on arm64 and x86_64.
+The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. It supports macOS on Apple Silicon and Linux on arm64 and x86_64. Intel Macs have no release binary.
 
 Or download `aetop-<version>-<target>.tar.gz` for your platform from the latest release. There is no Windows build yet. Check the archive before you unpack it:
 
