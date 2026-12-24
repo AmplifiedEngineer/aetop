@@ -31,6 +31,9 @@ pub enum UsageCommand {
         /// Stop after this many seconds with no request; 0 means never. Defaults to the `collector.idleMinutes` setting (30 minutes)
         #[arg(long)]
         idle_seconds: Option<u64>,
+        /// When another collector holds the lock, wait for it to stop and then take over, instead of exiting. The login service uses this
+        #[arg(long)]
+        wait: bool,
     },
     /// Show whether the telemetry receiver is running
     ///
@@ -139,7 +142,15 @@ pub enum UsageCommand {
     /// replaces another program Codex runs at the end of a turn. `--yes` answers with the
     /// default, which never replaces an endpoint or a program.
     ///
-    /// Example: `aetop setup --harness claude`
+    /// Setup also offers a background service that keeps collecting while aetop is
+    /// closed (a launchd agent on macOS, a systemd user unit on Linux), so the
+    /// dashboard opens with current data. It is on by default, `--daemon` and
+    /// `--no-daemon` answer it, and `aetop uninstall` removes it. Without a terminal
+    /// and without `--yes`, it is off unless you pass `--daemon`. A machine with no
+    /// user service manager skips it and setup still succeeds. `--dry-run` prints
+    /// what would change and changes nothing.
+    ///
+    /// Example: `aetop setup --harness claude --daemon --yes`
     Setup {
         /// Set up one harness (claude, codex or all). Without it, asks
         #[arg(long, value_enum)]
@@ -147,6 +158,15 @@ pub enum UsageCommand {
         /// Do not ask; take the default answer to every question
         #[arg(long)]
         yes: bool,
+        /// Install the background service without asking
+        #[arg(long, conflicts_with = "no_daemon")]
+        daemon: bool,
+        /// Do not install the background service
+        #[arg(long)]
+        no_daemon: bool,
+        /// Print what setup would change and change nothing
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Undo what `aetop setup` changed
     ///

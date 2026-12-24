@@ -36,6 +36,9 @@ const BACKUPS_DIR: &str = "backups";
 pub struct Manifest {
     pub version: u32,
     pub entries: Vec<Entry>,
+    /// The login service setup installed, so uninstall can remove it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<crate::service::Kind>,
 }
 
 impl Default for Manifest {
@@ -43,6 +46,7 @@ impl Default for Manifest {
         Self {
             version: VERSION,
             entries: Vec::new(),
+            service: None,
         }
     }
 }
@@ -207,6 +211,12 @@ impl Setup {
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Notes the login service in the manifest, and saves it.
+    pub fn record_service(&mut self, kind: Option<crate::service::Kind>) -> Result<(), String> {
+        self.manifest.service = kind;
+        self.save()
     }
 
     /// The home folder every manifest path is below.

@@ -40,17 +40,51 @@ fn clock() -> SharedClock {
     crate::util::time::SharedClock::Fixed(1_765_000_000)
 }
 
+/// Starts no program: every command fails as if the program were missing.
+struct NoPrograms;
+
+impl CommandRunner for NoPrograms {
+    fn run(
+        &self,
+        _spec: &crate::util::command::CommandSpec,
+    ) -> Result<crate::util::command::Output, crate::util::command::RunError> {
+        Err(crate::util::command::RunError::NotFound)
+    }
+}
+
+const FAKE_EXE: &str = "/opt/bin/aetop";
+
 fn setup_with(
     home: &Path,
     harness: Option<HarnessChoice>,
     yes: bool,
     script: &mut Script,
 ) -> Result<String, String> {
+    setup_daemon(home, harness, yes, Some(false), script)
+}
+
+fn setup_daemon(
+    home: &Path,
+    harness: Option<HarnessChoice>,
+    yes: bool,
+    daemon: Option<bool>,
+    script: &mut Script,
+) -> Result<String, String> {
     let machine = Machine {
         home,
         clock: clock(),
+        runner: &NoPrograms,
+        exe: Path::new(FAKE_EXE),
     };
-    run_setup(&machine, &SetupArgs { harness, yes }, script)
+    run_setup(
+        &machine,
+        &SetupArgs {
+            harness,
+            yes,
+            daemon,
+        },
+        script,
+    )
 }
 
 fn setup_yes(home: &Path, harness: Option<HarnessChoice>) -> Result<String, String> {
@@ -219,7 +253,7 @@ fn uninstall_with_no_manifest_prints_one_line_and_changes_nothing() {
     let before = files_under(&home);
 
     // Act
-    let result = run_uninstall(&home, clock());
+    let result = run_uninstall(&home, clock(), &NoPrograms);
 
     // Assert
     let output = result.expect("uninstall succeeds");
@@ -236,7 +270,7 @@ fn uninstall_deletes_a_file_that_setup_created_and_its_empty_folder() {
     assert!(home.join(SETTINGS_REL).is_file());
 
     // Act
-    let result = run_uninstall(&home, clock());
+    let result = run_uninstall(&home, clock(), &NoPrograms);
 
     // Assert
     assert!(result.is_ok(), "{result:?}");
@@ -257,7 +291,7 @@ fn uninstall_keeps_a_file_that_setup_created_when_the_user_added_to_it() {
     fs::write(&path, format!("model = \"gpt-5\"\n{text}")).expect("edit");
 
     // Act
-    let result = run_uninstall(&home, clock());
+    let result = run_uninstall(&home, clock(), &NoPrograms);
 
     // Assert
     assert!(result.is_ok(), "{result:?}");
@@ -276,7 +310,7 @@ fn uninstall_leaves_an_empty_settings_file_that_existed_before_setup() {
     setup_yes(&home, None).expect("setup");
 
     // Act
-    let result = run_uninstall(&home, clock());
+    let result = run_uninstall(&home, clock(), &NoPrograms);
 
     // Assert
     assert!(result.is_ok(), "{result:?}");
@@ -332,7 +366,7 @@ fn uninstall_restores_every_fixture_byte_for_byte() {
         setup_with(&home, None, false, &mut script).expect("setup");
 
         // Act
-        let result = run_uninstall(&home, clock());
+        let result = run_uninstall(&home, clock(), &NoPrograms);
 
         // Assert
         assert!(result.is_ok(), "{}: {result:?}", case.name);
@@ -360,7 +394,7 @@ fn uninstall_keeps_the_manifest_and_fails_when_an_entry_cannot_be_restored() {
     fs::write(&settings, "{ not json").expect("break the file");
 
     // Act
-    let result = run_uninstall(&home, clock());
+    let result = run_uninstall(&home, clock(), &NoPrograms);
 
     // Assert
     let message = result.expect_err("uninstall fails");
@@ -380,4 +414,135 @@ fn a_program_is_on_the_path_only_when_one_of_its_folders_holds_it() {
     // Act and Assert
     assert!(on_path("aetop", &search));
     assert!(!on_path("other", &search));
+}
+
+/// Answers every command with success and remembers it.
+struct Recording(std::sync::Mutex<Vec<String>>);
+
+impl Recording {
+    fn new() -> Self {
+        Self(std::sync::Mutex::new(Vec::new()))
+    }
+
+    fn ran(&self, needle: &str) -> bool {
+        self.0.lock().unwrap().iter().any(|l| l.contains(needle))
+    }
+}
+
+impl CommandRunner for Recording {
+    fn run(
+        &self,
+        spec: &crate::util::command::CommandSpec,
+    ) -> Result<crate::util::command::Output, crate::util::command::RunError> {
+        self.0.lock().unwrap().push(format!(
+            "{} {}",
+            spec.program.display(),
+            spec.args.join(" ")
+        ));
+        Ok(crate::util::command::Output {
+            success: true,
+            stdout: "501\n".to_string(),
+        })
+    }
+}
+
+fn setup_with_runner(
+    home: &Path,
+    runner: &Recording,
+    yes: bool,
+    daemon: Option<bool>,
+    script: &mut Script,
+) -> Result<String, String> {
+    let machine = Machine {
+        home,
+        clock: clock(),
+        runner,
+        exe: Path::new(FAKE_EXE),
+    };
+    run_setup(
+        &machine,
+        &SetupArgs {
+            harness: Some(HarnessChoice::Claude),
+            yes,
+            daemon,
+        },
+        script,
+    )
+}
+
+fn unit_of(home: &Path, runner: &Recording) -> PathBuf {
+    service::unit_path(home, service::detect(runner).expect("a service manager"))
+}
+
+#[test]
+fn yes_installs_the_service_and_uninstall_removes_it() {
+    // Arrange
+    let home = home_with_state("cmd-daemon-yes");
+    let runner = Recording::new();
+
+    // Act
+    let out = setup_with_runner(&home, &runner, true, None, &mut Script::new(&[])).unwrap();
+    let unit = unit_of(&home, &runner);
+    let installed = unit.is_file();
+    let removed = run_uninstall(&home, clock(), &runner).unwrap();
+
+    // Assert
+    assert!(out.contains("background service started"), "{out}");
+    assert!(installed);
+    assert!(
+        removed.contains("removed the background service"),
+        "{removed}"
+    );
+    assert!(!unit.exists());
+    assert!(runner.ran("bootout") || runner.ran("disable --now"));
+}
+
+#[test]
+fn no_daemon_leaves_the_machine_without_a_service() {
+    let home = home_with_state("cmd-daemon-no");
+    let runner = Recording::new();
+
+    let out = setup_with_runner(&home, &runner, true, Some(false), &mut Script::new(&[])).unwrap();
+
+    assert!(!out.contains("background service"), "{out}");
+    assert!(!unit_of(&home, &runner).exists());
+    assert!(!runner.ran("bootstrap") && !runner.ran("enable"));
+}
+
+#[test]
+fn a_typed_no_keeps_the_service_off_and_a_typed_yes_turns_it_on() {
+    let off_home = home_with_state("cmd-daemon-typed-no");
+    let on_home = home_with_state("cmd-daemon-typed-yes");
+    let runner = Recording::new();
+
+    setup_with_runner(&off_home, &runner, false, None, &mut Script::new(&["n"])).unwrap();
+    setup_with_runner(&on_home, &runner, false, None, &mut Script::new(&["y"])).unwrap();
+
+    assert!(!unit_of(&off_home, &runner).exists());
+    assert!(unit_of(&on_home, &runner).is_file());
+}
+
+#[test]
+fn a_machine_that_cannot_start_the_service_still_finishes_setup() {
+    let home = home_with_state("cmd-daemon-fails");
+    let machine = Machine {
+        home: &home,
+        clock: clock(),
+        runner: &NoPrograms,
+        exe: Path::new(FAKE_EXE),
+    };
+
+    let out = run_setup(
+        &machine,
+        &SetupArgs {
+            harness: Some(HarnessChoice::Claude),
+            yes: true,
+            daemon: Some(true),
+        },
+        &mut Script::new(&[]),
+    )
+    .expect("setup succeeds");
+
+    assert!(out.contains("set up claude"), "{out}");
+    assert!(out.contains("background service"), "{out}");
 }
