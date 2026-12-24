@@ -6,7 +6,7 @@
 #   test      build and test the tagged commit on Linux and macOS;
 #   draft     check the tag against the version in Cargo.toml and against the
 #             default branch, and open a draft release for the tag;
-#   build     build the four targets, attest each archive and upload it to
+#   build     build the three targets, attest each archive and upload it to
 #             the draft;
 #   publish   check every archive against its attestation, write and attest
 #             SHA256SUMS, then publish the release as the latest;
@@ -18,9 +18,8 @@
 # moved. A bad release is marked as a pre-release and the fix ships as the
 # next patch tag (docs/releasing.md).
 #
-# Four targets, built on the host that matches them:
+# Three targets, built on the host that matches them:
 #   aarch64-apple-darwin        macos-latest, native
-#   x86_64-apple-darwin         macos-latest, cross
 #   x86_64-unknown-linux-musl   ubuntu-latest, native musl-gcc and rust-lld
 #   aarch64-unknown-linux-musl  ubuntu-24.04-arm, native musl-gcc and rust-lld
 # Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary.
@@ -28,8 +27,7 @@
 # rusqlite's `bundled` feature compiles SQLite's C source and needs a real C
 # compiler, which is why both musl legs install musl-tools and still link
 # with rust-lld. Neither leg cross-compiles C code. `codesign --force` covers
-# the native macOS binary, which the linker already signs, and the cross-built
-# one, which comes out unsigned.
+# the macOS binary.
 
 name: release
 
@@ -49,7 +47,6 @@ env:
   # Must list the targets of the build matrix below.
   TARGETS: >-
     aarch64-apple-darwin
-    x86_64-apple-darwin
     x86_64-unknown-linux-musl
     aarch64-unknown-linux-musl
   TAP: amplifiedengineer/homebrew-tap
@@ -153,8 +150,6 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             linker: rust-lld
@@ -256,13 +251,10 @@ jobs:
           set -euo pipefail
           dir="target/$TARGET/release"
           # The binary must run and report the version before anything is
-          # uploaded. The x86_64 macOS binary is cross built and cannot run on
-          # the arm64 runner.
-          if [ "$TARGET" != x86_64-apple-darwin ]; then
-            out="$("$dir/$BIN$EXT" --version)"
-            [ "$out" = "$BIN $VERSION" ] \
-              || { echo "::error::$BIN --version says '$out', not '$BIN $VERSION'." >&2; exit 1; }
-          fi
+          # uploaded.
+          out="$("$dir/$BIN$EXT" --version)"
+          [ "$out" = "$BIN $VERSION" ] \
+            || { echo "::error::$BIN --version says '$out', not '$BIN $VERSION'." >&2; exit 1; }
           mkdir -p dist
           # bsdtar on macOS adds a ._name AppleDouble entry for a file with
           # extended attributes, which the installer refuses. Keep it out.
