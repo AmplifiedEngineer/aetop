@@ -216,8 +216,21 @@ pub fn assign(
         )
         .map_err(|e| err("move the events", e))?;
     }
+    resend_labels(&tx)?;
     tx.commit().map_err(|e| err("commit the move", e))?;
     Ok(Some((id, moved)))
+}
+
+/// Sends every row again on the next sync push. A move changes labels of rows
+/// already below the push mark, and the remote takes the new label from a
+/// re-sent row.
+fn resend_labels(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "UPDATE sync_watermarks SET rowid_mark = 0 WHERE table_name = ?1",
+        [aetop_sync::tables::usage_events().local_table],
+    )
+    .map_err(|e| err("schedule the labels for the next sync", e))?;
+    Ok(())
 }
 
 /// True when at least one move is applied and not undone. Ingest checks this
@@ -295,6 +308,7 @@ pub fn undo(conn: &Connection, id: Option<i64>) -> Result<Option<(i64, usize, us
         [id],
     )
     .map_err(|e| err("mark the move undone", e))?;
+    resend_labels(&tx)?;
     tx.commit().map_err(|e| err("commit the undo", e))?;
     Ok(Some((
         id,
@@ -378,6 +392,34 @@ mod tests {
         .1;
         assert_eq!((m.events, m.tool_events), (1, 0));
         assert_eq!(labels(&conn)[0], "work@x.com");
+    }
+
+    fn push_mark(conn: &Connection) -> i64 {
+        conn.query_row(
+            "SELECT rowid_mark FROM sync_watermarks WHERE table_name = 'usage_events'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_move_and_its_undo_make_the_next_push_send_every_row_again() {
+        let conn = store();
+        let set_mark = |n: i64| {
+            conn.execute(
+                "INSERT INTO sync_watermarks (table_name, rowid_mark) VALUES ('usage_events', ?1)
+                 ON CONFLICT(table_name) DO UPDATE SET rowid_mark = excluded.rowid_mark",
+                [n],
+            )
+            .unwrap();
+        };
+        set_mark(40);
+        assign(&conn, Scope::time(0, 1000), "personal", None, 1).unwrap();
+        assert_eq!(push_mark(&conn), 0);
+        set_mark(40);
+        undo(&conn, None).unwrap().unwrap();
+        assert_eq!(push_mark(&conn), 0);
     }
 
     #[test]

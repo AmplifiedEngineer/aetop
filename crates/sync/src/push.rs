@@ -188,25 +188,34 @@ fn select_sql(table: &TableDef, accounts: usize) -> String {
     )
 }
 
+/// A re-sent row replaces the remote growing columns only when it has grown,
+/// and always takes the local account, which a move can change without growth.
 fn upsert_sql(table: &TableDef) -> String {
     let columns = format!(
         "{MACHINE_COLUMN}, {}, {PUSHED_AT_COLUMN}, {SCHEMA_VERSION_COLUMN}",
         column_names(table)
     );
     let marks = vec!["?"; table.columns.len() + 3].join(", ");
+    let remote = table.remote_table;
+    let growth = table.growth_column;
+    let grown = format!("excluded.{growth} > {remote}.{growth}");
     let mut updates: Vec<String> = table
         .columns
         .iter()
         .filter(|c| c.grows)
-        .map(|c| format!("{0} = excluded.{0}", c.name))
+        .map(|c| {
+            format!(
+                "{0} = CASE WHEN {grown} THEN excluded.{0} ELSE {remote}.{0} END",
+                c.name
+            )
+        })
         .collect();
+    updates.push(format!("{ACCOUNT_COLUMN} = excluded.{ACCOUNT_COLUMN}"));
     updates.push(format!("{PUSHED_AT_COLUMN} = excluded.{PUSHED_AT_COLUMN}"));
-    let remote = table.remote_table;
-    let growth = table.growth_column;
     format!(
         "INSERT INTO {remote} ({columns}) VALUES ({marks})
          ON CONFLICT({MACHINE_COLUMN}, {key}) DO UPDATE SET {updates}
-         WHERE excluded.{growth} > {remote}.{growth}",
+         WHERE {grown} OR excluded.{ACCOUNT_COLUMN} <> {remote}.{ACCOUNT_COLUMN}",
         key = table.key_columns.join(", "),
         updates = updates.join(", "),
     )
