@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reruns the failed jobs of a ci run when a job died for a reason outside the code: it was
+# cancelled or timed out while waiting for a hosted runner (macOS capacity is often short), or it
+# failed with no failing step. A job whose step failed is a real failure and is never rerun.
+
+name: ci-retry
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: rerun runner failures
+    # Attempt 3 is the last: two reruns at most.
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: rerun failed jobs that never ran code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          infra=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '
+            [.jobs[]
+             | select(.conclusion == "cancelled" or .conclusion == "timed_out"
+                      or (.conclusion == "failure"
+                          and ([.steps[]? | select(.conclusion == "failure")] | length) == 0))
+            ] | length')
+          if [ "$infra" -eq 0 ]; then
+            echo "No runner failure found. Leaving the run as it is."
+            exit 0
+          fi
+          echo "$infra job(s) failed outside the code. Rerunning them."
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"

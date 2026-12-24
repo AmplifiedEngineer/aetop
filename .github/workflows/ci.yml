@@ -55,7 +55,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    timeout-minutes: 15
+    # The limit counts the wait for a hosted runner, and macOS capacity is often short.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -91,7 +92,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 50
     permissions:
       contents: read
     strategy:
