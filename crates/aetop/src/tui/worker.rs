@@ -11,6 +11,7 @@ use super::account::AccountSel;
 use super::data::{self, Data};
 use super::machine::MachineSel;
 use super::mailbox::{mailbox, Receiver};
+use crate::ingest::IngestStats;
 use crate::query::Range;
 use crate::read_progress::ReadProgress;
 use crate::run::{ingest_added, Paths};
@@ -201,31 +202,35 @@ impl Worker {
                 let mut gone = false;
                 let mut indexing = false;
                 let mut last_sent = Instant::now();
-                let ingested = ingest_added(&paths, &conn, &mut progress, &mut |done, total| {
-                    if total == 0 || done == total {
-                        return true;
-                    }
-                    while let Ok(request) = request_rx.try_recv() {
-                        apply(request, &mut query, &mut reset);
-                        asked = true;
-                        last_sent = Instant::now() - PARTIAL_EVERY;
-                    }
-                    indexing = true;
-                    if update_tx
-                        .send(Update::Indexing(Some((done, total))))
-                        .is_err()
-                    {
-                        gone = true;
-                    }
-                    if last_sent.elapsed() >= PARTIAL_EVERY {
-                        last_sent = Instant::now();
-                        if update_tx.send(snapshot(&conn, &paths, &query)).is_err() {
+                let ingested = if crate::daemon::collector_ingests(&paths) {
+                    Ok(IngestStats::default())
+                } else {
+                    ingest_added(&paths, &conn, &mut progress, &mut |done, total| {
+                        if total == 0 || done == total {
+                            return true;
+                        }
+                        while let Ok(request) = request_rx.try_recv() {
+                            apply(request, &mut query, &mut reset);
+                            asked = true;
+                            last_sent = Instant::now() - PARTIAL_EVERY;
+                        }
+                        indexing = true;
+                        if update_tx
+                            .send(Update::Indexing(Some((done, total))))
+                            .is_err()
+                        {
                             gone = true;
                         }
-                    }
-                    // A reset stops this read; the loop deletes, then starts over.
-                    !gone && !reset
-                });
+                        if last_sent.elapsed() >= PARTIAL_EVERY {
+                            last_sent = Instant::now();
+                            if update_tx.send(snapshot(&conn, &paths, &query)).is_err() {
+                                gone = true;
+                            }
+                        }
+                        // A reset stops this read; the loop deletes, then starts over.
+                        !gone && !reset
+                    })
+                };
                 if gone || (indexing && update_tx.send(Update::Indexing(None)).is_err()) {
                     return;
                 }
@@ -319,6 +324,33 @@ mod tests {
 
         // Assert
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn the_worker_leaves_ingest_to_a_running_collector() {
+        // Arrange: transcripts on disk and a collector that holds the lock
+        // but reads none of them.
+        let mut paths = scratch_paths("worker-defers");
+        paths.claude_projects =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage/usage");
+        let _collector = crate::collector::tests::Running::start(&paths);
+        let worker = Worker::spawn(
+            paths.clone(),
+            Range::All,
+            String::new(),
+            AccountSel::default(),
+            MachineSel::default(),
+            Duration::from_millis(200),
+        );
+
+        // Act
+        std::thread::sleep(Duration::from_secs(2));
+        let conn = crate::db::open_db(&paths.db).unwrap();
+        let rows = count(&conn, "SELECT COUNT(*) FROM usage_events");
+        drop(worker);
+
+        // Assert
+        assert_eq!(rows, 0);
     }
 
     #[test]

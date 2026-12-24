@@ -236,6 +236,18 @@ pub fn lock_state(paths: &Paths) -> LockState {
     }
 }
 
+/// Whether a live collector of this version holds the lock. It reads new
+/// transcript lines into the store itself, so a dashboard leaves that to it.
+pub fn collector_ingests(paths: &Paths) -> bool {
+    match lock_state(paths) {
+        LockState::Held(holder) => {
+            holder.pid.is_some_and(pid_alive)
+                && holder.version.as_deref() == Some(holder_version().as_str())
+        }
+        LockState::Free | LockState::Unavailable => false,
+    }
+}
+
 const STAMP_FILE: &str = "collector.spawned";
 /// How long one spawn holds off the next, so a crash loop does not spawn on
 /// every prompt.

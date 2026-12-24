@@ -108,11 +108,24 @@ impl Pulse {
         clock: SharedClock,
         every: Duration,
         poll: Duration,
+        step: impl FnMut() + Send + 'static,
+    ) -> Self {
+        Self::start_after(clock, every, every, poll, step)
+    }
+
+    /// Like [`Self::start`], with the first step after `first`, which may be
+    /// zero.
+    pub fn start_after(
+        clock: SharedClock,
+        first: Duration,
+        every: Duration,
+        poll: Duration,
         mut step: impl FnMut() + Send + 'static,
     ) -> Self {
         let (close, closed) = std::sync::mpsc::channel::<()>();
         let every = i64::try_from(every.as_secs()).unwrap_or(i64::MAX);
-        let mut next = clock.now_secs().saturating_add(every);
+        let first = i64::try_from(first.as_secs()).unwrap_or(i64::MAX);
+        let mut next = clock.now_secs().saturating_add(first);
         let thread = std::thread::spawn(move || {
             // Any message, or the sender dropping, ends the loop.
             while matches!(closed.recv_timeout(poll), Err(RecvTimeoutError::Timeout)) {

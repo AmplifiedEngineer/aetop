@@ -475,6 +475,9 @@ pub(crate) struct LimitsPlan {
     sources: Vec<Box<dyn LimitsSource>>,
     tick: Duration,
     poll: Duration,
+    /// How often the collector reads new transcript lines; `None` leaves
+    /// that to the dashboard.
+    ingest_every: Option<Duration>,
 }
 
 impl LimitsPlan {
@@ -491,7 +494,19 @@ impl LimitsPlan {
             .find(|harness| harness.id() == super::harness::claude_code::ID)
             .map(|harness| harness.limits(paths))
             .unwrap_or_default();
-        Self::reading(sources)
+        Self {
+            ingest_every: Some(INGEST_EVERY),
+            ..Self::reading(sources)
+        }
+    }
+
+    /// Reads transcripts every `every`, for a test.
+    #[cfg(test)]
+    pub(crate) fn ingesting(every: Duration) -> Self {
+        Self {
+            ingest_every: Some(every),
+            ..Self::reading(Vec::new())
+        }
     }
 
     fn reading(sources: Vec<Box<dyn LimitsSource>>) -> Self {
@@ -499,8 +514,36 @@ impl LimitsPlan {
             sources,
             tick: LIMITS_TICK,
             poll: LIMITS_POLL,
+            ingest_every: None,
         }
     }
+}
+
+/// How often a running collector reads new transcript lines into the store.
+const INGEST_EVERY: Duration = Duration::from_secs(30);
+
+/// Starts the loop that keeps the store current while the collector runs, so
+/// the dashboard finds fresh data when it opens. The first pass runs at once.
+fn start_ingest(
+    every: Option<Duration>,
+    paths: &Paths,
+    clock: &SharedClock,
+) -> Result<Option<Pulse>, String> {
+    let Some(every) = every else {
+        return Ok(None);
+    };
+    let conn = super::db::open_existing_db(&paths.db)?;
+    let paths = paths.clone();
+    let mut progress = super::read_progress::ReadProgress::default();
+    Ok(Some(Pulse::start_after(
+        clock.clone(),
+        Duration::ZERO,
+        every,
+        LIMITS_POLL,
+        move || {
+            let _ = super::run::ingest_added(&paths, &conn, &mut progress, &mut |_, _| true);
+        },
+    )))
 }
 
 /// Starts the loop that steps the poller until the returned value is dropped.
@@ -633,6 +676,7 @@ fn run_collect_with(
             &paths.db,
         )?)),
     };
+    let ingest = start_ingest(ports.limits.ingest_every, paths, &clock)?;
     let poller = start_poller(ports.limits, paths, &clock, &activity)?;
     crate::say::notice(&format!(
         "usage collect: listening on 127.0.0.1:{actual} (pid {})",
@@ -646,6 +690,7 @@ fn run_collect_with(
     drop(listener);
     drop(lock);
     drop(poller);
+    drop(ingest);
     match result {
         Ok(why) => Ok(format!("collector stopped ({why})")),
         Err(e) => Err(format!("collector failed: {e}")),
@@ -681,6 +726,41 @@ pub(crate) mod tests {
         run_collect(&p, Some(0), 1, &stop, LimitsPlan::none()).unwrap();
         let written = read_state(&state_path(&p)).unwrap();
         assert_eq!(written.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn a_running_collector_reads_transcripts_without_the_dashboard() {
+        // Arrange: transcripts on disk and a store that has read none.
+        let mut p = paths("collector-ingest");
+        p.claude_projects =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage/usage");
+        let stop = Arc::new(AtomicBool::new(false));
+        let (paths, flag) = (p.clone(), Arc::clone(&stop));
+        let thread = std::thread::spawn(move || {
+            run_collect(
+                &paths,
+                Some(0),
+                0,
+                &flag,
+                LimitsPlan::ingesting(Duration::from_secs(1)),
+            )
+        });
+
+        // Act
+        let conn = crate::db::open_db(&p.db).unwrap();
+        let read = crate::util::within(Duration::from_secs(20), || {
+            conn.query_row("SELECT COUNT(*) FROM usage_events", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+                > 0
+        });
+
+        // Assert
+        let port = read_state(&state_path(&p)).unwrap().port;
+        halt(&stop, port);
+        thread.join().unwrap().unwrap();
+        assert!(read, "the collector stored no usage events");
     }
 
     /// Sets the stop flag and wakes the blocking accept on `port`.
@@ -807,6 +887,7 @@ pub(crate) mod tests {
                         sources: vec![Box::new(FixedReading)],
                         tick: Duration::from_secs(1),
                         poll: Duration::from_millis(5),
+                        ingest_every: None,
                     },
                 },
                 run_clock.into(),
