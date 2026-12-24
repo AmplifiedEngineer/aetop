@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -505,11 +505,20 @@ fn event_loop<R: CommandRunner>(
         if !event::poll(KEY_WAIT)? {
             continue;
         }
-        let Event::Key(KeyEvent { code, kind, .. }) = event::read()? else {
+        let Event::Key(KeyEvent {
+            code,
+            kind,
+            modifiers,
+            ..
+        }) = event::read()?
+        else {
             continue;
         };
         if kind != KeyEventKind::Press {
             continue;
+        }
+        if is_interrupt(code, modifiers) {
+            return Ok(());
         }
         match wizard.key(code) {
             Step::Stay => {}
@@ -541,12 +550,39 @@ fn apply_all<R: CommandRunner>(
             wizard.marks[i] = Mark::Skipped;
             continue;
         }
+        if interrupted()? {
+            wizard.marks[i] = Mark::Skipped;
+            continue;
+        }
         wizard.marks[i] = Mark::Running;
         terminal.draw(|frame| wizard.draw(frame))?;
         wizard.marks[i] = apply_part(wizard.parts[i].id, machine, &mut setup);
     }
     terminal.draw(|frame| wizard.draw(frame))?;
     Ok(())
+}
+
+fn is_interrupt(code: KeyCode, modifiers: KeyModifiers) -> bool {
+    code == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL)
+}
+
+/// Whether Ctrl-C is waiting in the input. Other keys pressed while parts
+/// apply are dropped.
+fn interrupted() -> std::io::Result<bool> {
+    while event::poll(Duration::ZERO)? {
+        if let Event::Key(KeyEvent {
+            code,
+            kind: KeyEventKind::Press,
+            modifiers,
+            ..
+        }) = event::read()?
+        {
+            if is_interrupt(code, modifiers) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn apply_part<R: CommandRunner>(id: PartId, machine: &Machine<'_, R>, setup: &mut Setup) -> Mark {
@@ -594,6 +630,13 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn only_ctrl_c_interrupts() {
+        assert!(is_interrupt(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(!is_interrupt(KeyCode::Char('c'), KeyModifiers::NONE));
+        assert!(!is_interrupt(KeyCode::Char('x'), KeyModifiers::CONTROL));
     }
 
     #[test]
