@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# CI gate: format, clippy, tests and the docs link check. Job names are stable so they can be
-# required checks. The clippy commands match the `lint` recipe in the justfile.
+# CI gate: format, clippy, tests and the docs link check. macOS lints inside its test job.
+# Job names are stable so they can be required checks. The clippy commands match the `lint`
+# recipe in the justfile.
 
 name: ci
 
@@ -54,14 +55,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    # The limit counts the wait for a hosted runner, and macOS capacity is often short.
-    timeout-minutes: 40
+        os: [ubuntu-latest]
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        if: runner.os == 'Linux'
         with:
           egress-policy: audit
 
@@ -92,7 +91,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -116,6 +115,20 @@ jobs:
             ~/.cargo/git
             target
           key: cargo-test-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+
+      # macOS lints in this job, not in its own, so a run needs one scarce macOS
+      # runner and not two. Linux lints in the clippy job.
+      - name: Add clippy
+        if: runner.os == 'macOS'
+        run: rustup component add clippy
+
+      - name: cargo clippy (macOS)
+        if: runner.os == 'macOS'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: cargo clippy (macOS, no unwrap or expect outside tests)
+        if: runner.os == 'macOS'
+        run: cargo clippy --locked --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
 
       - name: cargo test
         run: cargo test --locked --workspace
