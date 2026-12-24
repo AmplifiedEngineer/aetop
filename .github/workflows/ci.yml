@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# CI gate: format, clippy, tests and the docs link check. macOS lints inside its test job.
+# CI gate: format, clippy, tests and the docs link check. Clippy runs inside the test job on each OS.
 # Job names are stable so they can be required checks. The clippy commands match the `lint`
 # recipe in the justfile.
 
@@ -49,43 +49,6 @@ jobs:
       - name: cargo fmt
         run: cargo fmt --all --check
 
-  clippy:
-    name: clippy (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Only main saves the cache: a pull request restores it and writes none, so
-      # the repository stays under its 10 GB cache limit and nothing is evicted.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Add clippy
-        run: rustup component add clippy
-
-      - name: cargo clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-
-      # Non-test code must not panic on bad input, so unwrap and expect are
-      # errors there. Tests may use them, so this covers the library and the
-      # binary only.
-      - name: cargo clippy (no unwrap or expect outside tests)
-        run: cargo clippy --locked --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
-
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -112,18 +75,18 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # macOS lints in this job, not in its own, so a run needs one scarce macOS
-      # runner and not two. Linux lints in the clippy job.
+      # Each OS lints in its test job, so a run needs one runner per OS and the
+      # build is shared between clippy and the tests.
       - name: Add clippy
-        if: runner.os == 'macOS'
         run: rustup component add clippy
 
-      - name: cargo clippy (macOS)
-        if: runner.os == 'macOS'
+      - name: cargo clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: cargo clippy (macOS, no unwrap or expect outside tests)
-        if: runner.os == 'macOS'
+      # Non-test code must not panic on bad input, so unwrap and expect are
+      # errors there. Tests may use them, so this covers the library and the
+      # binary only.
+      - name: cargo clippy (no unwrap or expect outside tests)
         run: cargo clippy --locked --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
 
       - name: cargo test
