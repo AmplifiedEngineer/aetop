@@ -69,28 +69,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # Only main saves the cache: a pull request restores it and writes none, so
-      # the repository stays under its 10 GB cache limit and nothing is evicted.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: AmplifiedEngineer/workflows/ci/rust-check@8f83a18deec72f224c2a19216dac6b4856437b74 # main
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # Each OS lints in its test job, so a run needs one runner per OS and the
-      # build is shared between clippy and the tests.
-      - name: Add clippy
-        run: rustup component add clippy
-
-      - name: cargo clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-
-      # Non-test code must not panic on bad input, so unwrap and expect are
-      # errors there. Tests may use them, so this covers the library and the
-      # binary only.
-      - name: cargo clippy (no unwrap or expect outside tests)
-        run: cargo clippy --locked --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used
-
-      - name: cargo test
-        run: cargo test --locked --workspace
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
   docs:
     name: docs
