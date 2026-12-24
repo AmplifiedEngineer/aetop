@@ -4,7 +4,8 @@
 //! `aetop setup` and `aetop uninstall` as a user runs them, on a scratch home.
 //! Every run answers its own questions (`--yes` or piped answers), so nothing
 //! waits on a terminal, and no run reaches a real `~/.claude`, `~/.codex`,
-//! `~/.ae` or the Keychain.
+//! `~/.ae` or the Keychain. Each setup run passes `--no-daemon`, because a
+//! background service would load into the real login session.
 
 use std::fs;
 use std::io::Write;
@@ -84,8 +85,8 @@ fn setup_then_uninstall_leaves_every_fixture_byte_identical() {
 
         // Act
         let setup = match answers {
-            Some(typed) => aetop(&home, &["setup"], typed),
-            None => aetop(&home, &["setup", "--yes"], ""),
+            Some(typed) => aetop(&home, &["setup", "--no-daemon"], typed),
+            None => aetop(&home, &["setup", "--yes", "--no-daemon"], ""),
         };
         let changed = fs::read_to_string(home.join(SETTINGS_REL)).expect("read settings");
         let uninstall = aetop(&home, &["uninstall"], "");
@@ -114,7 +115,7 @@ fn setup_then_uninstall_on_an_empty_home_leaves_no_harness_file() {
     let home = scratch_home("empty");
 
     // Act
-    let setup = aetop(&home, &["setup", "--yes"], "");
+    let setup = aetop(&home, &["setup", "--yes", "--no-daemon"], "");
     let uninstall = aetop(&home, &["uninstall"], "");
 
     // Assert
@@ -131,7 +132,7 @@ fn a_piped_answer_picks_the_harness() {
     let home = scratch_home("pick");
 
     // Act
-    let out = aetop(&home, &["setup"], "codex\n");
+    let out = aetop(&home, &["setup", "--no-daemon"], "codex\n");
 
     // Assert
     assert_success(&out, "setup");
@@ -146,7 +147,11 @@ fn the_harness_flag_limits_setup_to_one_harness() {
         let home = scratch_home(flag);
 
         // Act
-        let out = aetop(&home, &["setup", "--harness", flag, "--yes"], "");
+        let out = aetop(
+            &home,
+            &["setup", "--harness", flag, "--yes", "--no-daemon"],
+            "",
+        );
 
         // Assert
         assert_success(&out, flag);

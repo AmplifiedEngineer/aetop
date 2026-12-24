@@ -125,8 +125,27 @@ pub fn run(
     }
     // Setup edits the harnesses' files and needs no data file.
     match &sub {
-        Some(UsageCommand::Setup { harness, yes }) => {
-            return super::setup::cmd::setup_from_command_line(&paths.home, *harness, *yes);
+        Some(UsageCommand::Setup {
+            harness,
+            yes,
+            daemon,
+            no_daemon,
+            dry_run,
+        }) => {
+            let daemon = match (*daemon, *no_daemon) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                _ => None,
+            };
+            return super::setup::cmd::setup_from_command_line(
+                &paths.home,
+                &super::setup::cmd::SetupFlags {
+                    harness: *harness,
+                    yes: *yes,
+                    daemon,
+                    dry_run: *dry_run,
+                },
+            );
         }
         Some(UsageCommand::Uninstall) => {
             return super::setup::cmd::uninstall_from_command_line(&paths.home);
@@ -172,8 +191,15 @@ pub fn run(
             | UsageCommand::Setup { .. }
             | UsageCommand::Uninstall,
         ) => Ok(String::new()),
-        Some(UsageCommand::Collect { port, idle_seconds }) => {
+        Some(UsageCommand::Collect {
+            port,
+            idle_seconds,
+            wait,
+        }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            if wait {
+                super::daemon::wait_until_free(paths, super::daemon::LOCK_WAIT_POLL, &stop);
+            }
             let idle = super::collector::idle_seconds(&paths.home, idle_seconds);
             super::collector::run_collect(
                 paths,

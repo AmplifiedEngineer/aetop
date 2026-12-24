@@ -23,6 +23,7 @@ use crate::util::atomic::ensure_private_dir;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const LOCK_FILE: &str = "collector.lock";
@@ -233,6 +234,18 @@ pub fn lock_state(paths: &Paths) -> LockState {
             })
         }
         Err(TryLockError::Error(_)) => LockState::Unavailable,
+    }
+}
+
+/// How often a waiting login service looks at the lock.
+pub const LOCK_WAIT_POLL: Duration = Duration::from_secs(5);
+
+/// Blocks while another collector holds the lock, so a login service takes
+/// over when a session's collector stops instead of exiting and restarting
+/// in a loop. Returns early once `stop` is set.
+pub fn wait_until_free(paths: &Paths, poll: Duration, stop: &AtomicBool) {
+    while matches!(lock_state(paths), LockState::Held(_)) && !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(poll);
     }
 }
 
@@ -856,6 +869,33 @@ mod tests {
             Some("0.39.0")
         );
         assert_eq!(parse_holder("123 0.3"), Holder::default());
+    }
+
+    #[test]
+    fn waiting_ends_when_the_holder_lets_go() {
+        let p = paths("daemon-wait-free");
+        let Lock::Held(held) = acquire(&p) else {
+            panic!("the lock is free");
+        };
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+
+        wait_until_free(&p, Duration::from_millis(10), &AtomicBool::new(false));
+
+        releaser.join().unwrap();
+        assert_eq!(lock_state(&p), LockState::Free);
+    }
+
+    #[test]
+    fn waiting_ends_when_asked_to_stop() {
+        let p = paths("daemon-wait-stop");
+        let Lock::Held(_held) = acquire(&p) else {
+            panic!("the lock is free");
+        };
+
+        wait_until_free(&p, Duration::from_millis(10), &AtomicBool::new(true));
     }
 
     #[cfg(unix)]

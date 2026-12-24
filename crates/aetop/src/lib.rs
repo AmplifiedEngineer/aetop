@@ -47,6 +47,7 @@ pub mod receiver;
 pub mod repo;
 pub mod run;
 pub mod say;
+pub mod service;
 pub mod session_account;
 pub mod session_state;
 pub mod session_view;

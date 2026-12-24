@@ -28,7 +28,7 @@ cargo build --release
 ./target/release/aetop setup    # adds live telemetry, session state and plan limits
 ```
 
-[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. `aetop uninstall` puts them back.
+[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. Setup can also install a background service that keeps collecting while aetop is closed. `aetop uninstall` puts everything back.
 
 ## Screens
 

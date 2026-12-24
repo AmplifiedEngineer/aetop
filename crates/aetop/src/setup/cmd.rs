@@ -13,6 +13,8 @@ use super::consent::{Consent, PromptReader};
 use super::manifest::Setup;
 use super::SetupContext;
 use crate::harness::{claude_code, codex, registry};
+use crate::service::{self, Installed};
+use crate::util::command::{CommandRunner, ProcessRunner};
 use crate::util::time::SharedClock;
 
 const NOTHING_TO_UNINSTALL: &str =
@@ -20,6 +22,8 @@ const NOTHING_TO_UNINSTALL: &str =
 const UNINSTALLED: &str = "aetop setup is undone";
 const MANIFEST_NAME: &str = "setup.json";
 const PICK_QUESTION: &str = "Set up which harness: claude, codex or all? [all]";
+const DAEMON_QUESTION: &str =
+    "Keep aetop collecting in the background, started at login, so the dashboard opens with current data?";
 
 /// The harnesses `--harness` can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -46,19 +50,33 @@ impl HarnessChoice {
 pub struct SetupArgs {
     pub harness: Option<HarnessChoice>,
     pub yes: bool,
+    /// `--daemon` or `--no-daemon`; `None` asks, or takes the `--yes` default.
+    pub daemon: Option<bool>,
 }
 
-/// The machine setup runs on, handed in so a test can use a scratch home.
-pub struct Machine<'a> {
+/// The command line's choices, as `setup_from_command_line` takes them.
+pub struct SetupFlags {
+    pub harness: Option<HarnessChoice>,
+    pub yes: bool,
+    pub daemon: Option<bool>,
+    pub dry_run: bool,
+}
+
+/// The machine setup runs on, handed in so a test can use a scratch home and
+/// a runner that starts no real program.
+pub struct Machine<'a, R: CommandRunner> {
     pub home: &'a Path,
     pub clock: SharedClock,
+    pub runner: &'a R,
+    /// The program the background service runs.
+    pub exe: &'a Path,
 }
 
 /// Sets up the chosen harnesses and returns the lines to print. A harness
 /// that fails is left as it was and named in the error, and the others still
 /// run.
-pub fn run_setup(
-    machine: &Machine<'_>,
+pub fn run_setup<R: CommandRunner>(
+    machine: &Machine<'_, R>,
     args: &SetupArgs,
     reader: &mut dyn PromptReader,
 ) -> Result<String, String> {
@@ -93,11 +111,41 @@ pub fn run_setup(
             }
         }
     }
+    lines.extend(daemon_step(machine, args, &mut consent, &mut setup));
     let output = lines.join("\n");
     if failed {
         Err(output)
     } else {
         Ok(output)
+    }
+}
+
+/// Installs the background service when asked. A machine that cannot run it,
+/// or a service that fails to start, is a line for the user and never fails
+/// setup.
+fn daemon_step<R: CommandRunner>(
+    machine: &Machine<'_, R>,
+    args: &SetupArgs,
+    consent: &mut Consent<'_>,
+    setup: &mut Setup,
+) -> Vec<String> {
+    let wanted = args
+        .daemon
+        .or_else(|| consent.ask(DAEMON_QUESTION, true))
+        .unwrap_or(true);
+    if !wanted {
+        return Vec::new();
+    }
+    match service::install(machine.home, machine.exe, machine.runner) {
+        Ok(Installed::Started(path) | Installed::Unchanged(path)) => {
+            let kind = service::detect(machine.runner).ok();
+            let recorded = setup.record_service(kind);
+            let mut lines = vec![format!("background service started: {}", path.display())];
+            lines.extend(recorded.err());
+            lines
+        }
+        Ok(Installed::Skipped(why)) => vec![format!("background service skipped: {why}")],
+        Err(why) => vec![format!("background service not started: {why}")],
     }
 }
 
@@ -120,7 +168,11 @@ undone: fix them and run aetop uninstall again";
 /// Puts back every change in the manifest, prints what stays as it is and
 /// deletes the manifest. The backups stay, as the way back when a line says
 /// a file could not be restored.
-pub fn run_uninstall(home: &Path, clock: SharedClock) -> Result<String, String> {
+pub fn run_uninstall<R: CommandRunner>(
+    home: &Path,
+    clock: SharedClock,
+    runner: &R,
+) -> Result<String, String> {
     let manifest_path = Setup::manifest_path(home);
     if !manifest_path.exists() {
         return Ok(NOTHING_TO_UNINSTALL.to_string());
@@ -128,6 +180,9 @@ pub fn run_uninstall(home: &Path, clock: SharedClock) -> Result<String, String> 
     let setup = Setup::open(home, clock)?;
     let (mut lines, failures) = setup.restore_reporting_failures();
     lines.extend(setup.remove_created_files());
+    if let Some(kind) = setup.manifest().service {
+        lines.extend(service::uninstall(home, kind, runner));
+    }
     if !failures.is_empty() {
         return Err(format!("{}\n{RESTORE_FAILED}", failures.join("\n")));
     }
@@ -156,22 +211,65 @@ impl PromptReader for StdinReader {
 }
 
 /// `aetop setup` on this machine, with stdin for the questions.
-pub fn setup_from_command_line(
-    home: &Path,
-    harness: Option<HarnessChoice>,
-    yes: bool,
-) -> Result<String, String> {
+pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String, String> {
+    let search = std::env::var_os("PATH").unwrap_or_default();
+    let exe = service_exe(&search);
+    if flags.dry_run {
+        return Ok(dry_run_plan(home, flags, &exe));
+    }
     let machine = Machine {
         home,
         clock: crate::util::time::SharedClock::Wall,
+        runner: &ProcessRunner,
+        exe: &exe,
     };
-    let mut out = run_setup(&machine, &SetupArgs { harness, yes }, &mut StdinReader)?;
-    let search = std::env::var_os("PATH").unwrap_or_default();
+    let args = SetupArgs {
+        harness: flags.harness,
+        yes: flags.yes,
+        daemon: flags.daemon,
+    };
+    let mut out = run_setup(&machine, &args, &mut StdinReader)?;
     if !on_path(crate::program::NAME, &search) {
         out.push('\n');
         out.push_str(NOT_ON_PATH);
     }
     Ok(out)
+}
+
+/// The program the service runs: the `aetop` on PATH, which stays put when a
+/// package manager upgrades it, else the running program.
+fn service_exe(search: &std::ffi::OsStr) -> std::path::PathBuf {
+    std::env::split_paths(search)
+        .map(|dir| dir.join(crate::program::NAME))
+        .find(|candidate| candidate.is_file())
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_else(|| std::path::PathBuf::from(crate::program::NAME))
+}
+
+/// What `--dry-run` prints: the files each part would change.
+fn dry_run_plan(home: &Path, flags: &SetupFlags, exe: &Path) -> String {
+    let choice = flags.harness.unwrap_or(HarnessChoice::All);
+    let mut lines = vec!["aetop setup --dry-run: nothing is changed on this run.".to_string()];
+    if choice.includes(claude_code::ID) {
+        lines.push("claude: ~/.claude/settings.json (telemetry settings and session hooks)".into());
+    }
+    if choice.includes(codex::ID) {
+        lines.push("codex: ~/.codex/config.toml (the notify program)".into());
+    }
+    if flags.daemon.unwrap_or(true) {
+        let kind = service::detect(&ProcessRunner);
+        match kind {
+            Ok(kind) => lines.push(format!(
+                "daemon: {} runs {} collect",
+                service::unit_path(home, kind).display(),
+                exe.display()
+            )),
+            Err(why) => lines.push(format!("daemon: skipped, {why}")),
+        }
+    } else {
+        lines.push("daemon: off".to_string());
+    }
+    lines.join("\n")
 }
 
 const NOT_ON_PATH: &str =
@@ -184,7 +282,7 @@ fn on_path(program: &str, search: &std::ffi::OsStr) -> bool {
 
 /// `aetop uninstall` on this machine.
 pub fn uninstall_from_command_line(home: &Path) -> Result<String, String> {
-    run_uninstall(home, crate::util::time::SharedClock::Wall)
+    run_uninstall(home, crate::util::time::SharedClock::Wall, &ProcessRunner)
 }
 
 #[cfg(test)]
