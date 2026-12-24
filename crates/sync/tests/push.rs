@@ -97,13 +97,16 @@ fn settings(accounts: &[&str]) -> PushSettings {
 }
 
 fn try_run(local: &Connection, remote: &dyn Transport, now: i64) -> Result<usize, PushError> {
-    let stats = push(
-        local,
-        remote,
-        &usage_events(),
-        &settings(&[ACCOUNT]),
-        &|| now,
-    )?;
+    try_run_for(local, remote, now, &[ACCOUNT])
+}
+
+fn try_run_for(
+    local: &Connection,
+    remote: &dyn Transport,
+    now: i64,
+    accounts: &[&str],
+) -> Result<usize, PushError> {
+    let stats = push(local, remote, &usage_events(), &settings(accounts), &|| now)?;
     Ok(stats.rows_sent)
 }
 
@@ -232,6 +235,26 @@ fn a_larger_remote_duplicate_is_kept_and_a_smaller_one_is_replaced_only_by_growt
         );
         assert_eq!(remote_count(&fake), 1);
     }
+}
+
+#[test]
+fn a_row_moved_to_another_account_updates_the_remote_label_and_keeps_its_counts() {
+    // Arrange
+    let (local, fake) = (local::open(), SqliteFake::new());
+    local::insert(&local, "e1", OLD, 10);
+    run(&local, &fake, NOW).unwrap();
+    let before = remote_value(&fake, "account", "e1");
+    local::set_account(&local, "e1", "other@example.com");
+    local::reset_watermark(&local);
+    // Act
+    try_run_for(&local, &fake, NOW, &[ACCOUNT, "other@example.com"]).unwrap();
+    // Assert
+    assert_ne!(remote_value(&fake, "account", "e1"), before);
+    assert_eq!(
+        remote_value(&fake, "output_tokens", "e1"),
+        Value::Integer(10)
+    );
+    assert_eq!(remote_count(&fake), 1);
 }
 
 #[test]

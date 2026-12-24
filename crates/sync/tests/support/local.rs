@@ -143,3 +143,19 @@ pub(crate) fn watermark(conn: &Connection) -> i64 {
     )
     .unwrap_or(0)
 }
+
+pub(crate) fn set_account(conn: &Connection, event_id: &str, account: &str) {
+    conn.execute(
+        "UPDATE usage_events SET account = ?1 WHERE event_id = ?2",
+        params![account, event_id],
+    )
+    .unwrap();
+}
+
+pub(crate) fn reset_watermark(conn: &Connection) {
+    conn.execute(
+        "UPDATE sync_watermarks SET rowid_mark = 0 WHERE table_name = 'usage_events'",
+        [],
+    )
+    .unwrap();
+}
