@@ -23,7 +23,6 @@ A published release is never built or uploaded again, and a tag is never moved.
 - Protect `v*` tags with a ruleset, so nobody can move or delete one.
 - Set the `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` secrets on the `cicd` environment. The app needs the tap installed with `actions: write` and `contents: read`. Without them `homebrew` stops with a notice.
 - While the repository is private, `install.sh`, which reads the public API, and the tap cannot see a release. Public installs start when it is public.
-- In `amplifiedengineer/homebrew-tap`, teach `.github/scripts/bump-formula.sh` and `.github/scripts/latest-release.sh` the `aetop` formula, and add it to the `release` workflow matrix. It follows the Helios pattern: releases of `amplifiedengineer/aetop`, tag prefix `v`, asset `aetop-<version>-<target>.tar.gz` holding the `aetop` binary. The bump script creates `Formula/aetop.rb` from its template at the first release.
 - The Nix flake in `amplifiedengineer/nix` is not updated by this workflow. It has no aetop package yet. Add the package and a render step to this workflow together, in a later change.
 
 ## Cut a release
