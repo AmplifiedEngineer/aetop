@@ -9,6 +9,7 @@ pub mod consent;
 mod json_edit;
 pub mod manifest;
 mod toml_edit;
+pub mod wizard;
 
 #[cfg(test)]
 pub(crate) mod testing;

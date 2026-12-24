@@ -120,9 +120,45 @@ pub fn run_setup<R: CommandRunner>(
     }
 }
 
-/// Installs the background service when asked. A machine that cannot run it,
-/// or a service that fails to start, is a line for the user and never fails
-/// setup.
+/// Sets up one harness with every default answer, which never replaces an
+/// endpoint or a program.
+pub fn apply_harness(harness_id: &str, setup: &mut Setup) -> Result<Vec<String>, String> {
+    let mut consent = Consent::Yes;
+    let harness = registry()
+        .into_iter()
+        .find(|harness| harness.id() == harness_id)
+        .ok_or_else(|| format!("{harness_id} is not a harness"))?;
+    let mut ctx = SetupContext {
+        setup,
+        consent: &mut consent,
+    };
+    harness.setup().setup(&mut ctx)
+}
+
+/// What starting the background service came to.
+pub enum DaemonResult {
+    Started(std::path::PathBuf),
+    Skipped(String),
+    Failed(String),
+}
+
+/// Installs the background service and notes it in the manifest. A machine
+/// that cannot run it, or a service that fails to start, is a result for the
+/// user and never fails setup.
+pub fn install_daemon<R: CommandRunner>(
+    machine: &Machine<'_, R>,
+    setup: &mut Setup,
+) -> (DaemonResult, Option<String>) {
+    match service::install(machine.home, machine.exe, machine.runner) {
+        Ok(Installed::Started(path) | Installed::Unchanged(path)) => {
+            let noted = setup.record_service(service::detect(machine.runner).ok());
+            (DaemonResult::Started(path), noted.err())
+        }
+        Ok(Installed::Skipped(why)) => (DaemonResult::Skipped(why), None),
+        Err(why) => (DaemonResult::Failed(why), None),
+    }
+}
+
 fn daemon_step<R: CommandRunner>(
     machine: &Machine<'_, R>,
     args: &SetupArgs,
@@ -136,17 +172,16 @@ fn daemon_step<R: CommandRunner>(
     if !wanted {
         return Vec::new();
     }
-    match service::install(machine.home, machine.exe, machine.runner) {
-        Ok(Installed::Started(path) | Installed::Unchanged(path)) => {
-            let kind = service::detect(machine.runner).ok();
-            let recorded = setup.record_service(kind);
-            let mut lines = vec![format!("background service started: {}", path.display())];
-            lines.extend(recorded.err());
-            lines
+    let (result, warning) = install_daemon(machine, setup);
+    let mut lines = vec![match result {
+        DaemonResult::Started(path) => {
+            format!("background service started: {}", path.display())
         }
-        Ok(Installed::Skipped(why)) => vec![format!("background service skipped: {why}")],
-        Err(why) => vec![format!("background service not started: {why}")],
-    }
+        DaemonResult::Skipped(why) => format!("background service skipped: {why}"),
+        DaemonResult::Failed(why) => format!("background service not started: {why}"),
+    }];
+    lines.extend(warning);
+    lines
 }
 
 /// Every harness under `--yes` or an empty answer.
@@ -223,12 +258,17 @@ pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String
         runner: &ProcessRunner,
         exe: &exe,
     };
-    let args = SetupArgs {
-        harness: flags.harness,
-        yes: flags.yes,
-        daemon: flags.daemon,
+    let asks_nothing = flags.yes || flags.harness.is_some() || flags.daemon.is_some();
+    let mut out = if !asks_nothing && crate::entry::interactive() {
+        super::wizard::run(&machine)?
+    } else {
+        let args = SetupArgs {
+            harness: flags.harness,
+            yes: flags.yes,
+            daemon: flags.daemon,
+        };
+        run_setup(&machine, &args, &mut StdinReader)?
     };
-    let mut out = run_setup(&machine, &args, &mut StdinReader)?;
     if !on_path(crate::program::NAME, &search) {
         out.push('\n');
         out.push_str(NOT_ON_PATH);
