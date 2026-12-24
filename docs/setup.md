@@ -11,7 +11,7 @@ Run `aetop` once to see your history. It needs no setup to read transcripts. To 
 aetop setup
 ```
 
-Setup asks which harness to set up, then makes these changes:
+In a terminal, setup is a wizard in four screens: choose the parts, confirm the files it changes, watch it apply, then read the result. The wizard answers every question with the default, which replaces nothing. Without a terminal, or with `--yes`, `--harness` or `--daemon`, setup asks plain questions or none. It makes these changes:
 
 - Claude Code: in `~/.claude/settings.json` it adds the telemetry `env` keys that point at aetop's local collector, and five hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and `SessionEnd`) that run `aetop hook`.
 - Codex: in `~/.codex/config.toml` it sets `notify` to `aetop hook turn`, and fills `[otel]` so Codex sends its logs to the collector. It turns the trace exporter off and keeps prompt logging off.
