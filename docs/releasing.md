@@ -14,6 +14,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the 
 3. `publish` checks every archive against its attestation, writes and attests `SHA256SUMS`, and publishes the release as the latest.
 4. `verify` downloads the published release on Linux and macOS, checks the checksums and attestations, runs `install.sh` into a temporary folder and runs `aetop --version`.
 5. `homebrew` starts the tap workflow and waits until `Formula/aetop.rb` points at the release. It is skipped while the repository is private, because the tap cannot read a private repository's releases.
+6. `nix` starts the `release` workflow of `amplifiedengineer/nix` and waits until `aetop.json` there carries the release. It runs beside `homebrew` and is skipped in the same case.
 
 A published release is never built or uploaded again, and a tag is never moved.
 
@@ -21,9 +22,7 @@ A published release is never built or uploaded again, and a tag is never moved.
 
 - A ruleset protects `v*` tags, so nobody can move or delete one.
 - The `Release needs green CI` tag ruleset requires `release-gate` and has no bypass.
-- The organization secrets `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` are shared with this repository. The app is installed on the tap with `actions: write` and `contents: read`. Without them `homebrew` stops with a notice.
-
-The Nix flake in `amplifiedengineer/nix` has no aetop package, and this workflow does not update it. Add the package and a render step to this workflow together.
+- The organization secrets `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` are shared with this repository. The app is installed on `homebrew-tap` and `nix` with `actions: write` and `contents: read`. Without the secrets `homebrew` and `nix` stop with a notice.
 
 ## Cut a release
 
@@ -37,9 +36,9 @@ The Nix flake in `amplifiedengineer/nix` has no aetop package, and this workflow
    git push origin vX.Y.Z
    ```
 
-4. Watch the run. When `verify` is green, the release is installable. When `homebrew` is green, so is `brew install amplifiedengineer/tap/aetop`.
+4. Watch the run. When `verify` is green, the release is installable. When `homebrew` is green, so is `brew install amplifiedengineer/tap/aetop`. When `nix` is green, so is `nix profile install github:amplifiedengineer/nix#aetop`.
 
-To rehearse on a fork, push the default branch and then the tag to the fork. A fork has no tag ruleset, so check its `ci` run yourself. The run uses the fork's repository for the release, the attestations and the `install.sh` check. `homebrew` has no secrets or is private there, and stops.
+To rehearse on a fork, push the default branch and then the tag to the fork. A fork has no tag ruleset, so check its `ci` run yourself. The run uses the fork's repository for the release, the attestations and the `install.sh` check. `homebrew` and `nix` have no secrets there, and stop.
 
 A run that failed before `publish` leaves a draft release. Run the failed jobs again: the draft is reused. If the code must change, delete the draft and ship the next patch tag, since the tag itself is never moved.
 
@@ -48,7 +47,7 @@ A run that failed before `publish` leaves a draft release. Run the failed jobs a
 Release tags are protected and never moved or deleted.
 
 1. Mark the release as a pre-release on GitHub: `gh release edit vX.Y.Z --prerelease`. GitHub then names the previous release as the latest.
-2. Check `gh release view --json tagName --jq .tagName` prints the previous tag. `install.sh` and the tap always take the latest release that is not a pre-release, so `install.sh` moves back to it at once. The tap never downgrades, so a formula it already bumped to the bad release stays there until the fix ships.
+2. Check `gh release view --json tagName --jq .tagName` prints the previous tag. `install.sh`, the tap and the Nix flake take the latest release that is not a pre-release, so `install.sh` moves back to it at once. The tap and the flake never downgrade. If they already carry the bad release, they stay there until the fix ships.
 3. Fix the problem and ship it as the next patch tag.
 
 Do not delete the bad release or its assets. People may have installed it, and its attestations stay valid.
