@@ -17,13 +17,13 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the 
 
 A published release is never built or uploaded again, and a tag is never moved.
 
-## Before the first release
+## Repository settings a release needs
 
-- Protect `v*` tags with a ruleset, so nobody can move or delete one.
-- Add the `Release needs green CI` tag ruleset. It requires `release-gate` and has no bypass.
-- Set the `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` secrets on the `cicd` environment. The app needs the tap installed with `actions: write` and `contents: read`. Without them `homebrew` stops with a notice.
-- While the repository is private, `install.sh`, which reads the public API, and the tap cannot see a release. Public installs start when it is public.
-- The Nix flake in `amplifiedengineer/nix` is not updated by this workflow. It has no aetop package yet. Add the package and a render step to this workflow together, in a later change.
+- A ruleset protects `v*` tags, so nobody can move or delete one.
+- The `Release needs green CI` tag ruleset requires `release-gate` and has no bypass.
+- The organization secrets `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` are shared with this repository. The app is installed on the tap with `actions: write` and `contents: read`. Without them `homebrew` stops with a notice.
+
+The Nix flake in `amplifiedengineer/nix` has no aetop package, and this workflow does not update it. Add the package and a render step to this workflow together.
 
 ## Cut a release
 
