@@ -213,3 +213,5 @@ pub trait FileBatches {
     /// The events of `files`, with no lower time bound.
     fn read_batch(&self, files: &[std::path::PathBuf]) -> Events;
 }
+
+fn   gate_test( ){}
