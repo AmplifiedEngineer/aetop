@@ -12,8 +12,9 @@
 #             SHA256SUMS, then publish the release as the latest;
 #   verify    download the published release the way a user does, check the
 #             checksums and attestations, and run install.sh from it;
-#   homebrew  ask the Homebrew tap to follow the release, and wait until
-#             its aetop formula carries it.
+#   homebrew, nix
+#             ask the Homebrew tap and the Nix flake to follow the release,
+#             and wait until each carries it.
 # A published release is never built or uploaded again, and a tag is never
 # moved. A bad release is marked as a pre-release and the fix ships as the
 # next patch tag (docs/releasing.md).
@@ -49,9 +50,8 @@ env:
     aarch64-apple-darwin
     x86_64-unknown-linux-musl
     aarch64-unknown-linux-musl
-  TAP: amplifiedengineer/homebrew-tap
-  TAP_FORMULA: Formula/aetop.rb
-  TAP_WORKFLOW: release.yml
+  # The workflow that follows a release, in the Homebrew tap and in the Nix flake.
+  DOWNSTREAM_WORKFLOW: release.yml
 
 jobs:
   draft:
@@ -214,13 +214,12 @@ jobs:
         env:
           VERSION: ${{ needs.draft.outputs.version }}
           TARGET: ${{ matrix.target }}
-          EXT: ${{ matrix.ext }}
         run: |
           set -euo pipefail
           dir="target/$TARGET/release"
           # The binary must run and report the version before anything is
           # uploaded.
-          out="$("$dir/$BIN$EXT" --version)"
+          out="$("$dir/$BIN" --version)"
           [ "$out" = "$BIN $VERSION" ] \
             || { echo "::error::$BIN --version says '$out', not '$BIN $VERSION'." >&2; exit 1; }
           mkdir -p dist
@@ -231,9 +230,9 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then mac_flag="--no-mac-metadata"; fi
           archive="dist/$BIN-$VERSION-$TARGET.tar.gz"
           # shellcheck disable=SC2086 # an empty flag must vanish
-          tar $mac_flag -czf "$archive" -C "$dir" "$BIN$EXT"
-          [ "$(tar -tzf "$archive")" = "$BIN$EXT" ] \
-            || { echo "::error::$archive does not hold $BIN$EXT alone." >&2; exit 1; }
+          tar $mac_flag -czf "$archive" -C "$dir" "$BIN"
+          [ "$(tar -tzf "$archive")" = "$BIN" ] \
+            || { echo "::error::$archive does not hold $BIN alone." >&2; exit 1; }
           cd dist
           if command -v shasum >/dev/null 2>&1; then shasum -a 256 ./*; else sha256sum ./*; fi
 
@@ -427,21 +426,38 @@ jobs:
             || { echo "::error::the installed $BIN says '$out', not '$BIN $VERSION'." >&2; exit 1; }
           echo "install.sh installed $out on ${RUNNER_OS}." >> "$GITHUB_STEP_SUMMARY"
 
-  # Asks the Homebrew tap to follow the release, then waits until its aetop
-  # formula points at it. The tap writes the formula itself from SHA256SUMS
-  # (docs/releasing.md). A leaf job: a red result fails the run and leaves the
-  # release published. Without the app secrets it stops with a notice. A
-  # private repository is skipped, because the tap cannot read its releases.
-  homebrew:
-    name: homebrew
+  # Asks the Homebrew tap and the Nix flake to follow the release, then waits
+  # until the file on their main branch carries it. Each repository writes the
+  # file itself from SHA256SUMS (docs/releasing.md). A leaf job: a red result
+  # fails the run and leaves the release published. Without the app secrets it
+  # stops with a notice. A private repository is skipped, because the others
+  # cannot read its releases.
+  downstream:
+    name: ${{ matrix.name }}
     # Holds the GitHub App credentials. Protection rules for them live on this environment.
     environment: cicd
-    needs: verify
+    needs: [draft, verify]
     if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: homebrew
+            repo: homebrew-tap
+            file: Formula/aetop.rb
+            marker: /releases/download/{tag}/
+          - name: nix
+            repo: nix
+            file: aetop.json
+            marker: '"version": "{version}"'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
       contents: read
+    env:
+      DOWNSTREAM: amplifiedengineer/${{ matrix.repo }}
+      FILE: ${{ matrix.file }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -456,18 +472,17 @@ jobs:
         env:
           BOT_APP_CLIENT_ID: ${{ secrets.BOT_APP_CLIENT_ID }}
           BOT_APP_PRIVATE_KEY: ${{ secrets.BOT_APP_PRIVATE_KEY }}
-          TAG: ${{ github.ref_name }}
         run: |
           if [ -n "$BOT_APP_CLIENT_ID" ] && [ -n "$BOT_APP_PRIVATE_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "configured=false" >> "$GITHUB_OUTPUT"
-          echo "::notice::BOT_APP_CLIENT_ID or BOT_APP_PRIVATE_KEY is not set, so the tap is not asked to follow $TAG."
+          echo "::notice::BOT_APP_CLIENT_ID or BOT_APP_PRIVATE_KEY is not set, so $DOWNSTREAM is not asked to follow $TAG."
           {
-            echo "## Homebrew skipped"
+            echo "## $DOWNSTREAM skipped"
             echo
-            echo "The app secrets are not set. Run the \`$TAP_WORKFLOW\` workflow of $TAP by hand, then check that $TAP_FORMULA carries $TAG."
+            echo "The app secrets are not set. Run the \`$DOWNSTREAM_WORKFLOW\` workflow of $DOWNSTREAM by hand, then check that $FILE carries $TAG."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -477,28 +492,31 @@ jobs:
           client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
           owner: amplifiedengineer
-          repositories: homebrew-tap
-          permission-actions: write # starts the tap workflow
-          permission-contents: read # reads the formula
+          repositories: ${{ matrix.repo }}
+          permission-actions: write # starts its workflow
+          permission-contents: read # reads the file
 
-      - name: Start the tap workflow and wait for the formula
+      - name: Start the workflow there and wait for the file
         if: steps.bot.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ github.ref_name }}
+          MARKER: ${{ matrix.marker }}
+          VERSION: ${{ needs.draft.outputs.version }}
           POLL_SECONDS: "60"
           POLL_ATTEMPTS: "45"
         run: |
           set -euo pipefail
-          gh workflow run "$TAP_WORKFLOW" --repo "$TAP" --ref main
+          marker="${MARKER//\{tag\}/$TAG}"
+          marker="${marker//\{version\}/$VERSION}"
+          gh workflow run "$DOWNSTREAM_WORKFLOW" --repo "$DOWNSTREAM" --ref main
           for _ in $(seq 1 "$POLL_ATTEMPTS"); do
-            formula="$(gh api -H 'Accept: application/vnd.github.raw' \
-              "repos/$TAP/contents/$TAP_FORMULA?ref=main" 2>/dev/null || true)"
-            if grep -qF "/releases/download/$TAG/" <<<"$formula"; then
-              echo "$TAP_FORMULA carries $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            content="$(gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$DOWNSTREAM/contents/$FILE?ref=main" 2>/dev/null || true)"
+            if grep -qF "$marker" <<<"$content"; then
+              echo "$FILE of $DOWNSTREAM carries $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep "$POLL_SECONDS"
           done
-          echo "::error::$TAP_FORMULA does not carry $TAG after $POLL_ATTEMPTS checks. The release is published. See $TAP for the bump pull request." >&2
+          echo "::error::$FILE of $DOWNSTREAM does not carry $TAG after $POLL_ATTEMPTS checks. The release is published. See $DOWNSTREAM for the pull request." >&2
           exit 1

@@ -47,6 +47,14 @@ brew install amplifiedengineer/tap/aetop
 
 Homebrew 6.0.0 and later asks you to trust a tap that is not official. The full name above trusts only that formula.
 
+Or install with Nix on Apple Silicon macOS or Linux:
+
+```sh
+nix profile install github:amplifiedengineer/nix#aetop
+```
+
+Install it before you run `aetop setup`. The hooks need `aetop` on PATH, and `nix run` does not put it there.
+
 Or use the install script. It checks the archive against `SHA256SUMS`, checks the build attestation when `gh` can, and runs `aetop --version`:
 
 ```sh
