@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Releasing aetop
 
-Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the tag until every `ci` job passed on that commit, on Linux and macOS. Nothing else releases aetop, and a person does only two things: set the version, then push the tag.
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the tag until `release-gate` passed on that commit. That check needs every `ci` job, on Linux and macOS. Nothing else releases aetop, and a person does only two things: set the version, then push the tag.
 
 ## What a tag does
 
@@ -20,7 +20,7 @@ A published release is never built or uploaded again, and a tag is never moved.
 ## Before the first release
 
 - Protect `v*` tags with a ruleset, so nobody can move or delete one.
-- Add the `Release needs green CI` tag ruleset. It requires every `ci` job and has no bypass.
+- Add the `Release needs green CI` tag ruleset. It requires `release-gate` and has no bypass.
 - Set the `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` secrets on the `cicd` environment. The app needs the tap installed with `actions: write` and `contents: read`. Without them `homebrew` stops with a notice.
 - While the repository is private, `install.sh`, which reads the public API, and the tap cannot see a release. Public installs start when it is public.
 - The Nix flake in `amplifiedengineer/nix` is not updated by this workflow. It has no aetop package yet. Add the package and a render step to this workflow together, in a later change.
@@ -28,8 +28,8 @@ A published release is never built or uploaded again, and a tag is never moved.
 ## Cut a release
 
 1. Open a pull request that sets `version` in `[workspace.package]` of `Cargo.toml` and updates `Cargo.lock`. Merge it.
-2. Wait until the `ci` run on the merge commit is green. If a job failed, fix it or rerun it first.
-3. Tag the merge commit and push the tag. `Reference update failed` or a rejected push means a `ci` job is missing, still running or red:
+2. Wait until `release-gate` on the merge commit is green. If a job failed, fix it or rerun it first.
+3. Tag the merge commit and push the tag. `Reference update failed` or a rejected push means `release-gate` is missing, still running or red:
 
    ```bash
    git switch main && git pull --ff-only

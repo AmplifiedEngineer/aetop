@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# CI gate: format, clippy, tests and the docs link check. Clippy runs inside the test job on each OS.
-# Job names are stable: pull requests require fmt, deny and docs, and a release tag requires
-# every job. The clippy commands match the `lint` recipe in the justfile.
+# CI. Clippy runs inside the test job on each OS, with the same commands as the `lint` recipe in
+# the justfile. Rulesets require only the two gates at the end: pr-gate to merge, and release-gate
+# on the commit of a release tag. Every other job can be renamed, as long as a gate lists it.
 
 name: ci
 
@@ -11,6 +11,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Finds breaks that no commit causes, such as a new runner image or a new advisory.
+  schedule:
+    - cron: "41 4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -34,13 +37,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # lists the changed files
     outputs:
       run: ${{ steps.changes.outputs.run }}
     steps:
       - name: Check what changed
         id: changes
-        uses: AmplifiedEngineer/workflows/ci/changes@c3be72cd57f586e6be8d3d41900285dfcd41189d # v0.5.0
+        uses: AmplifiedEngineer/workflows/ci/changes@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
 
   fmt:
     name: fmt
@@ -67,9 +70,8 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     needs: changes
-    # A docs-only change skips the steps, not the job, so the matrix check names still
-    # report. The macOS leg then runs on Linux to avoid waiting for a scarce runner.
-    runs-on: ${{ (needs.changes.outputs.run != 'true' && matrix.os == 'macos-latest') && 'ubuntu-latest' || matrix.os }}
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -79,17 +81,15 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        if: needs.changes.outputs.run == 'true' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         with:
           egress-policy: audit
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.run == 'true'
         with:
           persist-credentials: false
 
-      - uses: AmplifiedEngineer/workflows/ci/rust-check@c3be72cd57f586e6be8d3d41900285dfcd41189d # v0.5.0
-        if: needs.changes.outputs.run == 'true'
+      - uses: AmplifiedEngineer/workflows/ci/rust-check@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
@@ -137,3 +137,38 @@ jobs:
 
       - name: cargo deny
         run: cargo deny check
+
+  zizmor:
+    name: zizmor
+    permissions:
+      contents: read
+    uses: AmplifiedEngineer/workflows/.github/workflows/zizmor.yml@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+
+  # Both gates need always(): a failed job would skip them, and GitHub counts a skipped check as
+  # passed.
+  pr-gate:
+    name: pr-gate
+    if: always()
+    needs: [changes, fmt, docs, deny, zizmor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: AmplifiedEngineer/workflows/ci/gate@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: "true"
+
+  # A tag must never count a result from outside main, so the name differs there.
+  release-gate:
+    name: ${{ github.ref == 'refs/heads/main' && 'release-gate' || 'release-gate (preview)' }}
+    if: always()
+    needs: [changes, fmt, docs, deny, zizmor, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: AmplifiedEngineer/workflows/ci/gate@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: ${{ github.ref != 'refs/heads/main' }}
