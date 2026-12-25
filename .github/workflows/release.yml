@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# The aetop release. Pushing a tag vX.Y.Z runs it:
+# The aetop release. Pushing a tag vX.Y.Z runs it. A tag ruleset refuses the
+# tag until every ci check passed on that commit, so no job here repeats them.
 #
-#   test      build and test the tagged commit on Linux and macOS;
 #   draft     check the tag against the version in Cargo.toml and against the
 #             default branch, and open a draft release for the tag;
 #   build     build the three targets, attest each archive and upload it to
@@ -54,40 +54,8 @@ env:
   TAP_WORKFLOW: release.yml
 
 jobs:
-  # The ci workflow gates the default branch, but a tag can point at any commit.
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        if: runner.os == 'Linux'
-        with:
-          egress-policy: block
-          allowed-endpoints: >
-            api.github.com:443
-            crates.io:443
-            github.com:443
-            index.crates.io:443
-            static.crates.io:443
-            static.rust-lang.org:443
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: cargo test
-        run: cargo test --locked --workspace
-
   draft:
     name: draft
-    needs: test
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

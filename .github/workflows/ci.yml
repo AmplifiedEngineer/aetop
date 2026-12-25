@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # CI gate: format, clippy, tests and the docs link check. Clippy runs inside the test job on each OS.
-# Job names are stable so they can be required checks. The clippy commands match the `lint`
-# recipe in the justfile.
+# Job names are stable: pull requests require fmt, deny and docs, and a release tag requires
+# every job. The clippy commands match the `lint` recipe in the justfile.
 
 name: ci
 
@@ -16,8 +16,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # A release tag needs a finished run on its commit, so a push to main is never cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Incremental data and debug info only slow a build that runs once per job.
 env:
