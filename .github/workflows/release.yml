@@ -401,20 +401,25 @@ jobs:
           done
           echo "Checked $(wc -l < SHA256SUMS | tr -d ' ') archives and their attestations on ${RUNNER_OS}." >> "$GITHUB_STEP_SUMMARY"
 
-      # install.sh names the upstream repository. A fork has its own release,
-      # so the copy is pointed at it, which changes nothing upstream.
+      # install.sh names the upstream repository. Upstream runs it as users get
+      # it. A fork has its own release, so there the copy is pointed at it.
       - name: Install the release into a temporary folder
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FORK: ${{ github.event.repository.fork }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.draft.outputs.version }}
         run: |
           set -euo pipefail
           installer="$RUNNER_TEMP/install.sh"
-          sed "s|^readonly RELEASE_REPO=.*|readonly RELEASE_REPO=\"$GH_REPO\"|" install.sh > "$installer"
+          if [ "$FORK" = true ]; then
+            sed "s|^readonly RELEASE_REPO=.*|readonly RELEASE_REPO=\"$GH_REPO\"|" install.sh > "$installer"
+          else
+            cp install.sh "$installer"
+          fi
           grep -qxF "readonly RELEASE_REPO=\"$GH_REPO\"" "$installer" \
-            || { echo "::error::install.sh has no RELEASE_REPO line to point at $GH_REPO." >&2; exit 1; }
+            || { echo "::error::install.sh does not name $GH_REPO in its RELEASE_REPO line." >&2; exit 1; }
           prefix="$RUNNER_TEMP/prefix"
           AETOP_REF="$TAG" AETOP_BIN_DIR="$prefix" AETOP_REQUIRE_ATTESTATION=1 bash "$installer"
           out="$("$prefix/$BIN" --version)"
