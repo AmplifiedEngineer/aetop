@@ -17,7 +17,8 @@
 # binary, so AETOP_REF refuses it.
 set -euo pipefail
 
-readonly RELEASE_REPO="amplifiedengineer/aetop"
+# The attestation check compares this name with upper and lower case.
+readonly RELEASE_REPO="AmplifiedEngineer/aetop"
 readonly API_BASE="https://api.github.com/repos/$RELEASE_REPO"
 readonly DOWNLOAD_BASE="https://github.com/$RELEASE_REPO/releases/download"
 readonly BIN_NAME=aetop
