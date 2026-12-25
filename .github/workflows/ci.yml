@@ -66,8 +66,9 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.run == 'true'
-    runs-on: ${{ matrix.os }}
+    # A docs-only change skips the steps, not the job, so the matrix check names still
+    # report. The macOS leg then runs on Linux to avoid waiting for a scarce runner.
+    runs-on: ${{ (needs.changes.outputs.run != 'true' && matrix.os == 'macos-latest') && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -77,15 +78,17 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.run == 'true' && runner.os == 'Linux'
         with:
           egress-policy: audit
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.run == 'true'
         with:
           persist-credentials: false
 
       - uses: AmplifiedEngineer/workflows/ci/rust-check@06b118945b420c5065e79598c45f1cee1db84e5b # v0.3.0
+        if: needs.changes.outputs.run == 'true'
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
