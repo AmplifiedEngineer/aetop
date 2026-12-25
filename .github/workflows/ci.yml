@@ -27,6 +27,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+    steps:
+      - name: Check what changed
+        id: changes
+        uses: AmplifiedEngineer/workflows/ci/changes@06b118945b420c5065e79598c45f1cee1db84e5b # v0.3.0
+
   fmt:
     name: fmt
     runs-on: ubuntu-latest
@@ -51,6 +65,8 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -69,7 +85,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: AmplifiedEngineer/workflows/ci/rust-check@8f83a18deec72f224c2a19216dac6b4856437b74 # main
+      - uses: AmplifiedEngineer/workflows/ci/rust-check@06b118945b420c5065e79598c45f1cee1db84e5b # v0.3.0
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
