@@ -1,9 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# Reruns the failed jobs of a ci run when a job died for a reason outside the code: it was
-# cancelled or timed out while waiting for a hosted runner (macOS capacity is often short), or it
-# failed with no failing step. A job whose step failed is a real failure and is never rerun.
+# Reruns the failed jobs of a ci run when no runner picked up a job, a setup step broke or a
+# job timed out. A run where a build, lint or test step failed is left alone and stays red.
 
 name: ci-retry
 
@@ -17,28 +16,11 @@ permissions: {}
 jobs:
   rerun:
     name: rerun runner failures
-    # Attempt 3 is the last: two reruns at most.
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    if: github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # reruns the failed jobs
     steps:
-      - name: rerun failed jobs that never ran code
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          infra=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '
-            [.jobs[]
-             | select(.conclusion == "cancelled" or .conclusion == "timed_out"
-                      or (.conclusion == "failure"
-                          and ([.steps[]? | select(.conclusion == "failure")] | length) == 0))
-            ] | length')
-          if [ "$infra" -eq 0 ]; then
-            echo "No runner failure found. Leaving the run as it is."
-            exit 0
-          fi
-          echo "$infra job(s) failed outside the code. Rerunning them."
-          gh run rerun "$RUN_ID" --failed --repo "$REPO"
+      # Never check out the repo here: the run it follows can come from a pull request.
+      - uses: AmplifiedEngineer/workflows/ci/rerun@c3be72cd57f586e6be8d3d41900285dfcd41189d # v0.5.0
