@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Check what changed
         id: changes
-        uses: AmplifiedEngineer/workflows/ci/changes@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+        uses: AmplifiedEngineer/workflows/ci/changes@6631d8c62948fc84c05b8777f963c8fa304c56f3 # v0.8.4
 
   fmt:
     name: fmt
@@ -89,7 +89,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: AmplifiedEngineer/workflows/ci/rust-check@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+      - uses: AmplifiedEngineer/workflows/ci/rust-check@6631d8c62948fc84c05b8777f963c8fa304c56f3 # v0.8.4
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
@@ -142,7 +142,7 @@ jobs:
     name: zizmor
     permissions:
       contents: read
-    uses: AmplifiedEngineer/workflows/.github/workflows/zizmor.yml@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+    uses: AmplifiedEngineer/workflows/.github/workflows/zizmor.yml@6631d8c62948fc84c05b8777f963c8fa304c56f3 # v0.8.4
 
   # Both gates need always(): a failed job would skip them, and GitHub counts a skipped check as
   # passed.
@@ -154,7 +154,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: AmplifiedEngineer/workflows/ci/gate@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+      - uses: AmplifiedEngineer/workflows/ci/gate@6631d8c62948fc84c05b8777f963c8fa304c56f3 # v0.8.4
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: "true"
@@ -168,7 +168,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: AmplifiedEngineer/workflows/ci/gate@b536ce06b3f6c86e044df7d692cbef1cc39db245 # v0.7.0
+      - uses: AmplifiedEngineer/workflows/ci/gate@6631d8c62948fc84c05b8777f963c8fa304c56f3 # v0.8.4
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: ${{ github.ref != 'refs/heads/main' }}
