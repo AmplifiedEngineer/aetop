@@ -85,11 +85,11 @@ fn view_note(pal: &Palette, app: &App, panel: Panel, slot: PanelId) -> Vec<Span<
     note
 }
 
-/// The frame of a Breakdown view. Its title names the view, so only a panel
-/// that `v` switches carries the view tag.
 /// What parts the pieces of a note in a panel title.
 const NOTE_GAP: &str = "  ";
 
+/// The frame of a Breakdown view. Its title names the view, so only a panel
+/// that `v` switches carries the view tag.
 fn breakdown_block(
     pal: &Palette,
     app: &App,

@@ -163,13 +163,13 @@ impl Zone {
             Zone::Swap => rect,
             Zone::Left => Rect { width: w, ..rect },
             Zone::Right => Rect {
-                x: rect.right() - w,
+                x: rect.right().saturating_sub(w),
                 width: w,
                 ..rect
             },
             Zone::Above => Rect { height: h, ..rect },
             Zone::Below => Rect {
-                y: rect.bottom() - h,
+                y: rect.bottom().saturating_sub(h),
                 height: h,
                 ..rect
             },
