@@ -206,6 +206,24 @@ impl Reader {
         reader
     }
 
+    /// A window over a conversation that is already read.
+    #[cfg(test)]
+    pub(super) fn showing(id: &str, conversation: Conversation, area: Rect) -> Reader {
+        let mut reader = Reader {
+            paths: Paths::from_home(std::path::Path::new("/nowhere")),
+            id: id.to_string(),
+            reply: None,
+            loaded: Some(Ok(conversation)),
+            rows: Vec::new(),
+            cut_for: None,
+            top: 0,
+            page: 1,
+            tools: true,
+        };
+        reader.fit_to(area);
+        reader
+    }
+
     fn start(&mut self) {
         if self.reply.is_some() {
             return;
@@ -381,22 +399,8 @@ mod tests {
     }
 
     fn reader(entries: Vec<Entry>, area: Rect) -> Reader {
-        let mut r = Reader {
-            paths: Paths::from_home(std::path::Path::new("/nowhere")),
-            id: "251a279c-5628".into(),
-            reply: None,
-            loaded: Some(Ok(Conversation {
-                agent: "Claude".into(),
-                entries,
-            })),
-            rows: Vec::new(),
-            cut_for: None,
-            top: 0,
-            page: 1,
-            tools: true,
-        };
-        r.fit_to(area);
-        r
+        let agent = "Claude".to_string();
+        Reader::showing("251a279c-5628", Conversation { agent, entries }, area)
     }
 
     fn talk() -> Vec<Entry> {

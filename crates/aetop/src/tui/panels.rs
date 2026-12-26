@@ -840,6 +840,9 @@ fn telemetry_split(
 
 /// Rows in the health view: the figures listed in `health`.
 pub const HEALTH_ROWS: usize = 9;
+/// The width inside the border from which the figures of the period before fit
+/// beside whole names.
+const HEALTH_BEFORE_WIDTH: u16 = 50;
 
 /// The title note of a telemetry view: its source and, for a period, the
 /// span it is compared with.
@@ -1059,16 +1062,19 @@ fn health(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, 
         return empty(frame, area, pal, framed(None), &telemetry_off(app));
     }
     let block = framed(Some(telemetry_note(data)));
-    let min = if data.health.before.is_some() {
-        0
-    } else {
-        u16::MAX
+    // Without a period to compare with, both columns stay out at every width.
+    let from = |inner| {
+        if data.health.before.is_some() {
+            inner
+        } else {
+            u16::MAX
+        }
     };
     let cols = [
         col("figure", Constraint::Fill(1), 0),
         col(">now", Constraint::Length(12), 0),
-        col(">before", Constraint::Length(12), min),
-        col(">change", Constraint::Length(8), min),
+        col(">before", Constraint::Length(12), from(HEALTH_BEFORE_WIDTH)),
+        col(">change", Constraint::Length(8), from(0)),
     ];
     let rows = figures(data);
     debug_assert_eq!(rows.len(), HEALTH_ROWS);

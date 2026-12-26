@@ -2527,6 +2527,21 @@ mod tests {
     }
 
     #[test]
+    fn no_filled_row_stays_behind_a_window_on_the_ground_of_the_terminal() {
+        let mut app = tabbed_app();
+        app.theme = crate::tui::theme::Theme::Light;
+        app.details = true;
+        let pal = app.theme.palette(app.depth);
+        let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let screen = terminal.backend().buffer();
+
+        let title: Vec<_> = (0..140).map(|x| screen[(x, 0)].bg).collect();
+
+        assert!(title.iter().all(|bg| *bg == pal.color(pal.bg)), "{title:?}");
+    }
+
+    #[test]
     fn a_window_fades_the_screen_behind_it_and_not_itself() {
         // Arrange
         let mut app = tabbed_app();
