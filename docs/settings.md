@@ -17,7 +17,7 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 | `usage.priceRefresh` | `auto` | `auto`, `off` |
 | `usage.budget.monthlyUsd` | `0` | number |
 | `usage.budget.weeklyUsd` | `0` | number |
-| `usage.ui.layout` | empty | text like `Charts=spend.daily,burnup\|tokens;Numbers=models,sessions`. A comma puts panels side by side, `\|` starts a row, and a row holds up to 3 panels. Press `e` to edit it on the dashboard |
+| `usage.ui.layout` | empty | the tabs and panels, see [Layout](#layout) |
 | `usage.ui.state` | empty | text aetop writes to restore the screen setup |
 | `collector.idleMinutes` | `30` | minutes of silence before the collector stops, 0 for never |
 | `limits.claude.command` | empty | path of the `claude` program for the probe, empty to search `PATH` |
@@ -25,3 +25,25 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 
 `usage.maskAccount` hides account names in the terminal view and the summary. `aetop --json` prints the full account key, which is often an email.
 
+## Layout
+
+The easy way is to press `e` and [edit the layout on the dashboard](dashboard.md#edit-the-layout). To write it by hand, use this form:
+
+```
+Charts=spend.model,burnup|models,live,hourly;Numbers=models,sessions
+```
+
+`;` starts a tab, `|` starts a row, and `,` puts panels side by side. A row holds up to 3 panels. An empty value is the default layout.
+
+| Name | Panel |
+| --- | --- |
+| `spend` | cost per day as a chart or a table, `v` switches |
+| `spend.total`, `spend.model`, `spend.daily` | one spend view: the total, by model, or the table |
+| `tokens` | tokens per day |
+| `models` | cost and tokens per model |
+| `burnup` | how much of a limit is used over its period |
+| `hourly` | cost per hour over the last 24 hours |
+| `live` | sessions active in the last 15 minutes |
+| `sessions` | every session of the period, by day |
+| `breakdown` | projects, agents, skills, tools or health, `v` switches |
+| `breakdown.projects`, `breakdown.agents`, `breakdown.skills`, `breakdown.tools`, `breakdown.health` | one breakdown view |
