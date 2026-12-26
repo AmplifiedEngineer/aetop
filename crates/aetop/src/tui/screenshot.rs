@@ -154,7 +154,7 @@ fn charts(app: &mut App) {
     tabs(app, 0);
 }
 
-fn numbers(app: &mut App) {
+fn history(app: &mut App) {
     tabs(app, 1);
 }
 
@@ -190,17 +190,17 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "charts",
-        label: "AE Agent Budget Dashboard Charts tab: spend per day by model, burn-up, models, live sessions and spend per hour",
+        label: "AE Agent Budget Dashboard Charts tab: burn-up, models, spend per hour, spend per day by model and tokens per day",
         setup: charts,
     },
     View {
-        stem: "numbers",
-        label: "AE Agent Budget Dashboard Numbers tab: models, cost per day, tokens per day, live sessions and sessions per day",
-        setup: numbers,
+        stem: "history",
+        label: "AE Agent Budget Dashboard History tab: the sessions of each day beside the cost of each day",
+        setup: history,
     },
     View {
         stem: "breakdown",
-        label: "AE Agent Budget Dashboard Breakdown tab: skills, agents, tools, health and projects",
+        label: "AE Agent Budget Dashboard Breakdown tab: health, tools, agents, projects, models and skills",
         setup: breakdown,
     },
     View {

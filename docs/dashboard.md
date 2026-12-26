@@ -11,7 +11,7 @@ Run `aetop`. Press `?` at any time for the full list of keys, and `q` to quit.
 
 The top of the screen is the same on every tab:
 
-- **Title row:** the tabs, the period and the time.
+- **Title row:** the tabs, the period and the time. `Local` or `UTC` after the time says which zone every date and hour uses. Press `z` to switch.
 - **Spend:** the cost of the period, the average per day and the change from the period before.
 - **Today:** the cost, messages and tokens of today. It needs a screen at least 100 columns wide.
 - **Limits:** how much of each plan limit you used, where your current pace ends, and when the limit resets. The white mark on the bar is how much of the period has passed.
@@ -20,9 +20,11 @@ Below it, each tab has its own panels:
 
 | Tab | Shows |
 | --- | --- |
-| Charts | spend per day, burn-up, models, live sessions and spend per hour |
-| Numbers | models, cost per day, tokens per day, live sessions and every session |
-| Breakdown | skills, agents, tools, health and projects |
+| Charts | burn-up, models, spend per hour, spend per day and tokens per day |
+| History | the sessions of each day, beside the cost of each day |
+| Breakdown | health, tools, agents, projects, models and skills |
+
+More panels are ready to add, such as live sessions. See [Edit the layout](#edit-the-layout).
 
 A blue border marks the panel your keys act on.
 
@@ -42,6 +44,7 @@ A blue border marks the panel your keys act on.
 | `i` | open the details: every figure behind the boxes |
 | `p` | open the full Sessions list |
 | `t` | change the color theme |
+| `z` | switch between local time and UTC |
 | `b` | set a monthly budget |
 | `e` | edit the layout |
 

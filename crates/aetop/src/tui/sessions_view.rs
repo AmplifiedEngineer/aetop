@@ -12,6 +12,7 @@ use super::fmt::fit;
 use super::theme::Palette;
 use crate::query::{clock, short_id};
 use crate::session_view::{age, tokens, Record, State};
+use crate::tz::Zone;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
@@ -208,7 +209,11 @@ pub fn render(
                 .add_modifier(Modifier::BOLD),
         ),
     ]);
-    let text = format!(" order: {}  {} ", view.order.label(), crate::tz::short(now));
+    let zone = match crate::tz::current() {
+        Zone::Utc => Zone::Utc.name().to_string(),
+        local => format!("{} {}", local.name(), crate::tz::short(now)),
+    };
+    let text = format!(" order: {}  {zone} ", view.order.label());
     let note = Line::from(vec![
         Span::styled(text, Style::default().fg(pal.color(pal.inactive))),
         Span::styled("\u{2500}", box_ink),

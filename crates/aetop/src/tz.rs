@@ -123,6 +123,14 @@ impl Zone {
         }
     }
 
+    /// The name shown on its own beside a time: `UTC` or `Local`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Zone::Utc => "UTC",
+            Zone::Local | Zone::Fixed(_) => "Local",
+        }
+    }
+
     /// The short name shown beside times: `UTC` or `local`.
     pub fn label(self) -> &'static str {
         match self {

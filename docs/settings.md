@@ -30,10 +30,10 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 The easy way is to press `e` and [edit the layout on the dashboard](dashboard.md#edit-the-layout). To write it by hand, use this form:
 
 ```
-Charts=spend.model,burnup|models,live,hourly;Numbers=models,sessions
+Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|
 ```
 
-`;` starts a tab, `|` starts a row, and `,` puts panels side by side. A row holds up to 3 panels. An empty value is the default layout.
+`;` starts a tab, `|` starts a row, and `,` puts panels side by side. A `|` at the end keeps a tab with one row on one row. A row holds up to 3 panels. An empty value is the default layout.
 
 | Name | Panel |
 | --- | --- |

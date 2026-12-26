@@ -1,17 +1,17 @@
- AE  Agent Budget Dashboard                                   last 30 days   Aug 5 to Sep 3   01:46
+ AE  Agent Budget Dashboard                               last 30 days   Aug 5 to Sep 3   01:46 UTC
 ╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────╮
 │ ~$20.27              │ │ $1.25            │ │ No plan limit is known                             │
 │ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                    │
 │ 618.8K tokens        │ │ 47.6K tokens     │ │                                                    │
 ╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────╯
-╭─ Spend per day ────────────────────── v total ─╮ ╭─ Tokens per day ──────────────────────────────╮
+╭─ Spend per day ─────────────────── v by model ─╮ ╭─ Tokens per day ──────────────────────────────╮
 │ $8 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │ │ 50K ┄┄┄┄┄┄┄┄┄┄┄┄┄┄▂┄┄┄┄┄┄┄┄┄┄▂┄┄┄┄┄┄▂┄▂┄┄┄┄┄┄ │
 │                              ▃                 │ │                   █          █      █ █       │
-│                              █                 │ │          ▁▁▁ ▁▁▁▁ █▁▁▁ ▁▁▁▁  █▁▁ ▁▁ █ █       │
+│                              ▓                 │ │          ▁▁▁ ▁▁▁▁ █▁▁▁ ▁▁▁▁  █▁▁ ▁▁ █ █       │
 │                 ╭─ Reset usage ────────────────────────────────────────────────╮███ ██ █ █       │
 │ $0 ┄┄┄┄┄┄▁▆▁┄▄▁▂│                                                              │███┄██┄█┄█┄┄┄┄┄┄ │
 │          5  8  1│  Delete the stored usage history and read it again from the  │ 26 29 1 3       │
-│ total $20.27    │  session transcripts? Older usage with no transcript left    │K  avg 20.6K/day │
+│ ▓ opus-5  ░ sonn│  session transcripts? Older usage with no transcript left    │K  avg 20.6K/day │
 ╰─────────────────│  is lost. A copy is saved in ~/.ae/aetop/backups first.      │─────────────────╯
 ╭─ Models ────────│  The budget, the limit readings, the account names and the   │──── v projects ─╮
 │ model           │  layout stay.                                                │tokens     cost▼ │

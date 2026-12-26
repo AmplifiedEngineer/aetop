@@ -1049,7 +1049,7 @@ mod tests {
 
     #[test]
     fn the_models_table_compares_each_model_with_the_previous_period() {
-        let app = app_for(
+        let mut app = app_for(
             Range::Today,
             &[
                 event("claude-opus-5", "alpha", 12.5),
@@ -1057,6 +1057,7 @@ mod tests {
                 yesterday("claude-haiku-5", "alpha", 0.5),
             ],
         );
+        app.spend_view = crate::tui::app::SpendView::Total;
         let text = screen(&app, 190, 40);
         let rows: Vec<&str> = text
             .lines()
@@ -1154,7 +1155,7 @@ mod tests {
     fn the_spend_and_projects_titles_name_their_view_and_the_others_do_not() {
         let mut app = app_with(&[event("claude-opus-5", "alpha", 12.5)]);
         let text = screen(&app, 120, 30);
-        assert!(text.contains("v total"), "{text}");
+        assert!(text.contains("v by model"), "{text}");
         assert!(text.contains("v projects"), "{text}");
         app.focus = crate::tui::sort::Panel::Projects;
         app.key(ratatui::crossterm::event::KeyEvent::new(
@@ -1630,12 +1631,42 @@ mod tests {
         for width in [80, 140] {
             let text = screen(&app, width, 30);
             let title = text.lines().next().unwrap();
-            for (i, name) in ["Charts", "Numbers", "Breakdown"].iter().enumerate() {
+            for (i, name) in ["Charts", "History", "Breakdown"].iter().enumerate() {
                 let x = title.find(name).unwrap() as u16;
                 let area = Rect::new(0, 0, width, 1);
                 assert_eq!(summary::tab_at(&app, area, x), Some(i), "{title}");
             }
             assert_eq!(summary::tab_at(&app, Rect::new(0, 0, width, 1), 0), None);
+        }
+    }
+
+    #[test]
+    fn the_title_always_names_the_time_zone() {
+        use crate::tz::{set, Zone};
+        // Arrange
+        let mut busy = tabbed_app();
+        busy.layout = Layout::parse(&twelve_tabs()).unwrap();
+        busy.filter = "a filter that is much longer than the title row has room for".into();
+        if let Some(d) = busy.data.as_mut() {
+            d.unpriced = 3;
+            d.unpriced_models = vec!["a-model-with-a-long-name".into(), "another-one".into()];
+        }
+        let mut loading = tabbed_app();
+        loading.data = None;
+
+        for app in [&tabbed_app(), &busy, &loading] {
+            for width in [MIN_WIDTH, 100, 140, 200] {
+                for (zone, name) in [(Zone::Utc, "UTC"), (Zone::Fixed(36_000), "Local")] {
+                    // Act
+                    set(zone);
+                    let text = screen(app, width, MIN_HEIGHT);
+                    set(Zone::Utc);
+
+                    // Assert
+                    let title = text.lines().next().unwrap();
+                    assert!(title.trim_end().ends_with(name), "{width}: {title}");
+                }
+            }
         }
     }
 
@@ -1757,11 +1788,11 @@ mod tests {
     fn the_tab_key_wraps_inside_the_panels_of_a_tab() {
         let mut app = tabbed_app();
         app.go_tab(1);
-        app.focus = crate::tui::sort::Panel::Sessions;
+        app.focus = crate::tui::sort::Panel::Spend;
 
         app.key(press(KeyCode::Tab));
 
-        assert_eq!(app.focus, crate::tui::sort::Panel::Models);
+        assert_eq!(app.focus, crate::tui::sort::Panel::Sessions);
     }
 
     #[test]
@@ -1863,7 +1894,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "Numbers=models,spend.daily|tokens,live|sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills"
                     .into()
             )
         );
@@ -1913,8 +1944,8 @@ mod tests {
         app.key(press(KeyCode::Char('e')));
 
         // Act
-        let moved = app.key(press(KeyCode::Char('l')));
-        let refused = app.key(press(KeyCode::Char('L')));
+        let moved = app.key(press(KeyCode::Char('k')));
+        let refused = app.key(press(KeyCode::Char('K')));
 
         // Assert
         assert_eq!(moved, crate::tui::app::Effect::None);
@@ -2093,7 +2124,7 @@ mod tests {
             let want = if i == 1 { pal.hi } else { pal.border };
             assert_eq!(buffer[(rect.x, rect.y)].fg, pal.color(want), "{id:?}");
         }
-        assert!(text.contains("Burn-up  how much of a limit"), "{text}");
+        assert!(text.contains("Models  cost and tokens per model"), "{text}");
         assert!(text.contains("Spend per day"), "{text}");
         assert!(
             text.contains("changes are saved as you make them"),
@@ -2219,7 +2250,7 @@ mod tests {
 
         let text = screen(&app, 140, 40);
 
-        assert!(text.contains("Spend by model") && text.contains("Burn-up"));
+        assert!(text.contains("Spend per hour") && text.contains("Burn-up"));
         assert!(text.contains("cost per hour over the last"), "{text}");
     }
 
@@ -2403,7 +2434,8 @@ mod tests {
 
     #[test]
     fn a_row_of_three_wraps_on_a_narrow_screen() {
-        let tab = &Layout::default().tabs[0];
+        let layout = Layout::parse("A=spend,burnup|models,live,hourly").unwrap();
+        let tab = &layout.tabs[0];
         let columns = |width| {
             let area = Rect::new(0, 0, width, 40);
             let placed = place(area, &tab.panels, tab.rows.as_deref());

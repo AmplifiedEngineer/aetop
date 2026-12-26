@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 **See what your coding agents cost, and how close you are to your plan limits.** AE Agent Budget Dashboard is a terminal dashboard for Claude Code and Codex. Its command is `aetop`. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
 
-![The AE Agent Budget Dashboard terminal view: the spend and the plan limits above charts of spend per day, burn-up, models, live sessions and spend per hour](docs/images/aetop-month.svg)
+![The AE Agent Budget Dashboard terminal view: the spend and the plan limits above charts of burn-up, models, spend per hour, spend per day and tokens per day](docs/images/aetop-month.svg)
 
 <sub>Every picture here uses sample data.</sub>
 
@@ -33,9 +33,9 @@ In a terminal, `aetop setup` is a short wizard. It also installs a background se
 
 ## Screens
 
-| Numbers | Breakdown |
+| History | Breakdown |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/numbers-light.svg"><img alt="The Numbers tab" src="docs/images/aetop/numbers-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/history-light.svg"><img alt="The History tab" src="docs/images/aetop/history-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
 
 | Edit the layout | Details |
 | --- | --- |

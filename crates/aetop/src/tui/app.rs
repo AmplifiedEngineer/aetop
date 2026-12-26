@@ -83,9 +83,9 @@ pub fn next_range(current: Range, week: WeekStart) -> Range {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SpendView {
     /// Cost per day, one color along the gradient.
-    #[default]
     Total,
     /// Cost per day stacked by model.
+    #[default]
     ByModel,
     /// A sortable table with a row for each day.
     Daily,
@@ -1926,10 +1926,10 @@ mod tests {
     }
 
     #[test]
-    fn v_steps_the_spend_panel_through_total_by_model_and_daily() {
+    fn v_steps_the_spend_panel_through_by_model_daily_and_total() {
         let mut app = App::new(Range::All);
         app.focus = Panel::Spend;
-        assert_eq!(app.spend_view, SpendView::Total);
+        assert_eq!(app.spend_view, SpendView::ByModel);
         let mut seen = Vec::new();
         for _ in 0..3 {
             assert_eq!(app.key(press(KeyCode::Char('v'))), Effect::None);
@@ -1937,7 +1937,7 @@ mod tests {
         }
         assert_eq!(
             seen,
-            [SpendView::ByModel, SpendView::Daily, SpendView::Total]
+            [SpendView::Daily, SpendView::Total, SpendView::ByModel]
         );
     }
 
@@ -2009,16 +2009,16 @@ mod tests {
         for panel in [Panel::Tokens, Panel::Models, Panel::Live, Panel::Sessions] {
             app.focus = panel;
             app.key(press(KeyCode::Char('v')));
-            assert_eq!(app.spend_view, SpendView::Total, "{panel:?}");
+            assert_eq!(app.spend_view, SpendView::ByModel, "{panel:?}");
             assert_eq!(app.projects_view, ProjectsView::Projects, "{panel:?}");
         }
         app.focus = Panel::Projects;
         app.key(press(KeyCode::Char('v')));
         assert_eq!(app.projects_view, ProjectsView::Agents);
-        assert_eq!(app.spend_view, SpendView::Total);
+        assert_eq!(app.spend_view, SpendView::ByModel);
         app.focus = Panel::Spend;
         app.key(press(KeyCode::Char('v')));
-        assert_eq!(app.spend_view, SpendView::ByModel);
+        assert_eq!(app.spend_view, SpendView::Daily);
         assert_eq!(app.projects_view, ProjectsView::Agents);
     }
 

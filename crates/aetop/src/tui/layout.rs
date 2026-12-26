@@ -3,7 +3,7 @@
 
 //! The tab layout of aetop: which tabs exist and which panels each one shows.
 //! The layout is a plain text line in the `usage.ui.layout` config key, for
-//! example `Charts=spend,tokens;Numbers=models,breakdown,projection`. Anything
+//! example `Charts=spend,tokens;History=sessions,breakdown,burnup`. Anything
 //! that does not parse falls back to the default layout, so a bad value never
 //! stops aetop from starting.
 
@@ -255,50 +255,41 @@ impl Default for Layout {
             panels: panels.to_vec(),
             rows: None,
         };
-        // What is being spent and how close the limits are, then who spends it.
+        // How close the limits are, then who spends and when.
         let charts = Tab {
-            rows: Some(vec![2, 3]),
+            rows: Some(vec![1, 2, 2]),
             ..tab(
                 "Charts",
                 &[
-                    PanelId::SpendModel,
                     PanelId::Burnup,
                     PanelId::Models,
-                    PanelId::Live,
                     PanelId::Hourly,
-                ],
-            )
-        };
-        // The same figures as tables, with tokens and every session.
-        let numbers = Tab {
-            rows: Some(vec![2, 2, 1]),
-            ..tab(
-                "Numbers",
-                &[
-                    PanelId::Models,
-                    PanelId::SpendDaily,
+                    PanelId::Spend,
                     PanelId::Tokens,
-                    PanelId::Live,
-                    PanelId::Sessions,
                 ],
             )
         };
-        // The skills view alone in the first row, then two views in each row.
+        // The record of the range by date, at full height.
+        let history = Tab {
+            rows: Some(vec![2]),
+            ..tab("History", &[PanelId::Sessions, PanelId::SpendDaily])
+        };
         let breakdown = Tab {
-            rows: Some(vec![1, 2, 2]),
+            rows: Some(vec![2, 2, 2]),
             ..tab(
                 "Breakdown",
                 &[
-                    PanelId::BreakdownSkills,
-                    PanelId::BreakdownAgents,
-                    PanelId::BreakdownTools,
                     PanelId::BreakdownHealth,
+                    PanelId::BreakdownTools,
+                    PanelId::BreakdownAgents,
                     PanelId::BreakdownProjects,
+                    PanelId::Models,
+                    PanelId::BreakdownSkills,
                 ],
             )
         };
         Layout {
-            tabs: vec![charts, numbers, breakdown],
+            tabs: vec![charts, history, breakdown],
         }
     }
 }
@@ -588,15 +579,15 @@ mod tests {
     }
 
     #[test]
-    fn the_default_layout_has_the_charts_numbers_and_breakdown_tabs() {
+    fn the_default_layout_has_the_charts_history_and_breakdown_tabs() {
         let layout = Layout::default();
 
         let names: Vec<&str> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
 
-        assert_eq!(names, ["Charts", "Numbers", "Breakdown"]);
+        assert_eq!(names, ["Charts", "History", "Breakdown"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=spend.model,burnup|models,live,hourly;Numbers=models,spend.daily|tokens,live|sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {
