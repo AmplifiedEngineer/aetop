@@ -5,7 +5,7 @@
 │ 618.│  u, U       Next account; U shows all, or the newest             │     │
 ╰─────│  x          Next machine, then all machines                      │─────╯
 ╭─ Spe│  /          Type a filter on any field                           │─────╮
-│ $8 ┄│  Enter      Filter to selected row; again to undo  tables        │▃┄▃┄ │
+│ $8 ┄│  Enter      Read a session, or filter to the row  tables         │▃┄▃┄ │
 │     │  c          Clear the filter                                     │█ █  │
 │ $0 ┄│                                                                  │█┄█┄ │
 │     │  Refresh                                                         │1 3  │

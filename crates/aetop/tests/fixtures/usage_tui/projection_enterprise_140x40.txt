@@ -6,12 +6,12 @@
 │ 618.8K tokens        │ │ 47.6K tokens     │ │ on pace for 347%, full in 6d 13h, resets in 27d 22h                                        │
 ╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────╯
 
-╭─ Sessions per day ────────────────────────────────── last 30 days ─╮ ╭─ Cost per day ─────────────────────────────────────── today peak ─╮
-│ day       session  project      model        msgs  tokens    cost▼ │ │ date▼           msgs  tokens      cost top model                  │
-│ Thu 09-03 s-live   alpha        opus-5          2   47.6K    $1.25 │ │ Thu 2026-09-03     2   47.6K     $1.25 opus-5                     │
-│ Tue 09-01 s-old    beta         sonnet-5        1   23.8K    $1.25 │ │ Wed 2026-09-02     0       0     $0.00                            │
-│           s-1      beta         sonnet-5        1   23.8K    $0.55 │ │ Tue 2026-09-01     2   47.6K     $1.80 sonnet-5                   │
-│ Sun 08-30 s-3      alpha        opus-5          1   23.8K    $0.80 │ │ Mon 2026-08-31     0       0     $0.00                            │
+╭─ Sessions per day ──────────────── last 30 days ── 1 live, 0 idle ─╮ ╭─ Cost per day ─────────────────────────────────────── today peak ─╮
+│ day       session    project     model       msgs  tokens    cost▼ │ │ date▼           msgs  tokens      cost top model                  │
+│ Thu 09-03 * s-live   alpha       opus-5         2   47.6K    $1.25 │ │ Thu 2026-09-03     2   47.6K     $1.25 opus-5                     │
+│ Tue 09-01   s-old    beta        sonnet-5       1   23.8K    $1.25 │ │ Wed 2026-09-02     0       0     $0.00                            │
+│             s-1      beta        sonnet-5       1   23.8K    $0.55 │ │ Tue 2026-09-01     2   47.6K     $1.80 sonnet-5                   │
+│ Sun 08-30   s-3      alpha       opus-5         1   23.8K    $0.80 │ │ Mon 2026-08-31     0       0     $0.00                            │
 │╭─ Details ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
 ││                                                                                                                                        ││
 ││  last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)                                                                    ││
@@ -24,15 +24,15 @@
 ││                                                                                                                                        ││
 ││  any key closes                                                                                                                        ││
 │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
-│ Fri 08-14 s-19     beta         sonnet-5        1   23.8K    $0.15 │ │ Tue 2026-08-18     0       0     $0.00                            │
-│           s-older  gamma        haiku-5         1   23.8K    $0.10 │ │ Mon 2026-08-17     1   23.8K     $1.30 sonnet-5                   │
-│ Wed 08-12 s-21     alpha        opus-5          1   23.8K    $0.40 │ │ Sun 2026-08-16     1   23.8K     $0.01 haiku-5                    │
-│ Tue 08-11 s-22     beta         sonnet-5        1   23.8K    $0.55 │ │ Sat 2026-08-15     1   23.8K     $1.90 opus-5                     │
-│ Mon 08-10 s-23     gamma        haiku-5         1   23.8K    $0.03 │ │ Fri 2026-08-14     2   47.6K     $0.25 sonnet-5                   │
-│ Sun 08-09 s-24     alpha        opus-5          1   23.8K    $0.80 │ │ Thu 2026-08-13     0       0     $0.00                            │
-│ Fri 08-07 s-26     gamma        haiku-5         1   23.8K    $0.00 │ │ Wed 2026-08-12     1   23.8K     $0.40 opus-5                     │
-│ Thu 08-06 s-27     alpha        opus-5          1   23.8K    $1.40 │ │ Tue 2026-08-11     1   23.8K     $0.55 sonnet-5                   │
-│ Wed 08-05 s-28     beta         sonnet-5        1   23.8K    $0.20 │ │ Mon 2026-08-10     1   23.8K     $0.03 haiku-5                    │
+│ Fri 08-14   s-19     beta        sonnet-5       1   23.8K    $0.15 │ │ Tue 2026-08-18     0       0     $0.00                            │
+│             s-older  gamma       haiku-5        1   23.8K    $0.10 │ │ Mon 2026-08-17     1   23.8K     $1.30 sonnet-5                   │
+│ Wed 08-12   s-21     alpha       opus-5         1   23.8K    $0.40 │ │ Sun 2026-08-16     1   23.8K     $0.01 haiku-5                    │
+│ Tue 08-11   s-22     beta        sonnet-5       1   23.8K    $0.55 │ │ Sat 2026-08-15     1   23.8K     $1.90 opus-5                     │
+│ Mon 08-10   s-23     gamma       haiku-5        1   23.8K    $0.03 │ │ Fri 2026-08-14     2   47.6K     $0.25 sonnet-5                   │
+│ Sun 08-09   s-24     alpha       opus-5         1   23.8K    $0.80 │ │ Thu 2026-08-13     0       0     $0.00                            │
+│ Fri 08-07   s-26     gamma       haiku-5        1   23.8K    $0.00 │ │ Wed 2026-08-12     1   23.8K     $0.40 opus-5                     │
+│ Thu 08-06   s-27     alpha       opus-5         1   23.8K    $1.40 │ │ Tue 2026-08-11     1   23.8K     $0.55 sonnet-5                   │
+│ Wed 08-05   s-28     beta        sonnet-5       1   23.8K    $0.20 │ │ Mon 2026-08-10     1   23.8K     $0.03 haiku-5                    │
 │                                                                    │ │ Sun 2026-08-09     1   23.8K     $0.80 opus-5                     │
 │                                                                    │ │ Sat 2026-08-08     0       0     $0.00                            │
 ╰────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────────────────────────╯

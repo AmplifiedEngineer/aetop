@@ -181,7 +181,7 @@ impl PanelId {
     pub fn width_weight(self) -> u16 {
         match self {
             PanelId::Spend | PanelId::SpendTotal | PanelId::SpendModel | PanelId::Tokens => 5,
-            PanelId::Hourly | PanelId::Session => 4,
+            PanelId::Hourly => 4,
             _ => 3,
         }
     }
@@ -294,13 +294,10 @@ impl Default for Layout {
                 ],
             )
         };
-        // What runs now with the figures of the selected one, over the past.
+        // Every session, with the figures of the selected one beside the list.
         let sessions = Tab {
-            rows: Some(vec![2, 1]),
-            ..tab(
-                "Sessions",
-                &[PanelId::Live, PanelId::Session, PanelId::Sessions],
-            )
+            rows: Some(vec![2]),
+            ..tab("Sessions", &[PanelId::Sessions, PanelId::Session])
         };
         Layout {
             tabs: vec![charts, history, breakdown, sessions],
@@ -607,7 +604,7 @@ mod tests {
         assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=live,session.details|sessions";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=sessions,session.details|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

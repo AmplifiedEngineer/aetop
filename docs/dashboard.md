@@ -23,15 +23,30 @@ Below it, each tab has its own panels:
 | Charts | burn-up, models, spend per hour, spend per day and tokens per day |
 | History | the sessions of each day, beside the cost of each day |
 | Breakdown | health, tools, agents, projects, models and skills |
-| Sessions | the sessions running now, the details of the selected one, and the sessions of each day |
+| Sessions | the sessions of each day, with the live ones marked, beside the details of the selected one |
 
 A blue border marks the panel your keys act on.
 
 ## Look at a session
 
-Open the Sessions tab. Select a session with the arrow keys, in Live sessions or in Sessions per day. Press `Tab` to move between the two lists.
+Open the Sessions tab. The list on the left holds every session of the period. A filled dot marks a session that works right now, and a hollow one marks a session with a message in the last 15 minutes. Move through the list with the arrow keys. The details on the right follow.
 
 Session details shows the whole life of that session, also when it started before the period on the screen: when it ran, its cost, messages and tokens, its models, and the agents and skills it used. Context is the size of the newest prompt.
+
+### Read what was said
+
+Press `Enter` on a session to read its conversation: your prompts, the replies, and one line for each tool call.
+
+| Key | Does |
+| --- | --- |
+| arrows, `Space`, `PgUp` | scroll by a row or a page |
+| `n`, `N` | jump to your next or previous prompt |
+| `t` | hide or show the tool calls |
+| `g`, `G` | go to the start or the end |
+| `r` | read the session again, for one that still runs |
+| `Esc` | go back |
+
+aetop reads the conversation from the transcript that Claude Code or Codex keeps, and stores no copy. When the transcript is gone, the usage stays but the text cannot be shown. Claude Code deletes transcripts after 30 days unless you change `cleanupPeriodDays` in its settings.
 
 ## Keys
 
@@ -44,7 +59,7 @@ Session details shows the whole life of that session, also when it started befor
 | `W`, `M` | show last week or last month |
 | `v` | change the view of a panel that has more than one |
 | `s`, `S` | sort by the next column, or reverse the order |
-| `Enter` | filter by the selected row, press again to undo |
+| `Enter` | read the selected session, or filter by the row of another table |
 | `/`, `c` | type a filter, or clear it |
 | `i` | open the details: every figure behind the boxes |
 | `p` | open the full Sessions list |

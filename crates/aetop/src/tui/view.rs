@@ -1899,7 +1899,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=live,session.details|sessions"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=sessions,session.details|"
                     .into()
             )
         );

@@ -16,7 +16,7 @@
 │             │  [          Show the previous tab                                 u, U       Next account; U shows all, or the newest             │█   █       │
 │             │  Down, j    Select the next row  tables                           x          Next machine, then all machines                      │█┄┄┄█┄┄┄┄┄┄ │
 │             │  Up, k      Select the previous row  tables                       /          Type a filter on any field                           │█   █       │
-│             │  PgDn       Move five rows down  tables                           Enter      Filter to selected row; again to undo  tables        │█   █       │
+│             │  PgDn       Move five rows down  tables                           Enter      Read a session, or filter to the row  tables         │█   █       │
 │  $0 ┄┄┄┄┄┄▂┄│  PgUp       Move five rows up  tables                             c          Clear the filter                                     │█┄┄┄█┄┄┄┄┄┄ │
 │           5 │  Home, g    First row, or first day of a chart  tables, charts                                                                    │  2 3       │
 │ ■ opus-5  ■ │  End, G     Last row, or last day of a chart  tables, charts      Refresh                                                         │g 20.6K/day │
@@ -33,18 +33,18 @@
 │             │  v          Next view of the focused panel  Spend, Projects                                                                       │            │
 ╰─────────────│  t          Next color theme (off with NO_COLOR)                                                                                  │────────────╯
               │  o          Mask the account email, and save it                                                                                   │
-╭─ Live sessio│  p          Open the full screen Sessions list                                                                                    │st 30 days ─╮
+╭─ Live sessio│  p          Open the full screen Sessions list                                                                                    │ve, 0 idle ─╮
 │   project   │  e          Edit the tabs and the panels on each                                                                                  │ns    cost▼ │
 │             │  ?          Show this help                                                                                                        │6K    $1.25 │
 │ * alpha     │  i          Show the figures behind the boxes  boxes                                                                              │8K    $1.25 │
 │             │                                                                                                                                   │8K    $0.55 │
 │             │  any key closes                                                                                                                   │8K    $0.80 │
 │             ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯8K    $0.95 │
-│                                                                              │ │ Thu 08-27 s-6      alpha            opus-5               1   23.8K    $1.40 │
-│                                                                              │ │ Wed 08-26 s-7      beta             sonnet-5             1   23.8K    $0.20 │
-│                                                                              │ │ Tue 08-25 s-old    beta             opus-5               1   23.8K    $6.00 │
-│                                                                              │ │           s-8      gamma            haiku-5              1   23.8K    $0.01 │
-│                                                                              │ │ Sat 08-22 s-11     gamma            haiku-5              1   23.8K    $0.02 │
+│                                                                              │ │ Thu 08-27   s-6      alpha           opus-5              1   23.8K    $1.40 │
+│                                                                              │ │ Wed 08-26   s-7      beta            sonnet-5            1   23.8K    $0.20 │
+│                                                                              │ │ Tue 08-25   s-old    beta            opus-5              1   23.8K    $6.00 │
+│                                                                              │ │             s-8      gamma           haiku-5             1   23.8K    $0.01 │
+│                                                                              │ │ Sat 08-22   s-11     gamma           haiku-5             1   23.8K    $0.02 │
 ╰──────────────────────────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────────────────────────╯
 
  Tab panel    r range    v view    t theme    e layout    ? help    q quit                                                                 updated 01:46:40 UTC

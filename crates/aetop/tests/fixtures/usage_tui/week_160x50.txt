@@ -33,11 +33,11 @@
 │                                                                              │ │                                                                             │
 ╰──────────────────────────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────────────────────────╯
 
-╭─ Live sessions ───────────────────────────────────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ────────────────────────────────────────────── this week ─╮
-│   project                    model                       msgs idle▲     cost │ │ day       session  project          model             msgs  tokens    cost▼ │
-│                                                                              │ │ Thu 09-03 s-live   alpha            opus-5               2   47.6K    $1.25 │
-│ * alpha                      opus-5                         2   20s    $1.25 │ │ Tue 09-01 s-old    beta             sonnet-5             1   23.8K    $1.25 │
-│                                                                              │ │           s-1      beta             sonnet-5             1   23.8K    $0.55 │
+╭─ Live sessions ───────────────────────────────────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ──────────────────────────── this week ── 1 live, 0 idle ─╮
+│   project                    model                       msgs idle▲     cost │ │ day       session    project         model            msgs  tokens    cost▼ │
+│                                                                              │ │ Thu 09-03 * s-live   alpha           opus-5              2   47.6K    $1.25 │
+│ * alpha                      opus-5                         2   20s    $1.25 │ │ Tue 09-01   s-old    beta            sonnet-5            1   23.8K    $1.25 │
+│                                                                              │ │             s-1      beta            sonnet-5            1   23.8K    $0.55 │
 │                                                                              │ │                                                                             │
 │                                                                              │ │                                                                             │
 │                                                                              │ │                                                                             │

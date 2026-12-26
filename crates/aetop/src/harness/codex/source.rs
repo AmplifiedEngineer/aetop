@@ -118,7 +118,7 @@ pub(super) fn is_rollout(path: &std::path::Path) -> bool {
 
 /// The trailing uuid of `rollout-<time>-<uuid>.jsonl`, used until a
 /// `session_meta` line names the session.
-fn file_session_id(path: &std::path::Path) -> String {
+pub(super) fn file_session_id(path: &std::path::Path) -> String {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let parts: Vec<&str> = stem.split('-').collect();
     if parts.len() > 5 {

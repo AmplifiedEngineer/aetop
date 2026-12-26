@@ -20,11 +20,11 @@
 │ ■ haiku-5     │  M          Show last month                                      │6.6K     $0.17 │
 ╰───────────────│  r          Cycle today, this week, this month, all              │───────────────╯
 ╭─ Live sessions│  z          Switch between local time and UTC                    │ last 30 days ─╮
-│   project     │                                                                  │         cost▼ │
-│               │  Views                                                           │5        $1.25 │
-│ * alpha       │  v          Next view of the focused panel  Spend, Projects      │t-5      $1.25 │
-│               │  t          Next color theme (off with NO_COLOR)                 │t-5      $0.55 │
-│               │  o          Mask the account email, and save it                  │5        $0.80 │
-│               │  j/k scroll   any other key closes                               │t-5      $0.95 │
+│   project     │                                                                  │l        cost▼ │
+│               │  Views                                                           │-5       $1.25 │
+│ * alpha       │  v          Next view of the focused panel  Spend, Projects      │et-5     $1.25 │
+│               │  t          Next color theme (off with NO_COLOR)                 │et-5     $0.55 │
+│               │  o          Mask the account email, and save it                  │-5       $0.80 │
+│               │  j/k scroll   any other key closes                               │et-5     $0.95 │
 ╰───────────────╰──────────────────────────────────────────────────────────────────╯───────────────╯
  Tab panel    r range    v view    t theme    e layout    ? help    q quit     updated 01:46:40 UTC
