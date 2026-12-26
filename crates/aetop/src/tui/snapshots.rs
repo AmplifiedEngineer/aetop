@@ -652,7 +652,7 @@ fn the_agents_view_lists_cost_per_agent_and_the_telemetry_share() {
 fn the_agents_view_falls_back_to_transcript_counts_with_a_label() {
     let mut a = agents_app(false);
     let data = a.data.as_mut().unwrap();
-    data.agents.from_transcripts = true;
+    data.agents.counted = ["Explore".to_string()].into();
     data.agents.rows = vec![crate::aggregate::Group {
         key: "Explore".into(),
         messages: 7,
@@ -680,7 +680,7 @@ fn the_agents_panel_names_the_fix_for_the_current_telemetry_state() {
 fn transcript_agents_sort_by_count_when_the_cost_column_is_the_sort() {
     let mut a = agents_app(false);
     let data = a.data.as_mut().unwrap();
-    data.agents.from_transcripts = true;
+    data.agents.counted = ["alpha".to_string(), "zulu".to_string()].into();
     let g = |key: &str, n: u64| crate::aggregate::Group {
         key: key.into(),
         messages: n,
@@ -694,6 +694,29 @@ fn transcript_agents_sort_by_count_when_the_cost_column_is_the_sort() {
     let alpha = text.find("alpha").unwrap();
     assert!(zulu < alpha, "{text}");
     assert!(text.contains("n/a"), "{text}");
+}
+
+#[test]
+fn an_agent_only_transcripts_know_shows_its_count_next_to_the_measured_ones() {
+    let mut a = agents_app(true);
+    let agents = &mut a.data.as_mut().unwrap().agents;
+    agents.counted = ["Explore".to_string()].into();
+    agents.rows.push(crate::aggregate::Group {
+        key: "Explore".into(),
+        messages: 7,
+        ..Default::default()
+    });
+
+    let text = draw(&a, 100, 40);
+
+    let row = text.lines().find(|l| l.contains("Explore")).unwrap();
+    assert!(
+        row.contains("7~") && row.matches("n/a").count() == 2,
+        "{text}"
+    );
+    let measured = text.find("reviewer").unwrap();
+    assert!(measured < text.find("Explore").unwrap(), "{text}");
+    check("agents_mixed_100x40", &text);
 }
 
 #[test]

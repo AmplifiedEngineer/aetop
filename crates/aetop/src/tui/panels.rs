@@ -728,6 +728,9 @@ fn skills(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, 
 }
 
 /// Which telemetry split a table shows.
+/// A figure a transcript does not hold.
+const NOT_KNOWN: &str = "n/a";
+
 #[derive(Clone, Copy)]
 enum Split {
     Agents,
@@ -773,24 +776,22 @@ fn telemetry_split(
         return empty(frame, area, pal, framed(None), &text);
     }
     let covered = view.coverage(data.totals.cost_usd) * 100.0;
-    let note = if view.from_transcripts {
+    let live = view.has_telemetry();
+    let note = if !live {
         "from transcripts, counts only".to_string()
-    } else {
+    } else if view.counted.is_empty() {
         format!("source telemetry{NOTE_GAP}{covered:.0}% of spend")
+    } else {
+        format!("source telemetry + transcripts{NOTE_GAP}{covered:.0}% of spend")
     };
     let block = framed(Some(note));
-    let from_transcripts = view.from_transcripts;
-    let total_cost = if view.from_transcripts {
-        view.rows.iter().map(|g| g.messages as f64).sum()
-    } else {
+    // Without any cost the share is that of the calls.
+    let total = if live {
         view.cost_usd
+    } else {
+        view.rows.iter().map(|g| g.messages as f64).sum()
     };
-    // Transcript rows have no cost, so the cost column sorts by count instead.
-    let mut sort = app.sort(Panel::Projects);
-    if from_transcripts && sort.col == 3 {
-        sort.col = 1;
-    }
-    let sorted = group_rows(&view.rows, sort);
+    let sorted = group_rows(&view.rows, app.sort(Panel::Projects));
     let cols = [
         col(label, Constraint::Fill(1), 0),
         col(">reqs", Constraint::Length(5), 0),
@@ -812,25 +813,23 @@ fn telemetry_split(
             sorted
                 .iter()
                 .map(|g| {
-                    let weight = if from_transcripts {
-                        g.messages as f64
-                    } else {
-                        g.cost_usd
-                    };
-                    let share = if total_cost > 0.0 {
-                        weight / total_cost
-                    } else {
-                        0.0
+                    let counted = view.counted.contains(&g.key);
+                    let weight = if live { g.cost_usd } else { g.messages as f64 };
+                    let share = if total > 0.0 { weight / total } else { 0.0 };
+                    // The mark the Tools panel gives a count from transcripts.
+                    let mark = if live && counted { "~" } else { "" };
+                    let figure = |known: String| {
+                        num(if counted {
+                            NOT_KNOWN.to_string()
+                        } else {
+                            known
+                        })
                     };
                     vec![
                         Cell::from(fit(&g.key, w[0])),
-                        num(g.messages.to_string()),
-                        num(compact(group_tokens(g))),
-                        num(if from_transcripts {
-                            "n/a".to_string()
-                        } else {
-                            money(g.cost_usd)
-                        }),
+                        num(format!("{}{mark}", g.messages)),
+                        figure(compact(group_tokens(g))),
+                        figure(money(g.cost_usd)),
                         meter(pal, pal.hi, share, SHARE_CELLS),
                     ]
                 })

@@ -126,7 +126,11 @@ pub fn group_rows(groups: &[Group], sort: Sort) -> Vec<&Group> {
             0 => a.key.cmp(&b.key),
             1 => a.messages.cmp(&b.messages),
             2 => group_tokens(a).cmp(&group_tokens(b)),
-            _ => a.cost_usd.total_cmp(&b.cost_usd),
+            // Rows with no cost of their own are ranked by their count.
+            _ => a
+                .cost_usd
+                .total_cmp(&b.cost_usd)
+                .then(a.messages.cmp(&b.messages)),
         };
         sort.order(by).then_with(|| a.key.cmp(&b.key))
     });
