@@ -544,7 +544,7 @@ pub fn help_lines() -> Vec<HelpLine> {
     out.push(HelpLine::Heading("Marks"));
     out.push(HelpLine::Key {
         shown: "~",
-        text: "Tools: count only, from transcripts",
+        text: "Count only, from the session history",
         panels: "",
     });
     out

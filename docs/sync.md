@@ -5,8 +5,33 @@ SPDX-License-Identifier: Apache-2.0
 
 # Sync
 
-Sync copies usage between your machines through a database you own. It is off until you run `aetop sync enable --remote <url> --account <key>`. Until then nothing talks to the network.
+Sync copies usage between your machines through a database you own. It is off until you turn it on, and until then none of your usage leaves the machine.
 
-When on, `aetop sync push` sends only these columns of each usage row: event id, time, model, effort, the harness id (for example `codex`), the token counts and the cost. The account and the repo leave as salted hashes. The salt is stored in the same database, so anyone who can read it can test a guessed email or repo name against a hash. Session ids, branches, paths and emails never leave. Rows pushed before the harness id was sent carry no harness, and a machine that already pulled such a row keeps it without one, because a pull only updates the growing columns. The database token comes from the `AETOP_SYNC_TOKEN` environment variable, and aetop does not store it. `aetop sync disable` turns it off and keeps local data, and `aetop sync purge` also removes this machine's rows from the remote. Run `aetop sync --help` for all options. Synced cost is the transcript estimate, and requests only telemetry saw stay on the machine that saw them.
+```sh
+aetop sync enable --remote <url> --account <key>
+aetop sync run       # send this machine's usage, then get the others'
+aetop sync status    # on or off, and the last result
+aetop sync disable   # turn it off, keep local data
+aetop sync purge     # also remove this machine's rows from the remote
+```
 
-An `aetop account assign` or `undo` changes the local rows, and the next push sends them all again so the remote takes the new account. A row moved out of an allowed account is no longer sent, so the remote keeps its old label until you run `aetop sync purge`.
+The database token comes from the `AETOP_SYNC_TOKEN` environment variable. aetop does not store it. Run `aetop sync --help` for every option.
+
+## What leaves your machine
+
+Sync sends these columns of each usage row, and nothing else:
+
+- event id, time, model, effort and the harness id (for example `codex`)
+- the token counts and the cost
+- the account and the repo, as salted hashes
+
+Session ids, branches, paths and emails never leave.
+
+The salt is in the same database. Anyone who can read that database can test a guessed email or repo name against a hash.
+
+## Good to know
+
+- Synced cost is the estimate from transcripts. A request that only telemetry saw stays on the machine that saw it.
+- `aetop account assign` and `undo` change the local rows, and the next push sends them all again.
+- A row you move out of an allowed account is no longer sent. The remote keeps its old label until you run `aetop sync purge`.
+- Rows pushed by an early version carry no harness. A machine that already pulled such a row keeps it that way.

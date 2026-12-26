@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 - **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
 - **Plan limits** at the top of every tab, with where the current pace ends and a burn-up chart. Press `i` for every figure.
 - **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
-- **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. The number keys switch tabs.
+- **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. [How to use the dashboard](docs/dashboard.md) lists every step.
 
 ## Quick start
 
@@ -29,7 +29,7 @@ aetop setup    # adds live telemetry, session state and plan limits
 
 To build from source, use the Rust version in `rust-toolchain.toml`: `cargo build --release`, then run `./target/release/aetop`.
 
-[Set up](docs/setup.md) lists each change `aetop setup` makes to your files. Setup can also install a background service that keeps collecting while aetop is closed. It is on by default. In a terminal, `aetop setup` shows a wizard. For a script, pass `--daemon` or `--no-daemon` with `--yes`, and add `--dry-run` to preview. `aetop uninstall` puts everything back.
+In a terminal, `aetop setup` is a short wizard. It also installs a background service that keeps collecting while aetop is closed, unless you say no. To preview the changes, run `aetop setup --dry-run`. To put everything back, run `aetop uninstall`. [Set up](docs/setup.md) lists each change and the options for scripts.
 
 ## Screens
 
@@ -142,6 +142,7 @@ When a plan has no 5 hour and weekly windows, the details window says so and sho
 
 | Page | Covers |
 | --- | --- |
+| [Use the dashboard](docs/dashboard.md) | the screen, the keys, the layout editor and the marks |
 | [Set up](docs/setup.md) | what setup changes, uninstall, the telemetry receiver |
 | [Settings](docs/settings.md) | every `aetop config` key and its default |
 | [Sync](docs/sync.md) | usage across machines, and what leaves yours |

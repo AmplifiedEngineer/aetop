@@ -29,7 +29,7 @@
 │             │  r          Cycle today, this week, this month, all               Ctrl-C     Quit, also while typing a filter                     │━━━━━━━━━━━ │
 │ ■ sonnet-5  │  z          Switch between local time and UTC                                                                                     │            │
 │             │                                                                   Marks                                                           │            │
-│ ■ haiku-5   │  Views                                                            ~          Tools: count only, from transcripts                  │            │
+│ ■ haiku-5   │  Views                                                            ~          Count only, from the session history                 │            │
 │             │  v          Next view of the focused panel  Spend, Projects                                                                       │            │
 ╰─────────────│  t          Next color theme (off with NO_COLOR)                                                                                  │────────────╯
               │  o          Mask the account email, and save it                                                                                   │
