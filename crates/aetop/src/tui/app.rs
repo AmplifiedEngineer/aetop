@@ -572,6 +572,15 @@ impl App {
             .and_then(|t| t.rows.as_deref())
     }
 
+    /// The panels of the selected tab that take two of three columns.
+    pub fn tab_wide(&self) -> &[super::layout::PanelId] {
+        self.layout
+            .tabs
+            .get(self.tab)
+            .or_else(|| self.layout.tabs.first())
+            .map_or(&[][..], |t| t.wide.as_slice())
+    }
+
     /// The focusable panels of the selected tab, in the order they are drawn.
     /// A panel drawn twice, like `spend` beside `spend.total`, counts once.
     fn tab_panels(&self) -> Vec<Panel> {
@@ -686,7 +695,13 @@ impl App {
             return None;
         }
         let id = self.chart_slot(panel)?;
-        let area = view::panel_rect(self.area, self.tab_ids(), self.tab_rows(), id)?;
+        let area = view::panel_rect(
+            self.area,
+            self.tab_ids(),
+            self.tab_rows(),
+            self.tab_wide(),
+            id,
+        )?;
         Some(panels::chart_plot(area, data, panel))
     }
 
@@ -821,7 +836,8 @@ impl App {
     /// read: a press on a tab opens it, the rest goes to the panels.
     pub fn mouse(&mut self, event: MouseEvent) -> Effect {
         let at = Position::new(event.column, event.row);
-        let placed = super::view::place(self.area, self.tab_ids(), self.tab_rows());
+        let placed =
+            super::view::place(self.area, self.tab_ids(), self.tab_rows(), self.tab_wide());
         let pressed = event.kind == MouseEventKind::Down(MouseButton::Left);
         let tab = (pressed && placed.title.contains(at))
             .then(|| super::summary::tab_at(self, placed.title, at.x))

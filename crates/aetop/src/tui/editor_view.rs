@@ -24,6 +24,7 @@ type Keys = [(&'static str, &'static str)];
 const PANEL_KEYS: &Keys = &[
     ("arrows", "select"),
     ("Shift+arrows", "move"),
+    ("w", "width"),
     ("f", "split or join row"),
     ("a", "add"),
     ("d", "remove"),
