@@ -53,6 +53,7 @@ impl CommandRunner for NoPrograms {
 }
 
 const FAKE_EXE: &str = "/opt/bin/aetop";
+const FAKE_SEARCH: &str = "/opt/bin:/usr/bin";
 
 fn setup_with(
     home: &Path,
@@ -75,6 +76,7 @@ fn setup_daemon(
         clock: clock(),
         runner: &NoPrograms,
         exe: Path::new(FAKE_EXE),
+        search: OsStr::new(FAKE_SEARCH),
     };
     run_setup(
         &machine,
@@ -459,6 +461,7 @@ fn setup_with_runner(
         clock: clock(),
         runner,
         exe: Path::new(FAKE_EXE),
+        search: OsStr::new(FAKE_SEARCH),
     };
     run_setup(
         &machine,
@@ -532,6 +535,7 @@ fn a_machine_that_cannot_start_the_service_still_finishes_setup() {
         clock: clock(),
         runner: &NoPrograms,
         exe: Path::new(FAKE_EXE),
+        search: OsStr::new(FAKE_SEARCH),
     };
 
     let out = run_setup(

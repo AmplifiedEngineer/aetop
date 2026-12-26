@@ -30,7 +30,7 @@ It puts back each value setup changed, removes the files setup created, and dele
 
 ## Background service
 
-Setup offers a service that keeps `aetop collect` running, so the store is current when you open the dashboard. On macOS it is a launchd agent, `~/Library/LaunchAgents/com.amplifiedengineer.aetop.plist`. On Linux it is a systemd user unit, `~/.config/systemd/user/aetop.service`. It starts at login, never stops for idle time, and restarts 30 seconds after any exit. It runs `aetop collect --idle-seconds 0 --wait`, so when a session already started a collector, the service waits for it to stop and then takes over, instead of exiting and restarting in a loop. The dashboard leaves reading transcripts to a running collector of the same version and reads them itself when none runs.
+Setup offers a service that keeps `aetop collect` running, so the store is current when you open the dashboard. On macOS it is a launchd agent, `~/Library/LaunchAgents/com.amplifiedengineer.aetop.plist`. On Linux it is a systemd user unit, `~/.config/systemd/user/aetop.service`. It starts at login, never stops for idle time, and restarts 30 seconds after any exit. The service file holds the PATH of the terminal that ran setup, so the collector finds `claude` for the plan limits. Run `aetop setup` again when `claude` moves to a folder that was not on it. It runs `aetop collect --idle-seconds 0 --wait`, so when a session already started a collector, the service waits for it to stop and then takes over, instead of exiting and restarting in a loop. The dashboard leaves reading transcripts to a running collector of the same version and reads them itself when none runs.
 
 It is on by default. For scripts and other runs without a terminal:
 
