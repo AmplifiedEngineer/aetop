@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The setup wizard a terminal gets from `aetop setup`: choose the parts,
-//! confirm the files they change, watch them apply, then read the result.
-//! Every part is applied with its default answers, which never replace an
-//! endpoint or a program you set.
+//! The setup wizard a terminal gets from `aetop setup`: choose the parts, say
+//! whether to overwrite telemetry that goes elsewhere, confirm the files they
+//! change, watch them apply, then read the result. Every other question takes
+//! its default answer.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ratatui::buffer::Buffer;
@@ -16,20 +17,22 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
-use super::cmd::{apply_harness, install_daemon, DaemonResult, Machine};
+use super::cmd::{apply_harness, change_note, install_daemon, DaemonResult, Machine};
 use super::manifest::Setup;
-use crate::harness::{claude_code, codex};
+use super::{overwrite_question, HarnessSetup};
+use crate::harness::claude_code::{self, setup::ClaudeCodeSetup};
+use crate::harness::codex::{self, setup::CodexSetup};
 use crate::service;
 use crate::util::command::CommandRunner;
 
-const TITLE: &str = "aetop setup";
+const TITLE: &str = "AE Agent Budget Dashboard setup";
 const STEPS: usize = 3;
 const COLUMN_GAP: usize = 2;
 const LIST_WIDTH: u16 = 28;
 const KEY_WAIT: Duration = Duration::from_millis(200);
 const MANIFEST_NOTE: &str = "~/.ae/aetop/setup.json";
 const UNDO_COMMAND: &str = "aetop uninstall";
-const NEXT_LINE: &str = "Open aetop to see your data.";
+const NEXT_LINE: &str = "Run aetop to open AE Agent Budget Dashboard.";
 const CHECK_LINE: &str = "aetop status";
 const NO_PART: &str = "Choose at least one part.";
 
@@ -40,6 +43,17 @@ pub enum PartId {
     Daemon,
 }
 
+impl PartId {
+    /// The harness this part sets up, `None` for the background service.
+    fn harness(self) -> Option<(&'static str, &'static dyn HarnessSetup)> {
+        match self {
+            Self::Claude => Some((claude_code::ID, &ClaudeCodeSetup)),
+            Self::Codex => Some((codex::ID, &CodexSetup)),
+            Self::Daemon => None,
+        }
+    }
+}
+
 /// One thing setup can do, with what the detail pane says about it.
 #[derive(Debug, Clone)]
 pub struct Part {
@@ -48,40 +62,77 @@ pub struct Part {
     pub about: &'static str,
     /// The file the part changes, as shown on the Choose and Confirm screens.
     pub edits: String,
-    pub note: &'static str,
+    /// Whether that file is there already.
+    pub exists: bool,
+    /// The harness's telemetry that aetop did not set.
+    pub own_telemetry: Option<String>,
+    /// Whether to overwrite `own_telemetry`.
+    pub overwrite: bool,
 }
 
-/// The parts for a home folder. `service_file` is where the background
-/// service would live, or `None` when this machine cannot run one.
-pub fn parts(service_file: Option<String>) -> Vec<Part> {
+impl Part {
+    fn note(&self) -> String {
+        match self.id.harness() {
+            Some((id, _)) => format!(
+                "{} (backup first)",
+                change_note(id, self.own_telemetry.as_deref(), self.overwrite)
+            ),
+            None => "login service".to_string(),
+        }
+    }
+}
+
+/// The parts for the home folder of `setup`. `service_file` is where the
+/// background service would live, or `None` when this machine cannot run one.
+pub fn parts(setup: &Setup, service_file: Option<String>) -> Vec<Part> {
+    let home = setup.home();
+    let part = |id: PartId, title, about, edits: String| Part {
+        id,
+        title,
+        about,
+        exists: exists(home, &edits),
+        edits,
+        // A file that does not read is reported when the part is applied.
+        own_telemetry: id
+            .harness()
+            .and_then(|(_, harness)| harness.own_telemetry(setup).ok().flatten()),
+        overwrite: true,
+    };
     vec![
-        Part {
-            id: PartId::Claude,
-            title: "Claude Code",
-            about: "Sends telemetry to aetop and adds the session hooks that start the collector.",
-            edits: "~/.claude/settings.json".to_string(),
-            note: "telemetry settings, session hooks (backup first)",
-        },
-        Part {
-            id: PartId::Codex,
-            title: "Codex",
-            about: "Adds the notify program, so Codex turns reach aetop.",
-            edits: "~/.codex/config.toml".to_string(),
-            note: "the notify program (backup first)",
-        },
-        Part {
-            id: PartId::Daemon,
-            title: "Background service",
-            about: "Keeps collecting after you close aetop, so it opens with current data. Starts at login.",
-            edits: service_file.unwrap_or_else(|| "not available on this machine".to_string()),
-            note: "login service",
-        },
+        part(
+            PartId::Claude,
+            "Claude Code",
+            "Sends telemetry to AE Agent Budget Dashboard and adds the session hooks that start the collector.",
+            ClaudeCodeSetup.file(home),
+        ),
+        part(
+            PartId::Codex,
+            "Codex",
+            "Sends telemetry to AE Agent Budget Dashboard, and adds the notify program when none is set.",
+            CodexSetup.file(home),
+        ),
+        part(
+            PartId::Daemon,
+            "Background service",
+            "Keeps collecting while AE Agent Budget Dashboard is closed, so it opens with current data. Starts at login.",
+            service_file.unwrap_or_else(|| "not available on this machine".to_string()),
+        ),
     ]
+}
+
+/// Whether a file written with a leading `~/` or in full is there.
+fn exists(home: &Path, shown: &str) -> bool {
+    shown
+        .strip_prefix("~/")
+        .map_or_else(|| PathBuf::from(shown), |below| home.join(below))
+        .exists()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Choose,
+    /// Asks about the telemetry of the part at this index.
+    Telemetry(usize),
     Confirm,
     Apply,
     Done,
@@ -111,13 +162,16 @@ pub struct Wizard {
     screen: Screen,
     apply_focus: bool,
     marks: Vec<Mark>,
+    /// What setup left alone or overwrote, shown under the results.
+    notes: Vec<String>,
+    manifest_exists: bool,
     show_undo: bool,
     note: Option<&'static str>,
 }
 
 impl Wizard {
     /// Every part starts on, except one this machine cannot run.
-    pub fn new(parts: Vec<Part>, daemon_available: bool) -> Self {
+    pub fn new(parts: Vec<Part>, daemon_available: bool, manifest_exists: bool) -> Self {
         let on = parts
             .iter()
             .map(|part| part.id != PartId::Daemon || daemon_available)
@@ -130,6 +184,8 @@ impl Wizard {
             screen: Screen::Choose,
             apply_focus: true,
             marks,
+            notes: Vec::new(),
+            manifest_exists,
             show_undo: false,
             note: None,
         }
@@ -139,10 +195,22 @@ impl Wizard {
         (0..self.parts.len()).filter(|i| self.on[*i]).collect()
     }
 
+    /// The question about the first chosen part at `from` or later that has
+    /// telemetry of its own, else the Confirm screen.
+    fn ask_from(&mut self, from: usize) {
+        self.screen = self
+            .chosen()
+            .into_iter()
+            .find(|i| *i >= from && self.parts[*i].own_telemetry.is_some())
+            .map_or(Screen::Confirm, Screen::Telemetry);
+        self.apply_focus = true;
+    }
+
     pub fn key(&mut self, code: KeyCode) -> Step {
         self.note = None;
         match self.screen {
             Screen::Choose => self.key_choose(code),
+            Screen::Telemetry(part) => self.key_telemetry(part, code),
             Screen::Confirm => self.key_confirm(code),
             Screen::Apply => Step::Stay,
             Screen::Done => match code {
@@ -166,10 +234,22 @@ impl Wizard {
                 if self.chosen().is_empty() {
                     self.note = Some(NO_PART);
                 } else {
-                    self.screen = Screen::Confirm;
-                    self.apply_focus = true;
+                    self.ask_from(0);
                 }
             }
+            KeyCode::Char('q') | KeyCode::Esc => return Step::Quit,
+            _ => {}
+        }
+        Step::Stay
+    }
+
+    fn key_telemetry(&mut self, part: usize, code: KeyCode) -> Step {
+        match code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab => {
+                self.parts[part].overwrite = !self.parts[part].overwrite;
+            }
+            KeyCode::Enter => self.ask_from(part + 1),
+            KeyCode::Char('b') => self.screen = Screen::Choose,
             KeyCode::Char('q') | KeyCode::Esc => return Step::Quit,
             _ => {}
         }
@@ -194,6 +274,7 @@ impl Wizard {
     fn step_label(&self) -> (usize, &'static str) {
         match self.screen {
             Screen::Choose => (1, "Choose"),
+            Screen::Telemetry(_) => (1, "Telemetry"),
             Screen::Confirm => (2, "Confirm"),
             Screen::Apply => (3, "Apply"),
             Screen::Done => (STEPS, "Done"),
@@ -212,6 +293,7 @@ impl Wizard {
             };
             lines.push(format!("{}: {text}", part.title));
         }
+        lines.extend(self.notes.iter().cloned());
         lines.join("\n")
     }
 
@@ -243,6 +325,7 @@ impl Wizard {
         .render(head, buf);
         match self.screen {
             Screen::Choose => self.render_choose(body, buf),
+            Screen::Telemetry(part) => self.render_telemetry(&self.parts[part], body, buf),
             Screen::Confirm => self.render_confirm(body, buf),
             Screen::Apply => self.render_apply(body, buf),
             Screen::Done => self.render_done(body, buf),
@@ -258,6 +341,12 @@ impl Wizard {
                 ("up/down", "move"),
                 ("space", "toggle"),
                 ("enter", "continue"),
+                ("q", "quit"),
+            ],
+            Screen::Telemetry(_) => &[
+                ("left/right", "choose"),
+                ("enter", "select"),
+                ("b", "back"),
                 ("q", "quit"),
             ],
             Screen::Confirm => &[("enter", "select"), ("b", "back"), ("q", "quit")],
@@ -330,6 +419,22 @@ impl Wizard {
         .render(detail, buf);
     }
 
+    fn render_telemetry(&self, part: &Part, area: Rect, buf: &mut Buffer) {
+        let own = part.own_telemetry.as_deref().unwrap_or_default();
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                format!("Overwrite {} telemetry?", part.title),
+                Style::default().add_modifier(Modifier::BOLD),
+            )),
+            Line::raw(""),
+            Line::raw(overwrite_question(part.title, own)),
+            Line::raw(""),
+            buttons("Overwrite", "Keep", part.overwrite),
+        ])
+        .wrap(Wrap { trim: false })
+        .render(area, buf);
+    }
+
     fn render_confirm(&self, area: Rect, buf: &mut Buffer) {
         let mut lines = vec![
             Line::from(Span::styled(
@@ -349,33 +454,21 @@ impl Wizard {
         for i in self.chosen() {
             let part = &self.parts[i];
             lines.push(Line::from(vec![
-                Span::styled("~ ", ok()),
+                Span::styled(change_sign(part.exists), ok()),
                 Span::raw(format!("{:<column$}", part.edits)),
-                Span::styled(part.note, dim()),
+                Span::styled(part.note(), dim()),
             ]));
         }
         lines.push(Line::from(vec![
-            Span::styled("+ ", ok()),
+            Span::styled(change_sign(self.manifest_exists), ok()),
             Span::raw(format!("{MANIFEST_NOTE:<column$}")),
             Span::styled("what to put back on uninstall", dim()),
         ]));
         lines.push(Line::raw(""));
-        let button = |label: &'static str, focused: bool| {
-            if focused {
-                Span::styled(
-                    format!(" {label} "),
-                    accent().add_modifier(Modifier::REVERSED),
-                )
-            } else {
-                Span::styled(format!(" {label} "), dim())
-            }
-        };
-        lines.push(Line::from(vec![
-            button("Apply", self.apply_focus),
-            Span::raw("  "),
-            button("Back", !self.apply_focus),
-        ]));
-        Paragraph::new(lines).render(area, buf);
+        lines.push(buttons("Apply", "Back", self.apply_focus));
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .render(area, buf);
     }
 
     fn glyph(mark: &Mark) -> Span<'static> {
@@ -429,6 +522,10 @@ impl Wizard {
 
     fn render_done(&self, area: Rect, buf: &mut Buffer) {
         let mut lines = self.result_lines();
+        if !self.notes.is_empty() {
+            lines.push(Line::raw(""));
+            lines.extend(self.notes.iter().map(|note| Line::raw(note.clone())));
+        }
         lines.push(Line::raw(""));
         lines.push(Line::from(vec![
             Span::styled("Next   ", Style::default().add_modifier(Modifier::BOLD)),
@@ -446,8 +543,35 @@ impl Wizard {
                 Span::styled(" puts every change back", dim()),
             ]));
         }
-        Paragraph::new(lines).render(area, buf);
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .render(area, buf);
     }
+}
+
+/// `+` for a file setup creates, `~` for one it changes.
+fn change_sign(exists: bool) -> &'static str {
+    if exists {
+        "~ "
+    } else {
+        "+ "
+    }
+}
+
+fn buttons(first: &str, second: &str, first_focused: bool) -> Line<'static> {
+    let button = |label: &str, focused: bool| {
+        let style = if focused {
+            accent().add_modifier(Modifier::REVERSED)
+        } else {
+            dim()
+        };
+        Span::styled(format!(" {label} "), style)
+    };
+    Line::from(vec![
+        button(first, first_focused),
+        Span::raw("  "),
+        button(second, !first_focused),
+    ])
 }
 
 fn accent() -> Style {
@@ -471,7 +595,7 @@ fn key_style() -> Style {
 }
 
 /// A path with the home folder written as `~`.
-fn shown(home: &std::path::Path, path: &std::path::Path) -> String {
+fn shown(home: &Path, path: &Path) -> String {
     path.strip_prefix(home).map_or_else(
         |_| path.display().to_string(),
         |rest| format!("~/{}", rest.display()),
@@ -485,7 +609,12 @@ pub fn run<R: CommandRunner>(machine: &Machine<'_, R>) -> Result<String, String>
         .as_ref()
         .ok()
         .map(|kind| shown(machine.home, &service::unit_path(machine.home, *kind)));
-    let mut wizard = Wizard::new(parts(file), kind.is_ok());
+    let setup = Setup::open(machine.home, machine.clock.clone())?;
+    let mut wizard = Wizard::new(
+        parts(&setup, file),
+        kind.is_ok(),
+        Setup::manifest_path(machine.home).exists(),
+    );
     crate::say::hold();
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut wizard, machine);
@@ -556,7 +685,9 @@ fn apply_all<R: CommandRunner>(
         }
         wizard.marks[i] = Mark::Running;
         terminal.draw(|frame| wizard.draw(frame))?;
-        wizard.marks[i] = apply_part(wizard.parts[i].id, machine, &mut setup);
+        let (mark, notes) = apply_part(&wizard.parts[i], machine, &mut setup);
+        wizard.marks[i] = mark;
+        wizard.notes.extend(notes);
     }
     terminal.draw(|frame| wizard.draw(frame))?;
     Ok(())
@@ -585,35 +716,147 @@ fn interrupted() -> std::io::Result<bool> {
     Ok(false)
 }
 
-fn apply_part<R: CommandRunner>(id: PartId, machine: &Machine<'_, R>, setup: &mut Setup) -> Mark {
-    let harness = |id: &str, setup: &mut Setup| match apply_harness(id, setup) {
-        Ok(_) => Mark::Done("set up".to_string()),
-        Err(why) => Mark::Warn(why),
+fn apply_part<R: CommandRunner>(
+    part: &Part,
+    machine: &Machine<'_, R>,
+    setup: &mut Setup,
+) -> (Mark, Vec<String>) {
+    if let Some((_, harness)) = part.id.harness() {
+        return match apply_harness(harness, setup, part.overwrite) {
+            Ok(notes) => (Mark::Done(done_text(part).to_string()), notes),
+            Err(why) => (Mark::Warn(why), Vec::new()),
+        };
+    }
+    let mark = match install_daemon(machine, setup) {
+        (DaemonResult::Started(_), None) => Mark::Done("started, runs at login".to_string()),
+        (DaemonResult::Started(_), Some(why)) => Mark::Warn(why),
+        (DaemonResult::Skipped(why), _) => Mark::Warn(format!("skipped: {why}")),
+        (DaemonResult::Failed(why), _) => Mark::Warn(format!("not started: {why}")),
     };
-    match id {
-        PartId::Claude => harness(claude_code::ID, setup),
-        PartId::Codex => harness(codex::ID, setup),
-        PartId::Daemon => match install_daemon(machine, setup) {
-            (DaemonResult::Started(_), None) => Mark::Done("started, runs at login".to_string()),
-            (DaemonResult::Started(_), Some(why)) => Mark::Warn(why),
-            (DaemonResult::Skipped(why), _) => Mark::Warn(format!("skipped: {why}")),
-            (DaemonResult::Failed(why), _) => Mark::Warn(format!("not started: {why}")),
-        },
+    (mark, Vec::new())
+}
+
+fn done_text(part: &Part) -> &'static str {
+    match (&part.own_telemetry, part.overwrite) {
+        (None, _) => "set up, telemetry enabled",
+        (Some(_), true) => "set up, telemetry overwritten",
+        (Some(_), false) => "set up, your telemetry kept",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::setup::testing::{put, scratch_home, seed_collector_state};
+    use crate::util::time::SharedClock;
 
     const WIDTH: u16 = 100;
-    const HEIGHT: u16 = 14;
+    const HEIGHT: u16 = 18;
 
     fn wizard(daemon_available: bool) -> Wizard {
-        Wizard::new(
-            parts(daemon_available.then(|| "~/Library/LaunchAgents/x.plist".to_string())),
-            daemon_available,
-        )
+        wizard_on(&scratch_home("wizard"), daemon_available)
+    }
+
+    fn open(home: &Path) -> Setup {
+        Setup::open(home, SharedClock::Fixed(1_765_000_000)).expect("open the manifest")
+    }
+
+    fn wizard_on(home: &Path, daemon_available: bool) -> Wizard {
+        let service = daemon_available.then(|| "~/Library/LaunchAgents/x.plist".to_string());
+        Wizard::new(parts(&open(home), service), daemon_available, false)
+    }
+
+    const OWN_ENDPOINT: &str = "https://otel.example.com:4318";
+    const SETTINGS: &str = ".claude/settings.json";
+
+    /// A home whose Claude Code telemetry goes to the user's own collector.
+    fn home_with_own_telemetry(tag: &str) -> PathBuf {
+        let home = scratch_home(tag);
+        seed_collector_state(&home, 47_411, "aetop-test-token");
+        put(
+            &home,
+            SETTINGS,
+            &serde_json::json!({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": OWN_ENDPOINT}}).to_string(),
+        );
+        home
+    }
+
+    #[test]
+    fn telemetry_that_goes_elsewhere_gets_an_overwrite_question_with_yes_focused() {
+        let mut w = wizard_on(&home_with_own_telemetry("wizard-own"), true);
+
+        w.key(KeyCode::Enter);
+        let question = screen(&w);
+        w.key(KeyCode::Enter);
+        let confirm = screen(&w);
+
+        assert!(
+            question.contains("Overwrite Claude Code telemetry?"),
+            "{question}"
+        );
+        assert!(question.contains(OWN_ENDPOINT), "{question}");
+        assert!(w.parts[0].overwrite);
+        assert!(confirm.contains("Step 2 of 3  Confirm"), "{confirm}");
+        assert!(confirm.contains("overwrite telemetry"), "{confirm}");
+    }
+
+    #[test]
+    fn the_answer_decides_where_telemetry_goes_and_the_result_says_so() {
+        for (keep, endpoint, result) in [
+            (false, "http://127.0.0.1:47411", "telemetry overwritten"),
+            (true, OWN_ENDPOINT, "your telemetry kept"),
+        ] {
+            let home = home_with_own_telemetry("wizard-apply");
+            let mut w = wizard_on(&home, true);
+            w.key(KeyCode::Enter);
+            if keep {
+                w.key(KeyCode::Right);
+            }
+            let (_, harness) = PartId::Claude.harness().expect("a harness");
+
+            let notes = apply_harness(harness, &mut open(&home), w.parts[0].overwrite);
+
+            let text = std::fs::read_to_string(home.join(SETTINGS)).expect("read");
+            let settings: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+            assert_eq!(settings["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"], endpoint);
+            assert!(notes.expect("setup")[0].contains(OWN_ENDPOINT));
+            assert!(done_text(&w.parts[0]).contains(result));
+        }
+    }
+
+    #[test]
+    fn with_no_telemetry_set_there_is_no_question_and_the_wording_is_add() {
+        let mut w = wizard(true);
+
+        w.key(KeyCode::Enter);
+        let text = screen(&w);
+
+        assert!(text.contains("Step 2 of 3  Confirm"), "{text}");
+        assert!(text.contains("add telemetry settings"), "{text}");
+        assert!(!text.to_lowercase().contains("overwrite"), "{text}");
+    }
+
+    #[test]
+    fn a_part_that_is_off_gets_no_question() {
+        let mut w = wizard_on(&home_with_own_telemetry("wizard-off"), true);
+
+        w.key(KeyCode::Char(' '));
+        w.key(KeyCode::Enter);
+
+        assert!(screen(&w).contains("Step 2 of 3  Confirm"));
+    }
+
+    #[test]
+    fn confirm_marks_a_new_file_with_a_plus_and_one_that_is_there_with_a_tilde() {
+        let mut w = wizard_on(&home_with_own_telemetry("wizard-signs"), true);
+        w.key(KeyCode::Enter);
+        w.key(KeyCode::Enter);
+
+        let text = screen(&w);
+
+        assert!(text.contains("~ ~/.claude/settings.json"), "{text}");
+        assert!(text.contains("+ ~/.codex/config.toml"), "{text}");
+        assert!(text.contains("+ ~/Library/LaunchAgents/x.plist"), "{text}");
     }
 
     fn screen(wizard: &Wizard) -> String {

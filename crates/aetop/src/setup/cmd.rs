@@ -11,19 +11,19 @@ use clap::ValueEnum;
 
 use super::consent::{Consent, PromptReader};
 use super::manifest::Setup;
-use super::SetupContext;
+use super::{HarnessSetup, SetupContext};
 use crate::harness::{claude_code, codex, registry};
 use crate::service::{self, Installed};
 use crate::util::command::{CommandRunner, ProcessRunner};
 use crate::util::time::SharedClock;
 
 const NOTHING_TO_UNINSTALL: &str =
-    "nothing to uninstall: aetop setup has not changed any harness file";
-const UNINSTALLED: &str = "aetop setup is undone";
+    "nothing to uninstall: AE Agent Budget Dashboard has not changed any harness file";
+const UNINSTALLED: &str = "AE Agent Budget Dashboard setup is undone";
 const MANIFEST_NAME: &str = "setup.json";
 const PICK_QUESTION: &str = "Set up which harness: claude, codex or all? [all]";
 const DAEMON_QUESTION: &str =
-    "Keep aetop collecting in the background, started at login, so the dashboard opens with current data?";
+    "Keep AE Agent Budget Dashboard collecting in the background, started at login, so it opens with current data?";
 
 /// The harnesses `--harness` can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -52,6 +52,8 @@ pub struct SetupArgs {
     pub yes: bool,
     /// `--daemon` or `--no-daemon`; `None` asks, or takes the `--yes` default.
     pub daemon: Option<bool>,
+    /// Leaves telemetry aetop did not set as it is, without asking.
+    pub keep_telemetry: bool,
 }
 
 /// The command line's choices, as `setup_from_command_line` takes them.
@@ -59,6 +61,7 @@ pub struct SetupFlags {
     pub harness: Option<HarnessChoice>,
     pub yes: bool,
     pub daemon: Option<bool>,
+    pub keep_telemetry: bool,
     pub dry_run: bool,
 }
 
@@ -99,6 +102,7 @@ pub fn run_setup<R: CommandRunner>(
         let mut ctx = SetupContext {
             setup: &mut setup,
             consent: &mut consent,
+            overwrite_telemetry: args.keep_telemetry.then_some(false),
         };
         match harness.setup().setup(&mut ctx) {
             Ok(harness_lines) => {
@@ -120,19 +124,18 @@ pub fn run_setup<R: CommandRunner>(
     }
 }
 
-/// Sets up one harness with every default answer, which never replaces an
-/// endpoint or a program.
-pub fn apply_harness(harness_id: &str, setup: &mut Setup) -> Result<Vec<String>, String> {
-    let mut consent = Consent::Yes;
-    let harness = registry()
-        .into_iter()
-        .find(|harness| harness.id() == harness_id)
-        .ok_or_else(|| format!("{harness_id} is not a harness"))?;
-    let mut ctx = SetupContext {
+/// Sets up one harness with the default answers, and `overwrite` for telemetry
+/// aetop did not set.
+pub fn apply_harness(
+    harness: &dyn HarnessSetup,
+    setup: &mut Setup,
+    overwrite: bool,
+) -> Result<Vec<String>, String> {
+    harness.setup(&mut SetupContext {
         setup,
-        consent: &mut consent,
-    };
-    harness.setup().setup(&mut ctx)
+        consent: &mut Consent::Yes,
+        overwrite_telemetry: Some(overwrite),
+    })
 }
 
 /// What starting the background service came to.
@@ -250,7 +253,7 @@ pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String
     let search = std::env::var_os("PATH").unwrap_or_default();
     let exe = service_exe(&search);
     if flags.dry_run {
-        return Ok(dry_run_plan(home, flags, &exe));
+        return dry_run_plan(home, flags, &exe);
     }
     let machine = Machine {
         home,
@@ -258,14 +261,16 @@ pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String
         runner: &ProcessRunner,
         exe: &exe,
     };
-    let asks_nothing = flags.yes || flags.harness.is_some() || flags.daemon.is_some();
-    let mut out = if !asks_nothing && crate::entry::interactive() {
+    let answered =
+        flags.yes || flags.harness.is_some() || flags.daemon.is_some() || flags.keep_telemetry;
+    let mut out = if !answered && crate::entry::interactive() {
         super::wizard::run(&machine)?
     } else {
         let args = SetupArgs {
             harness: flags.harness,
             yes: flags.yes,
             daemon: flags.daemon,
+            keep_telemetry: flags.keep_telemetry,
         };
         run_setup(&machine, &args, &mut StdinReader)?
     };
@@ -287,14 +292,25 @@ fn service_exe(search: &std::ffi::OsStr) -> std::path::PathBuf {
 }
 
 /// What `--dry-run` prints: the files each part would change.
-fn dry_run_plan(home: &Path, flags: &SetupFlags, exe: &Path) -> String {
+fn dry_run_plan(home: &Path, flags: &SetupFlags, exe: &Path) -> Result<String, String> {
+    let setup = Setup::open(home, SharedClock::Wall)?;
     let choice = flags.harness.unwrap_or(HarnessChoice::All);
-    let mut lines = vec!["aetop setup --dry-run: nothing is changed on this run.".to_string()];
-    if choice.includes(claude_code::ID) {
-        lines.push("claude: ~/.claude/settings.json (telemetry settings and session hooks)".into());
-    }
-    if choice.includes(codex::ID) {
-        lines.push("codex: ~/.codex/config.toml (the notify program)".into());
+    let mut lines =
+        vec!["AE Agent Budget Dashboard setup, dry run: nothing is changed.".to_string()];
+    for harness in registry()
+        .iter()
+        .filter(|harness| choice.includes(harness.id()))
+    {
+        let part = harness.setup();
+        let id = harness.id();
+        lines.push(match part.own_telemetry(&setup) {
+            Ok(own) => format!(
+                "{id}: {} ({})",
+                part.file(home),
+                change_note(id, own.as_deref(), !flags.keep_telemetry)
+            ),
+            Err(why) => format!("{id}: {why}"),
+        });
     }
     if flags.daemon.unwrap_or(true) {
         let kind = service::detect(&ProcessRunner);
@@ -309,7 +325,23 @@ fn dry_run_plan(home: &Path, flags: &SetupFlags, exe: &Path) -> String {
     } else {
         lines.push("daemon: off".to_string());
     }
-    lines.join("\n")
+    Ok(lines.join("\n"))
+}
+
+/// What setup does to a harness's file. `own` is the telemetry in it that
+/// aetop did not set.
+pub fn change_note(harness_id: &str, own: Option<&str>, overwrite: bool) -> String {
+    let telemetry = match own {
+        None => "add telemetry settings".to_string(),
+        Some(own) if overwrite => format!("overwrite {own}"),
+        Some(own) => format!("keep {own}"),
+    };
+    let rest = if harness_id == codex::ID {
+        "add the notify program when none is set"
+    } else {
+        "add session hooks"
+    };
+    format!("{telemetry}, {rest}")
 }
 
 const NOT_ON_PATH: &str =

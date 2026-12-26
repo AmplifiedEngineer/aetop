@@ -502,7 +502,7 @@ fn verdict_lines(s: &limits_source::Sources, now: i64) -> Vec<String> {
     use crate::limits::Origin;
     use crate::query::WeekStart;
     let limits = limits_source::all_limits(s, &[], now, WeekStart::default());
-    let mut out = vec!["What aetop will show".to_string()];
+    let mut out = vec!["What AE Agent Budget Dashboard will show".to_string()];
     for (period, name) in [
         (LimitPeriod::FiveHour, "5 hour window"),
         (LimitPeriod::SevenDay, "weekly window"),
@@ -555,7 +555,8 @@ pub fn report(
     now: i64,
     raw: bool,
 ) -> String {
-    let mut out = vec!["Where aetop can read limits on this machine".to_string()];
+    let mut out =
+        vec!["Where AE Agent Budget Dashboard can read limits on this machine".to_string()];
     match load(claude_json) {
         None => out.push("  Claude config file: not found or not readable".to_string()),
         Some(root) => {
@@ -1019,7 +1020,10 @@ mod tests {
 
         let text = report_of(&home, NOW, false);
 
-        assert!(text.contains("What aetop will show"), "{text}");
+        assert!(
+            text.contains("What AE Agent Budget Dashboard will show"),
+            "{text}"
+        );
         assert!(
             text.contains("5 hour window: from the Claude Code cache"),
             "{text}"

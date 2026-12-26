@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Igor Santos
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Set up aetop
+# Set up AE Agent Budget Dashboard
 
 Run `aetop` once to see your history. It needs no setup to read transcripts. To add live telemetry, session state and plan limits, run:
 
@@ -11,12 +11,14 @@ Run `aetop` once to see your history. It needs no setup to read transcripts. To 
 aetop setup
 ```
 
-In a terminal, setup is a wizard in four screens: choose the parts, confirm the files it changes, watch it apply, then read the result. The wizard answers every question with the default, which replaces nothing. Without a terminal, or with `--yes`, `--harness` or `--daemon`, setup asks plain questions or none. It makes these changes:
+In a terminal, setup is a wizard: choose the parts, confirm the files it changes, watch it apply, then read the result. It asks one more question when a harness already sends telemetry somewhere else. Without a terminal, or with `--yes`, `--harness` or `--daemon`, setup asks plain questions or none. It makes these changes:
 
 - Claude Code: in `~/.claude/settings.json` it adds the telemetry `env` keys that point at aetop's local collector, and five hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and `SessionEnd`) that run `aetop hook`.
 - Codex: in `~/.codex/config.toml` it sets `notify` to `aetop hook turn`, and fills `[otel]` so Codex sends its logs to the collector. It turns the trace exporter off and keeps prompt logging off.
 
-Setup asks before it replaces something that is not aetop's, such as a program Codex already runs at the end of a turn. Pass `--harness claude`, `--harness codex` or `--yes` to skip the questions. `--yes` takes the default answer: it replaces nothing.
+When Claude Code or Codex has no telemetry set, setup adds aetop's without asking. When telemetry already goes somewhere else, setup asks whether to overwrite it, and the default is yes. `--yes` overwrites it too. Pass `--keep-telemetry` to leave it as it is: aetop then reads that harness's transcripts only. `aetop uninstall` puts the overwritten values back.
+
+Codex runs one program at the end of a turn. When another program is set there, setup keeps it. Run `aetop setup --harness codex` to get the question that replaces it, where the default is no.
 
 Setup records every change in a manifest, `~/.ae/aetop/setup.json`. To undo setup, run:
 
@@ -35,6 +37,7 @@ It is on by default. For scripts and other runs without a terminal:
 ```
 aetop setup --yes                # every default, service included
 aetop setup --yes --no-daemon    # no service
+aetop setup --yes --keep-telemetry  # leave telemetry that goes elsewhere
 aetop setup --daemon             # service on, no question
 aetop setup --dry-run            # print what would change, change nothing
 ```

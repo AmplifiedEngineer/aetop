@@ -47,31 +47,75 @@ fn assert_kept(home: &Path, lines: &[String]) {
 }
 
 #[test]
-fn yes_keeps_the_users_own_endpoint_and_writes_no_telemetry_key() {
+fn keep_telemetry_leaves_the_users_own_endpoint_without_a_question() {
     // Arrange
-    let home = own_collector_home("own-yes");
+    let home = own_collector_home("own-keep");
+    let mut script = Script::new(&[]);
 
     // Act
-    let lines = setup_yes(&home).expect("setup");
+    let lines = run_setup_with(&home, &mut Consent::Ask(&mut script), Some(false)).expect("setup");
 
     // Assert
     assert_kept(&home, &lines);
 }
 
 #[test]
-fn the_user_is_asked_and_no_or_enter_keeps_their_endpoint() {
-    for typed in ["n", ""] {
-        // Arrange
-        let home = own_collector_home("own-no");
+fn the_user_is_asked_and_a_no_keeps_their_endpoint() {
+    // Arrange
+    let home = own_collector_home("own-no");
 
-        // Act
-        let (lines, asked) = run_with_answers(&home, &[typed, "y"]);
+    // Act
+    let (lines, asked) = run_with_answers(&home, &["n"]);
 
-        // Assert
-        assert!(asked[0].contains(OWN_ENDPOINT), "{asked:?}");
-        assert!(asked[0].ends_with("[y/N]"), "{asked:?}");
-        assert_kept(&home, &lines);
+    // Assert
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains(OWN_ENDPOINT), "{asked:?}");
+    assert!(asked[0].contains("Overwrite"), "{asked:?}");
+    assert!(asked[0].ends_with("[Y/n]"), "{asked:?}");
+    assert_kept(&home, &lines);
+}
+
+#[test]
+fn enter_and_the_yes_flag_overwrite_the_endpoint_and_say_so() {
+    // Arrange
+    let entered = own_collector_home("own-enter");
+    let flagged = own_collector_home("own-yes");
+
+    // Act
+    let (enter_lines, _) = run_with_answers(&entered, &[""]);
+    let yes_lines = setup_yes(&flagged).expect("setup");
+
+    // Assert
+    for (home, lines) in [(entered, enter_lines), (flagged, yes_lines)] {
+        assert_eq!(
+            env_of(&read_settings(&home))["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            AETOP_ENDPOINT
+        );
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains(OWN_ENDPOINT), "{lines:?}");
+        assert!(!lines[0].contains(OWN_HEADERS), "{lines:?}");
     }
+}
+
+#[test]
+fn an_endpoint_changed_after_setup_gets_the_question_and_becomes_the_prior() {
+    // Arrange
+    let home = home_with_state("own-later");
+    put(&home, SETTINGS_REL, &claude_settings());
+    setup_yes(&home).expect("first setup");
+    let mut settings = read_settings(&home);
+    settings["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"] = json!(OWN_ENDPOINT);
+    put(&home, SETTINGS_REL, &settings.to_string());
+
+    // Act
+    let (_, asked) = run_with_answers(&home, &["y"]);
+
+    // Assert
+    assert!(asked[0].contains(OWN_ENDPOINT), "{asked:?}");
+    let manifest = manifest_on_disk(&home);
+    let endpoint = entry_for(&manifest, "OTEL_EXPORTER_OTLP_ENDPOINT");
+    assert_eq!(endpoint["prior"], OWN_ENDPOINT);
+    assert_eq!(endpoint["written"], AETOP_ENDPOINT);
 }
 
 #[test]
@@ -157,9 +201,14 @@ fn a_per_signal_endpoint_or_header_alone_is_the_users_own() {
         );
 
         // Act
-        let lines = setup_yes(&home).expect("setup");
+        let (lines, asked) = run_with_answers(&home, &["n"]);
 
         // Assert
+        assert_eq!(asked.len(), 1, "{key}: {asked:?}");
+        if key.ends_with("HEADERS") {
+            assert!(asked[0].contains(key), "{key}: {asked:?}");
+            assert!(!asked[0].contains(OWN_HEADERS), "{key}: {asked:?}");
+        }
         let env = env_of(&read_settings(&home)).clone();
         assert_eq!(env[key], OWN_HEADERS, "{key}");
         assert!(env.get("CLAUDE_CODE_ENABLE_TELEMETRY").is_none(), "{env}");

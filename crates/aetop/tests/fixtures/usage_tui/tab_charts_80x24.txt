@@ -1,4 +1,4 @@
-╭─┤Agent Budget Dashboard├──┤UTC├──────────────────────────────────────────────╮
+╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
 │last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)            │
 │cost ~$20.27 (estimated)  tokens 618.8K  msgs 26                              │
 │Monthly  u #|-----------------    3%  $3.05 of $100  + ok  safe  resets in 27d│
@@ -7,9 +7,9 @@
 ╰──────────────────────────────────────────────────────────────────┤1 note, i├─╯
  F1 Charts  F2 Numbers  F3 Breakdown
 ╭─┤¹Daily cost├────────────────────────╮╭─┤Burn-up├───┤spend this period, UTC├─╮
-│date▼      msgs  tokens      cost     ││date          cumulative  of limit    │
-│Thu 09-03     2   47.6K     $1.25     ││2026-09-03         $3.05      3.0%    │
-│Wed 09-02     0       0     $0.00     ││50% not before the period ends 2026-1~│
+│date▼      msgs  tokens      cost     ││   $105 ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈│
+│Thu 09-03     2   47.6K     $1.25     ││        ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄············│
+│Wed 09-02     0       0     $0.00     ││     $0 ███···············            │
 ╰─────────────────────────┤today peak├─╯╰──────────────────────────────────────╯
 ╭─┤²Tokens per day├────────────────────╮╭─┤¹Spend per day, USD├────────────────╮
 │ 50K┤┄┄┄┄┄┄┄┄┄┄▃┄┄┄┄┄┄┄┄┄┄▃┄┄┄┄┄┄▃┄▃┄┄││ $8┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│

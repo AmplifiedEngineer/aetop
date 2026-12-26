@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The program name and the command lines user facing messages name.
+//! The product name, the program name and the command lines user facing messages name.
+
+/// The product name shown to people. Commands use `NAME`.
+pub const TITLE: &str = "AE Agent Budget Dashboard";
 
 /// The program name in user facing messages.
 pub const NAME: &str = "aetop";

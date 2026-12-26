@@ -8,8 +8,10 @@
 //! readings, or a straight line when there are none. Every line has its own
 //! glyph, so the chart reads the same without color. Where the terminal can
 //! show Braille the plot is drawn as dots, four times as fine vertically; the
-//! solid glyphs stay as the fallback. Under `MIN_CHART_WIDTH` columns, or
-//! without room for a few rows, the panel shows the plain table instead.
+//! solid glyphs stay as the fallback. The panel is a chart at every size and
+//! with no data, when only the scale and the limit lines show. In a short
+//! panel the lines under the plot go first: the windows, the legend, the
+//! crossings, then the dates.
 
 use super::budget;
 use super::data::Data;
@@ -26,12 +28,17 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 use ratatui::Frame;
 
-/// Panel columns under which the table replaces the chart.
-pub const MIN_CHART_WIDTH: u16 = 40;
-/// The fewest plot rows worth drawing.
-const MIN_PLOT_ROWS: usize = 4;
+/// The plot rows that must stay before the dates and the crossings get a line.
+const MIN_PLOT_ROWS: usize = 3;
+/// The plot rows that must stay before the legend, then the windows, get a line.
+const LEGEND_PLOT_ROWS: usize = 4;
+const WINDOWS_PLOT_ROWS: usize = 5;
+/// The date axis under the plot.
+const AXIS_ROWS: usize = 1;
 /// Columns left of the plot for the dollar labels.
 const GUTTER: usize = 8;
+/// The fewest plot columns left beside the labels. A narrower panel drops them.
+const MIN_PLOT_COLS: usize = 12;
 /// The plot reaches this far above the highest value.
 const HEADROOM: f64 = 1.05;
 /// The thresholds drawn, in percent of the limit.
@@ -128,8 +135,27 @@ fn subject(b: &Burnup, zone_label: &str) -> String {
     }
 }
 
-/// Table lines that are not days: the header and the three crossings.
-const TABLE_CHROME: usize = 4;
+/// A chart with a scale and limit lines and nothing used, for when no burn-up
+/// is known.
+fn empty_chart() -> Burnup {
+    Burnup {
+        unit: Unit::Percent,
+        period: LimitPeriod::SevenDay,
+        start: 0,
+        end: 1,
+        now: -1,
+        zone: crate::tz::Zone::Utc,
+        basis: Basis::Readings,
+        points: Vec::new(),
+        actual: Vec::new(),
+        total: 0.0,
+        projected_end: None,
+        limit: Some(PERCENT),
+        billed: None,
+        crossings: Vec::new(),
+        rate_limited: Vec::new(),
+    }
+}
 
 /// The scale and size of one plot.
 struct Plot {
@@ -526,18 +552,38 @@ pub fn braille_ok(icon: Icon, mono: bool, dots_off: bool) -> bool {
     icon != Icon::Off && !mono && !dots_off
 }
 
-/// The chart lines for a plot area `width` columns wide and `rows` tall,
-/// including the date axis and the legend.
+/// The chart lines for a plot area `width` columns wide and `rows` tall: the
+/// plot, the date axis, and as many lines under it as leave the plot readable.
 fn chart_lines(
-    b: &Burnup,
+    known: Option<&Burnup>,
     pal: &Palette,
     width: usize,
     rows: usize,
     windows: Option<String>,
     dots: bool,
 ) -> Vec<Line<'static>> {
-    let legend_rows = 2 + usize::from(windows.is_some());
-    let plot = Plot::new(b, width - GUTTER, rows - 1 - legend_rows);
+    let empty = empty_chart();
+    let b = known.unwrap_or(&empty);
+    let gutter = if width >= GUTTER + MIN_PLOT_COLS {
+        GUTTER
+    } else {
+        0
+    };
+    let axis_rows = AXIS_ROWS.min(rows.saturating_sub(MIN_PLOT_ROWS));
+    let mut plot_height = rows - axis_rows;
+    let mut under = Vec::new();
+    for (line, ink, plot_rows) in [
+        (known.map(crossing_line), pal.fg, MIN_PLOT_ROWS),
+        (Some(legend(b, dots)), pal.inactive, LEGEND_PLOT_ROWS),
+        (windows, pal.inactive, WINDOWS_PLOT_ROWS),
+    ] {
+        let Some(text) = line.filter(|_| plot_height > plot_rows) else {
+            continue;
+        };
+        plot_height -= 1;
+        under.push(Line::styled(fit(&text, width), style(pal, ink)));
+    }
+    let plot = Plot::new(b, width - gutter, plot_height);
     let plot_rows = if dots {
         dot_rows(b, pal, &plot)
     } else {
@@ -552,30 +598,28 @@ fn chart_lines(
         } else {
             String::new()
         };
-        let mut spans = vec![Span::styled(
-            format!("{label:>w$} ", w = GUTTER - 1),
-            style(pal, pal.inactive),
-        )];
+        let mut spans = Vec::new();
+        if gutter > 0 {
+            spans.push(Span::styled(
+                format!("{label:>w$} ", w = gutter - 1),
+                style(pal, pal.inactive),
+            ));
+        }
         spans.extend(row);
         out.push(Line::from(spans));
     }
-    let (first, last) = (short(b, b.start), short(b, b.end - 1));
+    if axis_rows == 0 {
+        return out;
+    }
+    let (first, last) = known.map_or_else(Default::default, |b| {
+        (short(b, b.start), short(b, b.end - 1))
+    });
     let gap = plot.width.saturating_sub(first.len() + last.len());
     out.push(Line::styled(
-        format!("{:>w$}{first}{}{last}", "", " ".repeat(gap), w = GUTTER),
+        format!("{:>w$}{first}{}{last}", "", " ".repeat(gap), w = gutter),
         style(pal, pal.inactive),
     ));
-    out.push(Line::styled(
-        fit(&crossing_line(b), width),
-        style(pal, pal.fg),
-    ));
-    out.push(Line::styled(
-        fit(&legend(b, dots), width),
-        style(pal, pal.inactive),
-    ));
-    if let Some(w) = windows {
-        out.push(Line::styled(fit(&w, width), style(pal, pal.inactive)));
-    }
+    out.extend(under);
     out
 }
 
@@ -621,26 +665,10 @@ pub(super) fn render_burnup(
         .into_iter()
         .flatten()
         .reduce(|a, line| format!("{a}  {line}"));
-    let lines = match b {
-        None => vec![Line::styled("no burn-up yet", style(pal, pal.inactive))],
-        Some(b) if b.points.is_empty() => {
-            vec![Line::styled(
-                "the period has not started",
-                style(pal, pal.inactive),
-            )]
-        }
-        Some(b)
-            if inner.width >= MIN_CHART_WIDTH
-                && rows >= MIN_PLOT_ROWS + 4 + usize::from(windows.is_some()) =>
-        {
-            chart_lines(b, pal, width, rows, windows, dots)
-        }
-        Some(b) => b
-            .table(rows.saturating_sub(TABLE_CHROME).max(1))
-            .into_iter()
-            .chain(b.crossing_lines())
-            .map(|t| Line::styled(fit(&t, width), style(pal, pal.fg)))
-            .collect(),
+    let lines = if width == 0 || rows == 0 {
+        Vec::new()
+    } else {
+        chart_lines(b, pal, width, rows, windows, dots)
     };
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }

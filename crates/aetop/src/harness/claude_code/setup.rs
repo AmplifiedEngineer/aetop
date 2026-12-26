@@ -12,9 +12,10 @@ use super::telemetry_env;
 use crate::collector;
 use crate::program;
 use crate::run::{claude_dir, Paths};
-use crate::setup::manifest::{Change, Format, Owner, Setup, Target};
-use crate::setup::{HarnessSetup, SetupContext};
+use crate::setup::manifest::{Format, Owner, Setup, Target};
+use crate::setup::{overwrote_line, HarnessSetup, SetupContext};
 
+const NAME: &str = "Claude Code";
 const SETTINGS_NAME: &str = "settings.json";
 const ENV_KEY: &str = "env";
 const HOOKS_KEY: &str = "hooks";
@@ -42,11 +43,15 @@ impl HarnessSetup for ClaudeCodeSetup {
         let paths = Paths::from_home(ctx.setup.home());
         let state = collector::ensure_state(&paths)?;
         let mut lines = Vec::new();
-        match kept_own_telemetry(ctx, &file, &env, &state) {
-            Some(kept) => lines.push(format!(
-                "left Claude Code's {kept}: aetop shows Claude Code usage from its transcripts only"
+        let own = own_telemetry(ctx.setup, &file, &env, &state);
+        match own {
+            Some(own) if !ctx.overwrites(NAME, &own) => lines.push(format!(
+                "left {NAME}'s {own}: AE Agent Budget Dashboard shows {NAME} usage from its transcripts only"
             )),
-            None => apply_telemetry_env(ctx, &file, &env, &state)?,
+            own => {
+                apply_telemetry_env(ctx, &file, &env, &state)?;
+                lines.extend(own.map(|own| overwrote_line(NAME, &own)));
+            }
         }
         for (event, argument) in HOOKS {
             let command = format!("{} hook {argument}", program::NAME);
@@ -58,6 +63,18 @@ impl HarnessSetup for ClaudeCodeSetup {
             )?;
         }
         Ok(lines)
+    }
+
+    fn file(&self, home: &Path) -> String {
+        settings_file(home)
+    }
+
+    fn own_telemetry(&self, setup: &Setup) -> Result<Option<String>, String> {
+        let file = settings_file(setup.home());
+        let env = object_of(setup.current_value(&settings_target(&file, &[ENV_KEY]))?);
+        let path = collector::state_path(&Paths::from_home(setup.home()));
+        let state = collector::read_state(&path).unwrap_or_default();
+        Ok(own_telemetry(setup, &file, &env, &state))
     }
 }
 
@@ -90,11 +107,10 @@ fn apply_telemetry_env(
     Ok(())
 }
 
-/// What the user set up for a collector of their own, when they keep it.
-/// `--yes` keeps it: taking over someone's telemetry needs a typed yes. The
-/// text never holds a header value, which can be a login.
-fn kept_own_telemetry(
-    ctx: &mut SetupContext<'_, '_>,
+/// The endpoint or login the user has for a collector of their own. The text
+/// never holds a header value, which can be a login.
+fn own_telemetry(
+    setup: &Setup,
     file: &str,
     env: &Map<String, Value>,
     state: &collector::State,
@@ -108,50 +124,18 @@ fn kept_own_telemetry(
             !ours
                 .iter()
                 .any(|(k, v)| k == key && current.as_str() == Some(v))
-                && !aetop_manages(ctx.setup, file, key)
+                && !setup.wrote(&settings_target(file, &[ENV_KEY, key]), current)
         })
     };
     let endpoint = telemetry_env::ENDPOINT_KEYS
         .iter()
         .find(|key| theirs(key))
         .and_then(|key| env.get(*key)?.as_str());
-    let (question, kept) = match endpoint {
-        Some(current) => (
-            format!(
-                "Claude Code sends its telemetry to {current}. Send it to aetop instead? aetop uninstall puts {current} back."
-            ),
-            format!("telemetry going to {current}"),
-        ),
-        None => {
-            let key = telemetry_env::HEADER_KEYS.iter().find(|key| theirs(key))?;
-            (
-                format!(
-                    "Claude Code has its own telemetry headers in {key}. Send telemetry to aetop instead? aetop uninstall puts them back."
-                ),
-                format!("{key} as it is"),
-            )
-        }
-    };
-    let replace = ctx.consent.ask(&question, false).unwrap_or(false);
-    (!replace).then_some(kept)
-}
-
-/// Whether an earlier setup took `key` over. A re-run then sets a hand-changed
-/// value back without asking, as it does for every key.
-fn aetop_manages(setup: &Setup, file: &str, key: &str) -> bool {
-    let path = [ENV_KEY, key];
-    setup
-        .manifest()
-        .entries
-        .iter()
-        .any(|entry| match &entry.change {
-            Change::Value {
-                file: changed,
-                key_path,
-                ..
-            } => changed == file && key_path.iter().map(String::as_str).eq(path),
-            _ => false,
-        })
+    if let Some(current) = endpoint {
+        return Some(format!("telemetry going to {current}"));
+    }
+    let key = telemetry_env::HEADER_KEYS.iter().find(|key| theirs(key))?;
+    Some(format!("telemetry headers in {key}"))
 }
 
 fn settings_target(file: &str, key_path: &[&str]) -> Target {

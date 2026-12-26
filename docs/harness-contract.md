@@ -43,7 +43,7 @@ No hook fires during a turn, so a long turn sends no heartbeat. Claude Code coun
 
 `aetop setup` writes these keys under `env` in `~/.claude/settings.json` (or `settings.json` in `$CLAUDE_CONFIG_DIR` when set): `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, `OTEL_TRACES_EXPORTER=none`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_ENDPOINT` (the collector's local URL), `OTEL_EXPORTER_OTLP_HEADERS` (the bearer header), `OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false` and `OTEL_LOG_TOOL_DETAILS=1`. The header is written as `authorization=Bearer <token>`, in lowercase, which Claude Code sends as a header named `authorization`. The collector keeps its port and token across restarts, because these settings name them.
 
-When an OTLP endpoint or header key, general or per signal (logs or metrics), is set to something aetop did not write, setup asks before it replaces it. On a yes it also points each per-signal key that is present at aetop. The default answer keeps it, and so does `--yes`. Setup then writes none of these keys, and aetop shows Claude Code usage from its transcripts only.
+When an OTLP endpoint or header key, general or per signal (logs or metrics), is set to something aetop did not write, setup asks whether to overwrite it. The default is yes, and `--yes` overwrites it too. Setup then also points each per-signal key that is present at aetop. On a no, or with `--keep-telemetry`, setup writes none of these keys, and aetop shows Claude Code usage from its transcripts only.
 
 The join key is `SessionRequest`: a telemetry request and a transcript request match on the session and the request.
 

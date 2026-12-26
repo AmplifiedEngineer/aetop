@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The interactive Agent Budget Dashboard (`aetop`). `data` is the snapshot it
+//! The interactive AE Agent Budget Dashboard (`aetop`). `data` is the snapshot it
 //! draws, `worker` keeps it fresh in the background, `app` is the state and
 //! keys, `view` draws a frame, and `run` is the terminal loop around them.
 

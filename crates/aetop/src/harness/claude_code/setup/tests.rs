@@ -75,11 +75,20 @@ fn home_with_state(tag: &str) -> PathBuf {
 }
 
 fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, String> {
+    run_setup_with(home, consent, None)
+}
+
+fn run_setup_with(
+    home: &Path,
+    consent: &mut Consent<'_>,
+    overwrite_telemetry: Option<bool>,
+) -> Result<Vec<String>, String> {
     let mut setup = Setup::open(home, crate::util::time::SharedClock::Fixed(1_765_000_000))
         .expect("open the manifest");
     let mut ctx = SetupContext {
         setup: &mut setup,
         consent,
+        overwrite_telemetry,
     };
     ClaudeCodeSetup.setup(&mut ctx)
 }

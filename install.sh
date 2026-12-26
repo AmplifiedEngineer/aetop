@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Igor Santos
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installer for aetop, the usage dashboard for Claude Code and Codex.
+# Installer for AE Agent Budget Dashboard (aetop), the usage dashboard for Claude Code and Codex.
 #
 #   curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash
 #
@@ -43,7 +43,7 @@ die()  { printf '%serror:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
 
 print_help() {
     cat <<'HELP'
-Install aetop.
+Install AE Agent Budget Dashboard (aetop).
 
 Usage:
   curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash
@@ -207,7 +207,7 @@ install_aetop() {
     local version="${RESOLVED_TAG#v}" asset
     release_target "$version"
     asset="${BIN_NAME}-${version}-${TARGET}.tar.gz"
-    log "Installing aetop from release $RESOLVED_TAG"
+    log "Installing AE Agent Budget Dashboard (aetop) from release $RESOLVED_TAG"
     STAGE="$(mktemp -d)"
     fetch_verified "$asset"
     tar -xzf "$STAGE/$asset" -C "$STAGE" "$BIN_NAME" 2>/dev/null \
@@ -221,12 +221,12 @@ install_aetop() {
     cp "$STAGE/$BIN_NAME" "$BIN_TMP"
     chmod 0755 "$BIN_TMP"
     mv -f "$BIN_TMP" "$AETOP_BIN_DIR/$BIN_NAME"
-    log "Installed aetop $version to $AETOP_BIN_DIR/$BIN_NAME"
+    log "Installed AE Agent Budget Dashboard (aetop) $version to $AETOP_BIN_DIR/$BIN_NAME"
     case ":$PATH:" in
         *":$AETOP_BIN_DIR:"*) ;;
         *) log "$AETOP_BIN_DIR is not on PATH; add this line to your shell start-up file: export PATH=\"$AETOP_BIN_DIR:\$PATH\"" ;;
     esac
-    log "Done. Run aetop to start."
+    log "Done. Run aetop to open AE Agent Budget Dashboard."
 }
 
 # STAGE holds the download and BIN_TMP the half-installed binary. Both are

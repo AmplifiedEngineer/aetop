@@ -982,7 +982,7 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
             Span::styled("\u{2500}\u{2524}", edge),
             Span::styled(app.icon.prefix(), edge),
             Span::styled(
-                "Agent Budget Dashboard",
+                crate::program::TITLE,
                 Style::default()
                     .fg(pal.color(pal.title))
                     .add_modifier(Modifier::BOLD),

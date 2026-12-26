@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The command line of `aetop`, the standalone Agent Budget Dashboard.
+//! The command line of `aetop`, the standalone AE Agent Budget Dashboard.
 use crate::command::UsageCommand;
 use crate::entry::{interactive, run, Opts};
 use crate::run::Paths;
 use clap::Parser;
 
-/// Show token and cost usage across your Claude Code sessions
+/// AE Agent Budget Dashboard: token use, cost and plan limits of Claude Code and Codex
 ///
 /// With no subcommand, opens the terminal view, which opens on this month
 /// compared with last month. When stdout is not a terminal, or with

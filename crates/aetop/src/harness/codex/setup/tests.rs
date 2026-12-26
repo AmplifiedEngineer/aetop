@@ -30,6 +30,7 @@ fn run_setup_on(home: &Path, consent: &mut Consent<'_>) -> Result<Vec<String>, S
     let mut ctx = SetupContext {
         setup: &mut setup,
         consent,
+        overwrite_telemetry: None,
     };
     CodexSetup.setup(&mut ctx)
 }

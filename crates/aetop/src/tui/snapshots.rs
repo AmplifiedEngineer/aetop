@@ -1021,12 +1021,12 @@ fn the_header_title_starts_with_the_tv_in_both_width_modes() {
     // The buffer keeps a blank cell behind a two-cell emoji, so the wide row
     // reads emoji, blank, one pad. The narrow row has two pads after the blank.
     assert!(
-        wide.contains("\u{2524}\u{1F4FA}  Agent Budget Dashboard"),
+        wide.contains("\u{2524}\u{1F4FA}  AE Agent Budget Dashboard"),
         "{wide}"
     );
     let narrow = top_row(Icon::Narrow);
     assert!(
-        narrow.contains("\u{2524}\u{1F4FA}   Agent Budget Dashboard"),
+        narrow.contains("\u{2524}\u{1F4FA}   AE Agent Budget Dashboard"),
         "{narrow}"
     );
 }
@@ -1035,7 +1035,7 @@ fn the_header_title_starts_with_the_tv_in_both_width_modes() {
 fn the_header_has_no_icon_in_plain_text_mode() {
     let plain = top_row(Icon::Off);
     assert!(
-        plain.contains("\u{2500}\u{2524}Agent Budget Dashboard"),
+        plain.contains("\u{2500}\u{2524}AE Agent Budget Dashboard"),
         "{plain}"
     );
     assert!(!plain.contains('\u{1F4FA}'));
@@ -1673,17 +1673,53 @@ fn the_dots_switch_follows_symbols_color_and_the_env_override() {
 }
 
 #[test]
-fn a_panel_under_forty_columns_shows_the_table() {
+fn a_narrow_panel_is_a_chart_too() {
     let (text, _) = draw_burnup("limit", Theme::Mono, 30, 24);
 
-    assert!(text.contains("date"), "{text}");
-    assert!(text.contains("cumulative"), "{text}");
-    assert!(!text.contains('\u{2588}'), "{text}");
+    assert!(text.contains('\u{2588}'), "{text}");
+    assert!(!text.contains("cumulative"), "{text}");
     check("burnup_limit_mono_30x24", &text);
 }
 
 #[test]
-fn before_the_period_starts_the_panel_says_so() {
+fn the_burnup_draws_at_every_size_with_and_without_data() {
+    crate::tz::set(crate::tz::Zone::Utc);
+    let (limited, _) = burn_case("limit");
+    let pal = Theme::Mono.palette(ColorDepth::True);
+    for (width, height) in [(1, 1), (3, 3), (4, 4), (12, 5), (23, 6), (38, 5), (100, 12)] {
+        for b in [Some(&limited), None] {
+            for dots in [true, false] {
+                let (text, _) = draw_with(width, height, |f| {
+                    crate::tui::burnup::render_burnup(f, f.area(), b, &[], &pal, dots);
+                });
+
+                if width > 2 && height > 2 {
+                    let drawn = text.lines().skip(1).any(|line| {
+                        line.chars().any(|c| {
+                            !c.is_ascii() && !"\u{2502}\u{2570}\u{256f}\u{2500}".contains(c)
+                        })
+                    });
+                    assert!(drawn, "{width}x{height} dots {dots}: {text}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn with_no_burnup_known_the_panel_is_an_empty_chart() {
+    let pal = Theme::Mono.palette(ColorDepth::True);
+
+    let (text, _) = draw_with(80, 12, |f| {
+        crate::tui::burnup::render_burnup(f, f.area(), None, &[], &pal, false);
+    });
+
+    assert!(!text.contains("no burn-up"), "{text}");
+    check("burnup_empty_80x12", &text);
+}
+
+#[test]
+fn before_the_period_starts_the_panel_is_an_empty_chart() {
     crate::tz::set(crate::tz::Zone::Utc);
     let b = crate::burnup::spend_only(
         &[],
@@ -1698,7 +1734,8 @@ fn before_the_period_starts_the_panel_says_so() {
         crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &[], &pal, false);
     });
 
-    assert!(text.contains("the period has not started"), "{text}");
+    assert!(!text.contains("has not started"), "{text}");
+    assert!(text.contains("$0 "), "{text}");
 }
 
 #[test]
@@ -2149,4 +2186,23 @@ fn the_sessions_panel_draws_one_session_on_a_fresh_home() {
         text.contains("ws-only-") && text.contains("alpha"),
         "{text}"
     );
+}
+
+/// The default Charts tab gives the burn-up three rows on an 80x24 screen,
+/// five on 100x30 and eight on 140x40.
+#[test]
+fn the_burnup_is_a_chart_in_the_charts_tab_of_a_small_screen() {
+    for (width, height) in [(80, 24), (100, 30), (140, 40)] {
+        let a = with_limits(
+            tabbed(0),
+            &[],
+            &[(LimitPeriod::Monthly, 100.0)],
+            Range::LastDays(30),
+        );
+
+        let text = draw(&a, width, height);
+
+        assert!(text.contains("$105 "), "{width}x{height}: {text}");
+        assert!(!text.contains("of limit"), "{width}x{height}: {text}");
+    }
 }

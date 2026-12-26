@@ -1,4 +1,4 @@
-╭─┤Agent Budget Dashboard├──┤UTC├──────────────────────────────────────────────────────────────────╮
+╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────────────────────────╮
 │last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)                                │
 │cost         ~$20.27 (estimated) │ No limit   -------------------  press b to set a monthly budget│
 │tokens        618.8K             │ Spend    h this week $0.00 ----------  last week $0.00  new    │
@@ -6,9 +6,9 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  F1 Charts ╭┤ Layout: tabs and panels ├─────────────────────────────────────────────────╮
 ╭─┤¹Daily c│  Charts  Numbers  Breakdown                                                │iod, UTC├─╮
-│date▼     │                                                                            │          │
-│Thu 09-03 │ Add after hourly   enter add   esc back   j/k choose                       │          │
-│Wed 09-02 │ > spend              cost per day as a chart or a daily table              │          │
+│date▼     │                                                                            │━━━━━━━━━━│
+│Thu 09-03 │ Add after hourly   enter add   esc back   j/k choose                       │┈┈┈┈┈┈┈┈┈┈│
+│Wed 09-02 │ > spend              cost per day as a chart or a daily table              │┄┄┄┄┄┄┄┄┄┄│
 │Tue 09-01 │   models             cost and tokens per model                             │          │
 │Mon 08-31 │   breakdown          projects, agents, skills, tools or health (v switches)│          │
 ╰──────────│   live               sessions with a message in the last 15 minutes        │──────────╯
