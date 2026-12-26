@@ -545,8 +545,7 @@ pub fn load(
     data.agents = query::load_agents(conn, range, now, scope)?;
     data.skills = query::load_skills(conn, range, now, scope)?;
     data.health = query::load_health(conn, range, now, scope)?;
-    data.telemetry_rows =
-        (!data.agents.is_empty() && !data.agents.from_transcripts) || !data.health.now.is_empty();
+    data.telemetry_rows = data.agents.has_telemetry() || !data.health.now.is_empty();
     data.store = crate::db::usage_span(conn)?;
     data.accounts = accounts;
     data.machines = machines;

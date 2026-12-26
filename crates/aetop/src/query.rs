@@ -10,7 +10,7 @@ use super::db;
 use super::telemetry_db::RowScope;
 use super::{ToolInvocationEvent, UsageEvent};
 use crate::util::store::Connection;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The day a calendar week starts on. Monday is the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -293,16 +293,17 @@ pub fn load_window(conn: &Connection, range: Range, now: i64) -> Result<Vec<Usag
     }
 }
 
-/// Cost per agent from telemetry. Only telemetry knows which agent made a
-/// request, so this is empty for a range with no telemetry rows.
+/// Agents or skills of a range. Telemetry gives the cost of each, and a name
+/// it has no request for has the count its transcripts hold.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AgentView {
     /// One group per agent name, the main session as `main`. Sorted by name.
     pub rows: Vec<super::aggregate::Group>,
     /// Telemetry cost over the range, all agents.
     pub cost_usd: f64,
-    /// The rows are invocation counts read from transcripts, with no cost.
-    pub from_transcripts: bool,
+    /// The names whose row is a count of calls from transcripts, with no
+    /// tokens and no cost.
+    pub counted: BTreeSet<String>,
 }
 
 impl AgentView {
@@ -316,13 +317,17 @@ impl AgentView {
         }
     }
 
-    /// Whether telemetry has any request in the range.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
+
+    /// Whether telemetry gave any of the rows.
+    pub fn has_telemetry(&self) -> bool {
+        self.rows.len() > self.counted.len()
+    }
 }
 
-/// The agent split of the range, read from the telemetry tables. The
+/// The agent split of the range, from telemetry and the transcript counts. The
 /// transcript totals are not touched.
 pub fn load_agents(
     conn: &Connection,
@@ -332,15 +337,7 @@ pub fn load_agents(
 ) -> Result<AgentView, String> {
     let (since, until) = window_seconds(range, now);
     let rows = super::telemetry_db::agent_groups(conn, since, until, scope)?;
-    if rows.is_empty() {
-        return transcript_view(conn, crate::ToolKind::Agent, since, until, scope);
-    }
-    let cost_usd = rows.iter().map(|g| g.cost_usd).sum();
-    Ok(AgentView {
-        rows,
-        cost_usd,
-        from_transcripts: false,
-    })
+    with_transcripts(conn, rows, crate::ToolKind::Agent, since, until, scope)
 }
 
 /// The name Claude Code reports for a skill of a non official plugin.
@@ -366,32 +363,30 @@ pub fn load_skills(
             row.key = "plugin skills (names hidden)".to_string();
         }
     }
-    if rows.is_empty() {
-        return transcript_view(conn, crate::ToolKind::Skill, since, until, scope);
-    }
-    let cost_usd = rows.iter().map(|g| g.cost_usd).sum();
-    Ok(AgentView {
-        rows,
-        cost_usd,
-        from_transcripts: false,
-    })
+    with_transcripts(conn, rows, crate::ToolKind::Skill, since, until, scope)
 }
 
-/// Invocation counts of `kind`  read from transcripts,
-/// the fallback when telemetry has no request in the range. Counts only,
-/// since a transcript does not say which agent paid for a request.
-fn transcript_view(
+/// Adds the names of `kind` that only transcripts know to the telemetry rows.
+/// Telemetry misses the days before it was on, and a transcript does not say
+/// what a call cost, so those rows are counts only.
+fn with_transcripts(
     conn: &Connection,
+    mut rows: Vec<super::aggregate::Group>,
     kind: crate::ToolKind,
     since: i64,
     until: i64,
     scope: RowScope<'_>,
 ) -> Result<AgentView, String> {
-    let rows = super::telemetry_db::invocation_groups(conn, kind, since, until, scope)?;
+    let cost_usd = rows.iter().map(|g| g.cost_usd).sum();
+    let mut calls = super::telemetry_db::invocation_groups(conn, kind, since, until, scope)?;
+    calls.retain(|c| rows.iter().all(|r| r.key != c.key));
+    let counted = calls.iter().map(|c| c.key.clone()).collect();
+    rows.append(&mut calls);
+    rows.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(AgentView {
         rows,
-        cost_usd: 0.0,
-        from_transcripts: true,
+        cost_usd,
+        counted,
     })
 }
 
@@ -1058,9 +1053,8 @@ mod tests {
 
     #[test]
     fn a_hidden_plugin_skill_gets_a_readable_label() {
-        use crate::telemetry_db::{insert_request, migrate_up, TelemetryRequest};
-        let conn = Connection::open_in_memory().unwrap();
-        migrate_up(&conn).unwrap();
+        use crate::telemetry_db::{insert_request, TelemetryRequest};
+        let (conn, dir) = transcript_db("hidden-skill");
         for (id, skill) in [("r1", "third-party"), ("r2", "review")] {
             let r = TelemetryRequest {
                 session_id: "s".into(),
@@ -1073,6 +1067,7 @@ mod tests {
             insert_request(&conn, &r).unwrap();
         }
         let v = load_skills(&conn, Range::LastDays(1), NOW, RowScope::default()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         let keys: Vec<&str> = v.rows.iter().map(|g| g.key.as_str()).collect();
         assert!(keys.contains(&"review") && keys.contains(&"plugin skills (names hidden)"));
         assert!(!keys.contains(&"third-party"));
@@ -1135,7 +1130,7 @@ mod tests {
         let skills = load_skills(&conn, Range::All, NOW, RowScope::default()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
-        assert!(agents.from_transcripts && skills.from_transcripts);
+        assert!(!agents.has_telemetry() && !skills.has_telemetry());
         assert_eq!(agents.rows.len(), 1);
         assert_eq!(agents.rows[0].messages, 2);
         assert_eq!(skills.rows[0].key, "plan");
@@ -1143,7 +1138,7 @@ mod tests {
     }
 
     #[test]
-    fn telemetry_rows_win_over_the_transcript_fallback() {
+    fn transcript_agents_stay_when_telemetry_knows_only_some() {
         let (conn, dir) = transcript_db("wins");
         let r = crate::telemetry_db::TelemetryRequest {
             agent: String::new(),
@@ -1161,13 +1156,36 @@ mod tests {
             skill_name: String::new(),
             duration_ms: 0,
         };
-        crate::telemetry_db::insert_request(&conn, &r).unwrap();
+        let known_to_both = crate::telemetry_db::TelemetryRequest {
+            request_id: "r2".into(),
+            agent_name: "Plan".into(),
+            ..r.clone()
+        };
+        for r in [&r, &known_to_both] {
+            crate::telemetry_db::insert_request(&conn, r).unwrap();
+        }
+        let call = crate::ToolInvocationEvent {
+            event_id: "4".into(),
+            timestamp: NOW,
+            session_id: "s".into(),
+            account: "a".into(),
+            kind: crate::ToolKind::Agent,
+            name: "Plan".into(),
+        };
+        crate::db::insert_tool_event(&conn, &call).unwrap();
 
         let agents = load_agents(&conn, Range::All, NOW, RowScope::default()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
-        assert!(!agents.from_transcripts);
-        assert_eq!(agents.rows[0].key, "reviewer");
+        let rows: Vec<(&str, u64)> = agents
+            .rows
+            .iter()
+            .map(|g| (g.key.as_str(), g.messages))
+            .collect();
+        assert_eq!(rows, [("Explore", 2), ("Plan", 1), ("reviewer", 1)]);
+        assert_eq!(agents.counted, BTreeSet::from(["Explore".to_string()]));
+        assert!(agents.has_telemetry());
+        assert!((agents.cost_usd - 1.0).abs() < 1e-9);
     }
 
     fn account_scope(account: &str) -> RowScope<'_> {
