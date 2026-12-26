@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn the_keys_scroll_and_jump_between_prompts() {
-        let mut r = reader(talk(), Rect::new(0, 0, 80, 8));
+        let mut r = reader(talk(), Rect::new(0, 0, 80, 9));
 
         press(&mut r, KeyCode::Char('n'));
         let first = r.top;
