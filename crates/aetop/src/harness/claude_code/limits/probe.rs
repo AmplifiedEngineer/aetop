@@ -19,6 +19,8 @@ use std::time::Duration;
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
 const DEFAULT_COMMAND: &str = "claude";
+const PROBE_FIX: &str =
+    "Run `aetop setup` from a terminal where `claude` runs, or set limits.claude.command.";
 /// Hooks are off because user-level hooks would run even from an empty folder,
 /// and telemetry is off so the run never counts as Claude Code activity.
 const USAGE_ARGS: [&str; 7] = [
@@ -66,8 +68,15 @@ impl<R: CommandRunner> LimitsSource for UsageProbe<R> {
             cwd: Some(self.workdir.clone()),
             timeout: self.timeout,
         };
-        let Ok(output) = self.runner.run(&spec) else {
-            return Vec::new();
+        let output = match self.runner.run(&spec) {
+            Ok(output) => output,
+            Err(why) => {
+                crate::say::notice_once(&format!(
+                    "Claude Code's plan limits are not read, `{}`: {why}. {PROBE_FIX}",
+                    spec.program.display()
+                ));
+                return Vec::new();
+            }
         };
         if !output.success {
             return Vec::new();

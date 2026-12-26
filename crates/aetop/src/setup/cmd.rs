@@ -4,6 +4,7 @@
 //! `aetop setup` and `aetop uninstall`: setup runs each chosen harness's
 //! setup, and uninstall puts back what the manifest lists.
 
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
 
@@ -73,6 +74,8 @@ pub struct Machine<'a, R: CommandRunner> {
     pub runner: &'a R,
     /// The program the background service runs.
     pub exe: &'a Path,
+    /// The PATH the background service gets.
+    pub search: &'a OsStr,
 }
 
 /// Sets up the chosen harnesses and returns the lines to print. A harness
@@ -152,7 +155,7 @@ pub fn install_daemon<R: CommandRunner>(
     machine: &Machine<'_, R>,
     setup: &mut Setup,
 ) -> (DaemonResult, Option<String>) {
-    match service::install(machine.home, machine.exe, machine.runner) {
+    match service::install(machine.home, machine.exe, machine.search, machine.runner) {
         Ok(Installed::Started(path) | Installed::Unchanged(path)) => {
             let noted = setup.record_service(service::detect(machine.runner).ok());
             (DaemonResult::Started(path), noted.err())
@@ -260,6 +263,7 @@ pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String
         clock: crate::util::time::SharedClock::Wall,
         runner: &ProcessRunner,
         exe: &exe,
+        search: &search,
     };
     let answered =
         flags.yes || flags.harness.is_some() || flags.daemon.is_some() || flags.keep_telemetry;
@@ -283,7 +287,7 @@ pub fn setup_from_command_line(home: &Path, flags: &SetupFlags) -> Result<String
 
 /// The program the service runs: the `aetop` on PATH, which stays put when a
 /// package manager upgrades it, else the running program.
-fn service_exe(search: &std::ffi::OsStr) -> std::path::PathBuf {
+fn service_exe(search: &OsStr) -> std::path::PathBuf {
     std::env::split_paths(search)
         .map(|dir| dir.join(crate::program::NAME))
         .find(|candidate| candidate.is_file())
@@ -348,7 +352,7 @@ const NOT_ON_PATH: &str =
     "aetop is not on PATH, so the hooks cannot run it: add its folder to PATH";
 
 /// Whether a file called `program` is in one of the folders of `search`.
-fn on_path(program: &str, search: &std::ffi::OsStr) -> bool {
+fn on_path(program: &str, search: &OsStr) -> bool {
     std::env::split_paths(search).any(|dir| dir.join(program).is_file())
 }
 

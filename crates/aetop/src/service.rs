@@ -5,12 +5,15 @@
 //! current before the dashboard opens.
 //!
 //! macOS gets a launchd agent and Linux a systemd user unit. Both run the
-//! collector with no idle limit and restart it after any exit. A collector
+//! collector with no idle limit and restart it after any exit. Both carry the
+//! PATH of the shell that ran setup, because a login service gets a bare one
+//! that does not reach `claude`, which the limits probe runs. A collector
 //! that finds another one holding the lock exits at once, and the restart
 //! delay keeps that from spinning.
 
 use crate::util::atomic::{ensure_private_dir, write_atomic_private};
 use crate::util::command::{CommandRunner, CommandSpec};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -58,9 +61,22 @@ pub fn unit_path(home: &Path, kind: Kind) -> PathBuf {
     }
 }
 
+/// The absolute folders of `search`, each once, as a PATH value.
+fn service_path(search: &OsStr) -> String {
+    let mut folders: Vec<String> = Vec::new();
+    for folder in std::env::split_paths(search).filter(|folder| folder.is_absolute()) {
+        let folder = folder.to_string_lossy().into_owned();
+        if !folder.contains(char::is_control) && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders.join(":")
+}
+
 /// The text of the launchd agent.
-pub fn render_plist(exe: &Path, log: &Path) -> String {
+pub fn render_plist(exe: &Path, log: &Path, search: &OsStr) -> String {
     let (exe, log) = (xml(&exe.to_string_lossy()), xml(&log.to_string_lossy()));
+    let path = xml(&service_path(search));
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,6 +92,11 @@ pub fn render_plist(exe: &Path, log: &Path) -> String {
     <string>0</string>
     <string>--wait</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>{path}</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -93,8 +114,12 @@ pub fn render_plist(exe: &Path, log: &Path) -> String {
 }
 
 /// The text of the systemd user unit. Systemd splits `ExecStart` on spaces,
-/// so a path with a space is quoted.
-pub fn render_unit(exe: &Path) -> String {
+/// so a path with a space is quoted, and reads `%` and a backslash as escapes.
+pub fn render_unit(exe: &Path, search: &OsStr) -> String {
+    let path = service_path(search)
+        .replace('\\', r"\\")
+        .replace('"', r#"\""#)
+        .replace('%', "%%");
     let exe = exe.to_string_lossy();
     let exe = if exe.contains(' ') {
         format!("\"{exe}\"")
@@ -102,7 +127,7 @@ pub fn render_unit(exe: &Path) -> String {
         exe.into_owned()
     };
     format!(
-        "[Unit]\nDescription=AE Agent Budget Dashboard collector\n\n[Service]\nExecStart={exe} collect --idle-seconds 0 --wait\nRestart=always\nRestartSec={RESTART_SECS}\n\n[Install]\nWantedBy=default.target\n"
+        "[Unit]\nDescription=AE Agent Budget Dashboard collector\n\n[Service]\nEnvironment=\"PATH={path}\"\nExecStart={exe} collect --idle-seconds 0 --wait\nRestart=always\nRestartSec={RESTART_SECS}\n\n[Install]\nWantedBy=default.target\n"
     )
 }
 
@@ -146,15 +171,24 @@ fn launchd_target<R: CommandRunner>(runner: &R) -> Result<String, String> {
 }
 
 /// Writes the service file and starts the service.
-pub fn install<R: CommandRunner>(home: &Path, exe: &Path, runner: &R) -> Result<Installed, String> {
+pub fn install<R: CommandRunner>(
+    home: &Path,
+    exe: &Path,
+    search: &OsStr,
+    runner: &R,
+) -> Result<Installed, String> {
     let kind = match detect(runner) {
         Ok(kind) => kind,
         Err(reason) => return Ok(Installed::Skipped(reason)),
     };
     let path = unit_path(home, kind);
     let text = match kind {
-        Kind::Launchd => render_plist(exe, &crate::util::paths::root_from(home).join(LOG_FILE)),
-        Kind::Systemd => render_unit(exe),
+        Kind::Launchd => render_plist(
+            exe,
+            &crate::util::paths::root_from(home).join(LOG_FILE),
+            search,
+        ),
+        Kind::Systemd => render_unit(exe, search),
     };
     let unchanged = std::fs::read_to_string(&path).is_ok_and(|old| old == text);
     if let Some(dir) = path.parent() {
@@ -248,6 +282,8 @@ mod tests {
     use crate::util::command::{Output, RunError};
     use std::sync::Mutex;
 
+    const SEARCH: &str = "/opt/homebrew/bin:/usr/bin";
+
     /// Records each command and answers success, or a failure for one program.
     struct Fake {
         seen: Mutex<Vec<String>>,
@@ -281,7 +317,11 @@ mod tests {
 
     #[test]
     fn the_plist_runs_the_collector_forever_and_restarts_it() {
-        let text = render_plist(Path::new("/opt/bin/aetop"), Path::new("/h/.ae/aetop/c.log"));
+        let text = render_plist(
+            Path::new("/opt/bin/aetop"),
+            Path::new("/h/.ae/aetop/c.log"),
+            OsStr::new(SEARCH),
+        );
         assert!(text.contains("<string>/opt/bin/aetop</string>"));
         assert!(text.contains("<string>--idle-seconds</string>\n    <string>0</string>"));
         assert!(text.contains("<string>--wait</string>"));
@@ -290,18 +330,43 @@ mod tests {
     }
 
     #[test]
+    fn both_service_files_carry_the_absolute_folders_of_the_search_path_once() {
+        let search = OsStr::new("/opt/homebrew/bin:relative::/usr/bin:/opt/homebrew/bin");
+        let plist = render_plist(Path::new("/a"), Path::new("/log"), search);
+        let unit = render_unit(Path::new("/a"), search);
+
+        assert!(plist.contains("<key>PATH</key>\n    <string>/opt/homebrew/bin:/usr/bin</string>"));
+        assert!(unit.contains("Environment=\"PATH=/opt/homebrew/bin:/usr/bin\"\n"));
+    }
+
+    #[test]
+    fn a_search_path_with_unit_escapes_is_escaped() {
+        let unit = render_unit(Path::new("/a"), OsStr::new(r#"/50%/a"b\c"#));
+
+        assert!(
+            unit.contains(r#"Environment="PATH=/50%%/a\"b\\c""#),
+            "{unit}"
+        );
+    }
+
+    #[test]
     fn a_path_with_markup_characters_is_escaped_in_the_plist() {
-        let text = render_plist(Path::new("/a&b/<aetop>"), Path::new("/log"));
+        let text = render_plist(
+            Path::new("/a&b/<aetop>"),
+            Path::new("/log"),
+            OsStr::new("/x&y"),
+        );
         assert!(text.contains("/a&amp;b/&lt;aetop&gt;"));
+        assert!(text.contains("<string>/x&amp;y</string>"));
     }
 
     #[test]
     fn the_unit_runs_the_collector_forever_and_restarts_it() {
-        let text = render_unit(Path::new("/opt/bin/aetop"));
+        let text = render_unit(Path::new("/opt/bin/aetop"), OsStr::new(SEARCH));
         assert!(text.contains("ExecStart=/opt/bin/aetop collect --idle-seconds 0 --wait"));
         assert!(text.contains("Restart=always"));
         assert!(text.contains("WantedBy=default.target"));
-        let spaced = render_unit(Path::new("/My Apps/aetop"));
+        let spaced = render_unit(Path::new("/My Apps/aetop"), OsStr::new(SEARCH));
         assert!(spaced.contains("ExecStart=\"/My Apps/aetop\" collect"));
     }
 
@@ -324,9 +389,21 @@ mod tests {
         let home = crate::util::scratch_dir("service-launchd");
         let fake = Fake::new(None);
 
-        let installed = install(&home, Path::new("/opt/bin/aetop"), &fake).unwrap();
+        let installed = install(
+            &home,
+            Path::new("/opt/bin/aetop"),
+            OsStr::new(SEARCH),
+            &fake,
+        )
+        .unwrap();
         let path = unit_path(&home, Kind::Launchd);
-        let again = install(&home, Path::new("/opt/bin/aetop"), &fake).unwrap();
+        let again = install(
+            &home,
+            Path::new("/opt/bin/aetop"),
+            OsStr::new(SEARCH),
+            &fake,
+        )
+        .unwrap();
         let removed = uninstall(&home, Kind::Launchd, &fake);
 
         assert_eq!(installed, Installed::Started(path.clone()));
@@ -348,7 +425,13 @@ mod tests {
         let home = crate::util::scratch_dir("service-nosession");
         let fake = Fake::new(Some("systemctl --user show-environment"));
 
-        let outcome = install(&home, Path::new("/opt/bin/aetop"), &fake).unwrap();
+        let outcome = install(
+            &home,
+            Path::new("/opt/bin/aetop"),
+            OsStr::new(SEARCH),
+            &fake,
+        )
+        .unwrap();
 
         assert_eq!(
             outcome,
@@ -363,7 +446,13 @@ mod tests {
         let home = crate::util::scratch_dir("service-systemd");
         let fake = Fake::new(None);
 
-        install(&home, Path::new("/opt/bin/aetop"), &fake).unwrap();
+        install(
+            &home,
+            Path::new("/opt/bin/aetop"),
+            OsStr::new(SEARCH),
+            &fake,
+        )
+        .unwrap();
         let removed = uninstall(&home, Kind::Systemd, &fake);
 
         let seen = fake.seen();
