@@ -16,6 +16,7 @@ use super::keys::{self, HelpLine, Hint};
 use super::layout::{auto_rows, PanelId};
 use super::notice::{self, Notice};
 use super::panels;
+use super::session_details;
 use super::summary;
 use super::theme::Palette;
 use crate::aggregate::date_key;
@@ -281,6 +282,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                     PanelId::Sessions => panels::sessions(frame, *rect, app, data, &pal),
                     PanelId::Hourly => panels::hourly(frame, *rect, data, &pal),
                     PanelId::Burnup => burnup::render(frame, *rect, data, &pal, dots),
+                    PanelId::Session => session_details::render(frame, *rect, app, data.now, &pal),
                     PanelId::Projection => {}
                 }
             }
@@ -1592,7 +1594,7 @@ mod tests {
         let number = app.tab;
         app.key(press(KeyCode::F(3)));
 
-        assert_eq!((second, wrapped, number, app.tab), (1, 2, 1, 2));
+        assert_eq!((second, wrapped, number, app.tab), (1, 3, 1, 2));
     }
 
     #[test]
@@ -1631,7 +1633,10 @@ mod tests {
         for width in [80, 140] {
             let text = screen(&app, width, 30);
             let title = text.lines().next().unwrap();
-            for (i, name) in ["Charts", "History", "Breakdown"].iter().enumerate() {
+            for (i, name) in ["Charts", "History", "Breakdown", "Sessions"]
+                .iter()
+                .enumerate()
+            {
                 let x = title.find(name).unwrap() as u16;
                 let area = Rect::new(0, 0, width, 1);
                 assert_eq!(summary::tab_at(&app, area, x), Some(i), "{title}");
@@ -1767,7 +1772,7 @@ mod tests {
         let mut app = tabbed_app();
         app.go_tab(1);
 
-        app.key(press(KeyCode::F(4)));
+        app.key(press(KeyCode::F(5)));
 
         assert_eq!(app.tab, 1);
     }
@@ -1894,11 +1899,11 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=live,session.details|sessions"
                     .into()
             )
         );
-        assert_eq!(app.layout.tabs.len(), 2);
+        assert_eq!(app.layout.tabs.len(), 3);
         assert_eq!(app.tab, 0);
         assert!(app.editor.is_some());
     }
@@ -1916,7 +1921,7 @@ mod tests {
         // Assert
         assert!(app.editor.is_none());
         assert_eq!(effect, crate::tui::app::Effect::None);
-        assert_eq!(app.layout.tabs.len(), 2);
+        assert_eq!(app.layout.tabs.len(), 3);
     }
 
     #[test]

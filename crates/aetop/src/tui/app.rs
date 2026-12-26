@@ -215,6 +215,8 @@ pub struct App {
     pub editor: Option<super::editor::Editor>,
     /// A line that replaces the footer hints until the next key.
     pub note: Option<String>,
+    /// The last session read for the Session details panel.
+    pub session: Option<super::session_details::Loaded>,
 }
 
 /// What the loop must do after a key.
@@ -291,6 +293,7 @@ impl App {
             tab: 0,
             editor: None,
             note: None,
+            session: None,
         }
     }
 
@@ -419,6 +422,24 @@ impl App {
     /// The selected row of `panel`, kept inside its rows.
     pub fn selection(&self, panel: Panel) -> usize {
         self.selected[panel.index()].min(self.rows(panel).saturating_sub(1))
+    }
+
+    /// The id of the session the keys are on: the selected row of the focused
+    /// list, or of the first list on the tab that has a row.
+    pub fn selected_session(&self) -> Option<String> {
+        let lists = self.tab_ids().iter().filter_map(|id| id.panel());
+        std::iter::once(self.focus)
+            .chain(lists)
+            .filter(|p| matches!(p, Panel::Live | Panel::Sessions))
+            .find_map(|p| {
+                let row = self.row_ids(p).into_iter().nth(self.selection(p))?;
+                // A row of the past list is a session on one day.
+                let id = match p {
+                    Panel::Sessions => row.split_once('/')?.1.to_string(),
+                    _ => row,
+                };
+                Some(id)
+            })
     }
 
     fn select(&mut self, panel: Panel, to: usize) {

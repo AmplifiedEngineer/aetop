@@ -1,0 +1,30 @@
+ AE        1 Charts  2 History  3 Breakdown  4 Sessions   last 30 days   Aug 5 to Sep 3   01:46 UTC
+╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────╮
+│ ~$20.27              │ │ $1.25            │ │ No plan limit is known                             │
+│ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                    │
+│ 618.8K tokens        │ │ 47.6K tokens     │ │                                                    │
+╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────╯
+╭─ Live sessions ─────── 1 live, 0 idle ─╮ ╭─ Session details ───────────── s-live ── claude-code ─╮
+│   project    model      idle▲     cost │ │ alpha  feat/login                                     │
+│                                        │ │ Sep 3 01:46, last 20s ago, over 0m                    │
+│ * alpha      opus-5       20s    $1.25 │ │ cost           $1.25  messages           1            │
+│                                        │ │ a message      $1.25  context        91.0K            │
+│                                        │ │ input           1.0K  output          2.0K            │
+│                                        │ │ cache read     90.0K  cache write        0            │
+│                                        │ │ cache hit        99%                                  │
+│                                        │ │ opus-5                      1     $1.25  ━━━━━━━━━━━━ │
+│                                        │ │ agents     Explore 4                                  │
+│                                        │ │                                                       │
+╰────────────────────────────────────────╯ ╰───────────────────────────────────────────────────────╯
+╭─ Sessions per day ──────────────────────────────────────────────────────────────── last 30 days ─╮
+│ day       session  project                     model                       msgs  tokens    cost▼ │
+│ Thu 09-03 s-live   alpha                       opus-5                         2   47.6K    $1.25 │
+│ Tue 09-01 s-old    beta                        sonnet-5                       1   23.8K    $1.25 │
+│           s-1      beta                        sonnet-5                       1   23.8K    $0.55 │
+│ Sun 08-30 s-3      alpha                       opus-5                         1   23.8K    $0.80 │
+│ Sat 08-29 s-4      beta                        sonnet-5                       1   23.8K    $0.95 │
+│ Thu 08-27 s-6      alpha                       opus-5                         1   23.8K    $1.40 │
+│ Wed 08-26 s-7      beta                        sonnet-5                       1   23.8K    $0.20 │
+│ Tue 08-25 s-old    beta                        opus-5                         1   23.8K    $6.00 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Tab panel    r range    v view    t theme    e layout    ? help    q quit     updated 01:46:40 UTC
