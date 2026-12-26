@@ -559,6 +559,51 @@ pub fn session_days(events: &[UsageEvent]) -> Vec<SessionDay> {
     rows
 }
 
+/// One session of the session list, with the totals of its whole life.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionTotal {
+    pub id: String,
+    pub repo: String,
+    /// The newest message, inside the range for a session that is not active.
+    pub last: i64,
+    pub active: bool,
+    pub tokens: u64,
+    pub cost_usd: f64,
+}
+
+/// The active sessions, then the other sessions of `events`.
+pub fn session_totals(events: &[UsageEvent], active: &[ActiveSession]) -> Vec<SessionTotal> {
+    let mut past: BTreeMap<&str, Vec<&UsageEvent>> = BTreeMap::new();
+    for e in events {
+        past.entry(e.session_id.as_str()).or_default().push(e);
+    }
+    let mut rows = Vec::new();
+    for s in active {
+        past.remove(s.id.as_str());
+        rows.push(SessionTotal {
+            id: s.id.clone(),
+            repo: s.repo.clone(),
+            last: s.last,
+            active: true,
+            tokens: s.tokens,
+            cost_usd: s.cost_usd,
+        });
+    }
+    rows.extend(past.into_iter().filter_map(|(id, group)| {
+        let newest = group.iter().max_by_key(|e| e.timestamp)?;
+        let spend = Spend::of(&group);
+        Some(SessionTotal {
+            id: id.to_string(),
+            repo: newest.repo.clone(),
+            last: newest.timestamp,
+            active: false,
+            tokens: spend.tokens,
+            cost_usd: spend.cost_usd,
+        })
+    }));
+    rows
+}
+
 /// One active session: its newest message and the spend over the whole session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -568,6 +613,7 @@ pub struct ActiveSession {
     pub model: String,
     pub last: i64,
     pub messages: usize,
+    pub tokens: u64,
     pub cost_usd: f64,
     pub unpriced: usize,
 }
@@ -636,6 +682,7 @@ pub fn live_view(
                 model: newest.model.clone(),
                 last: newest.timestamp,
                 messages: events.len(),
+                tokens: events.iter().map(|e| total_tokens(e)).sum(),
                 cost_usd: events.iter().map(|e| e.cost_usd).sum(),
                 unpriced: events.iter().filter(|e| e.unpriced).count(),
             })

@@ -736,6 +736,24 @@ pub fn load_usage_events_of_sessions(
     )
 }
 
+/// The sessions with an event before `start` or from `end` on.
+pub fn sessions_outside(
+    conn: &Connection,
+    start: i64,
+    end: i64,
+) -> Result<std::collections::HashSet<String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT session_id FROM usage_events WHERE timestamp < ?1 OR timestamp >= ?2",
+        )
+        .map_err(|e| format!("failed to prepare the session query: {e}"))?;
+    let rows = stmt
+        .query_map([start, end], |r| r.get(0))
+        .map_err(|e| format!("failed to query the sessions: {e}"))?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|e| format!("failed to read a session: {e}"))
+}
+
 /// Every transcript event of the given sessions, oldest first, priced from
 /// the table only. The telemetry check compares against these.
 pub fn load_transcript_events_of_sessions(

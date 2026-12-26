@@ -4,21 +4,21 @@
 │ $0.68 a day          ││ press b to set a monthly budget                      │
 │ 618.8K tokens        ││                                                      │
 ╰──────────────────────╯╰──────────────────────────────────────────────────────╯
-╭─ Sessions per day ──── last 30 days ─╮╭─ Session details ──── Enter read it ─╮
-│ day   session    proje mode    cost▼ ││ alpha  feat/login                    │
-│ 09-03 * s-live   alpha opu~    $1.25 ││ Sep 3 01:46, last 20s ago, over 0m   │
-│ 09-01   s-old    beta  son~    $1.25 ││ cost           $1.25                 │
-│         s-1      beta  son~    $0.55 ││ messages           1                 │
-│ 08-30   s-3      alpha opu~    $0.80 ││ a message      $1.25                 │
-│ 08-29   s-4      beta  son~    $0.95 ││ context        91.0K                 │
-│ 08-27   s-6      alpha opu~    $1.40 ││ input           1.0K                 │
-│ 08-26   s-7      beta  son~    $0.20 ││ output          2.0K                 │
-│ 08-25   s-old    beta  opu~    $6.00 ││ cache read     90.0K                 │
-│         s-8      gamma hai~    $0.01 ││ cache write        0                 │
-│ 08-22   s-11     gamma hai~    $0.02 ││ cache hit        99%                 │
-│ 08-21   s-12     alpha opu~    $0.30 ││ opus-5                   1     $1.25 │
-│ 08-20   s-13     beta  son~    $0.70 ││ agents     Explore 4                 │
-│ 08-19   s-14     gamma hai~    $0.00 ││                                      │
-│ 08-17   s-16     beta  son~    $1.30 ││                                      │
+╭─ Sessions ──────────── last 30 days ─╮╭─ Session details ──── Enter read it ─╮
+│ last▼     project   tokens      cost ││ alpha  feat/login                    │
+│ * live    alpha      47.6K     $1.25 ││ Sep 3 01:46, last 20s ago, over 0m   │
+│ Tue 09-01 beta       23.8K     $0.55 ││ cost           $1.25                 │
+│           beta       47.6K     $7.25 ││ messages           1                 │
+│ Sun 08-30 alpha      23.8K     $0.80 ││ a message      $1.25                 │
+│ Sat 08-29 beta       23.8K     $0.95 ││ context        91.0K                 │
+│ Thu 08-27 alpha      23.8K     $1.40 ││ input           1.0K                 │
+│ Wed 08-26 beta       23.8K     $0.20 ││ output          2.0K                 │
+│ Tue 08-25 gamma      23.8K     $0.01 ││ cache read     90.0K                 │
+│ Sat 08-22 gamma      23.8K     $0.02 ││ cache write        0                 │
+│ Fri 08-21 alpha      23.8K     $0.30 ││ cache hit        99%                 │
+│ Thu 08-20 beta       23.8K     $0.70 ││ opus-5                   1     $1.25 │
+│ Wed 08-19 gamma      23.8K     $0.00 ││ agents     Explore 4                 │
+│ Mon 08-17 beta       23.8K     $1.30 ││                                      │
+│ Sun 08-16 gamma      23.8K     $0.01 ││                                      │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
  Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

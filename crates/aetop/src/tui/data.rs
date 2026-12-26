@@ -14,7 +14,7 @@ use crate::db;
 use crate::limits::{Burn, Limit, LimitPeriod, Origin, State};
 use crate::limits_source::{self, Sources};
 use crate::period::{Comparison, Period};
-use crate::query::{self, LiveView, Range, SessionDay, Totals, WeekStart};
+use crate::query::{self, LiveView, Range, SessionDay, SessionTotal, Totals, WeekStart};
 use crate::run::Paths;
 use crate::telemetry_db::RowScope;
 use crate::util::store::Connection;
@@ -278,6 +278,8 @@ pub struct Data {
     pub repos: Vec<Group>,
     /// Sessions in the range, one row per session and day.
     pub sessions: Vec<SessionDay>,
+    /// The active sessions, then the others of the range, one row each.
+    pub session_list: Vec<SessionTotal>,
     /// Messages in the range whose model has no price (counted as $0).
     pub unpriced: usize,
     /// The models behind `unpriced`, sorted.
@@ -464,6 +466,7 @@ impl Data {
             models_before,
             repos: group_usage(&inside, Dimension::Repo),
             sessions: query::session_days(&inside),
+            session_list: session_list(&inside, &live, filter),
             unpriced: unpriced_models(&inside).0,
             unpriced_models: unpriced_models(&inside).1,
             series,
@@ -480,6 +483,18 @@ impl Data {
             machines: MachinesView::default(),
         }
     }
+}
+
+/// The rows of the session list. A filter keeps the active sessions that have a
+/// matching event in the range.
+fn session_list(inside: &[UsageEvent], live: &LiveView, filter: &str) -> Vec<SessionTotal> {
+    let active: Vec<query::ActiveSession> = live
+        .active
+        .iter()
+        .filter(|s| filter.is_empty() || inside.iter().any(|e| e.session_id == s.id))
+        .cloned()
+        .collect();
+    query::session_totals(inside, &active)
 }
 
 /// The oldest timestamp the snapshot needs, or `None` for every event: the
@@ -509,6 +524,37 @@ impl Data {
             .collect();
         self.repos = group_usage(&inside, Dimension::Repo);
         self.sessions = query::session_days(&inside);
+        self.session_list = session_list(&inside, &self.live, &self.filter);
+    }
+
+    /// Gives the listed sessions that went on outside the range the totals of
+    /// their whole life. An active session has them already.
+    fn complete_session_totals(
+        &mut self,
+        conn: &Connection,
+        scope: RowScope<'_>,
+    ) -> Result<(), String> {
+        let Some((first, past)) = self.range.days(self.now) else {
+            return Ok(());
+        };
+        let (start, end) = (crate::tz::day_start(first), crate::tz::day_start(past));
+        let outside = db::sessions_outside(conn, start, end)?;
+        let ids: Vec<String> = self
+            .session_list
+            .iter()
+            .filter(|s| !s.active && outside.contains(&s.id))
+            .map(|s| s.id.clone())
+            .collect();
+        let mut events = db::load_usage_events_of_sessions(conn, &ids)?;
+        machine::keep(&mut events, scope.machine);
+        account::keep(&mut events, scope.account);
+        let whole = query::session_totals(&events, &[]);
+        for row in &mut self.session_list {
+            if let Some(w) = whole.iter().find(|w| w.id == row.id) {
+                (row.tokens, row.cost_usd) = (w.tokens, w.cost_usd);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -542,6 +588,7 @@ pub fn load(
         machine::keep(&mut window, machine);
         data.scope_machine_tables(&window);
     }
+    data.complete_session_totals(conn, scope)?;
     data.agents = query::load_agents(conn, range, now, scope)?;
     data.skills = query::load_skills(conn, range, now, scope)?;
     data.health = query::load_health(conn, range, now, scope)?;
@@ -657,6 +704,40 @@ mod tests {
         assert_eq!(d.accounts.masked, "example");
         assert_eq!(d.accounts.label(false), "dev@example.com.br");
         assert_eq!(d.accounts.label(true), "example");
+    }
+
+    #[test]
+    fn the_session_list_counts_the_whole_life_of_a_session() {
+        // Arrange: one session runs since yesterday, the other is active.
+        let conn = db::open_db(&crate::util::scratch_dir("data-list").join("u.db")).unwrap();
+        let hour = SECONDS_PER_HOUR;
+        for (id, ts) in [
+            ("long", NOW - 26 * hour),
+            ("long", NOW - hour),
+            ("now", NOW - 20),
+        ] {
+            let mut e = event(ts, "claude-opus-5", "alpha", 1.0);
+            e.input_tokens = 1_000_000;
+            e.session_id = id.into();
+            e.event_id = format!("{id}{ts}");
+            db::upsert_usage_event(&conn, &e).unwrap();
+        }
+        let list = |filter| {
+            let (sel, machine) = (AccountSel::All, MachineSel::default());
+            let data = load(&conn, Range::Today, filter, &sel, &machine, NOW).unwrap();
+            data.session_list
+        };
+
+        // Act
+        let (all, none) = (list(""), list("no such project"));
+
+        // Assert
+        let ids: Vec<(&str, bool)> = all.iter().map(|s| (s.id.as_str(), s.active)).collect();
+        assert_eq!(ids, [("now", true), ("long", false)]);
+        assert_eq!(all[1].tokens, 2 * all[0].tokens);
+        assert_eq!(all[1].cost_usd, 2.0 * all[0].cost_usd);
+        assert_eq!(all[1].last, NOW - hour);
+        assert!(none.is_empty());
     }
 
     /// One event and one telemetry request per machine and account pair. The
