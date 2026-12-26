@@ -162,6 +162,23 @@ fn breakdown(app: &mut App) {
     tabs(app, 2);
 }
 
+fn sessions(app: &mut App) {
+    tabs(app, 3);
+    let Some(id) = app.selected_session() else {
+        return;
+    };
+    let mut events = sample::events(NOW);
+    events.retain(|e| e.session_id == id);
+    let details = super::session_details::SessionDetails::of(&events).map(|mut d| {
+        let named =
+            |calls: &[(&str, u64)]| calls.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+        d.agents = named(&[("Explore", 6), ("reviewer", 2)]);
+        d.skills = named(&[("plan", 1), ("commit", 3)]);
+        d
+    });
+    app.session = details.map(|d| (id, Ok(d)));
+}
+
 fn help(app: &mut App) {
     charts(app);
     app.help = Some(0);
@@ -202,6 +219,11 @@ const VIEWS: &[View] = &[
         stem: "breakdown",
         label: "AE Agent Budget Dashboard Breakdown tab: health, tools, agents, projects, models and skills",
         setup: breakdown,
+    },
+    View {
+        stem: "sessions",
+        label: "AE Agent Budget Dashboard Sessions tab: live sessions, the details of the selected one and the sessions of each day",
+        setup: sessions,
     },
     View {
         stem: "help",

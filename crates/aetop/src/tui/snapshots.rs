@@ -1082,6 +1082,40 @@ fn the_history_tab_shows_sessions_beside_the_cost_per_day_at_100x30() {
 }
 
 #[test]
+fn the_sessions_tab_shows_the_details_of_the_selected_session() {
+    use crate::tui::session_details::SessionDetails;
+    // Arrange
+    let mut a = tabbed(3);
+    let id = a.selected_session().unwrap();
+    let events = [crate::UsageEvent {
+        session_id: id.clone(),
+        agent: "claude-code".into(),
+        model: "claude-opus-5".into(),
+        repo: "alpha".into(),
+        branch: "feat/login".into(),
+        timestamp: NOW - 20,
+        input_tokens: 1_000,
+        output_tokens: 2_000,
+        cache_read_tokens: 90_000,
+        cost_usd: 1.25,
+        ..Default::default()
+    }];
+    let details = SessionDetails::of(&events).map(|mut d| {
+        d.agents = vec![("Explore".into(), 4)];
+        d
+    });
+
+    // Act
+    let reading = draw(&a, 100, 30);
+    a.session = Some((id, Ok(details.unwrap())));
+
+    // Assert
+    assert!(reading.contains("Reading the session"), "{reading}");
+    check("tab_sessions_100x30", &draw(&a, 100, 30));
+    check("tab_sessions_80x24", &draw(&a, 80, 24));
+}
+
+#[test]
 fn the_breakdown_tab_shows_its_views_at_80x24() {
     check("tab_breakdown_80x24", &draw(&tabbed(2), 80, 24));
 }

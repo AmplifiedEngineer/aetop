@@ -15,6 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 
 - **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
 - **Plan limits** at the top of every tab, with where the current pace ends and a burn-up chart. Press `i` for every figure.
+- **Every session**, live or past, with its cost, tokens, models, agents and skills.
 - **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
 - **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. [How to use the dashboard](docs/dashboard.md) lists every step.
 
@@ -37,9 +38,9 @@ In a terminal, `aetop setup` is a short wizard. It also installs a background se
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/history-light.svg"><img alt="The History tab" src="docs/images/aetop/history-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
 
-| Edit the layout | Details |
+| Sessions | Edit the layout |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/layout-editor-light.svg"><img alt="The layout editor on the dashboard" src="docs/images/aetop/layout-editor-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/details-light.svg"><img alt="The details window" src="docs/images/aetop/details-dark.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/sessions-light.svg"><img alt="The Sessions tab" src="docs/images/aetop/sessions-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/layout-editor-light.svg"><img alt="The layout editor on the dashboard" src="docs/images/aetop/layout-editor-dark.svg"></picture> |
 
 ## Install a release
 

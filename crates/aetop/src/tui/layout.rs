@@ -22,6 +22,8 @@ pub enum PanelId {
     Burnup,
     /// Cost per hour over the last 24 hours.
     Hourly,
+    /// The figures of the session selected in `Live` or `Sessions`.
+    Session,
     /// Spend pinned to one view; `Spend` is the panel whose view `v` switches.
     SpendTotal,
     SpendModel,
@@ -35,13 +37,14 @@ pub enum PanelId {
 }
 
 /// Every panel, in the order the layout editor lists them.
-pub const ALL: [PanelId; 17] = [
+pub const ALL: [PanelId; 18] = [
     PanelId::Spend,
     PanelId::Tokens,
     PanelId::Models,
     PanelId::Breakdown,
     PanelId::Live,
     PanelId::Sessions,
+    PanelId::Session,
     PanelId::Projection,
     PanelId::Burnup,
     PanelId::Hourly,
@@ -68,6 +71,7 @@ impl PanelId {
             PanelId::Projection => "projection",
             PanelId::Burnup => "burnup",
             PanelId::Hourly => "hourly",
+            PanelId::Session => "session.details",
             PanelId::SpendTotal => "spend.total",
             PanelId::SpendModel => "spend.model",
             PanelId::SpendDaily => "spend.daily",
@@ -91,6 +95,7 @@ impl PanelId {
             PanelId::Projection => "Projection",
             PanelId::Burnup => "Burn-up",
             PanelId::Hourly => "Spend per hour",
+            PanelId::Session => "Session details",
             PanelId::SpendTotal => "Total spend",
             PanelId::SpendModel => "Spend by model",
             PanelId::SpendDaily => "Cost per day",
@@ -114,6 +119,7 @@ impl PanelId {
             PanelId::Projection => "retired: the header says when each limit is reached",
             PanelId::Burnup => "how much of a limit is used over its period, with a projection",
             PanelId::Hourly => "cost per hour over the last 24 hours as a chart, with the total",
+            PanelId::Session => "the figures of the session selected in another panel",
             PanelId::SpendTotal => "total cost per day as a chart, always this view",
             PanelId::SpendModel => "cost per model per day as a chart, always this view",
             PanelId::SpendDaily => "cost per day as a table, always this view",
@@ -142,7 +148,7 @@ impl PanelId {
             | PanelId::BreakdownHealth => Some(Panel::Projects),
             PanelId::Live => Some(Panel::Live),
             PanelId::Sessions => Some(Panel::Sessions),
-            PanelId::Projection | PanelId::Burnup | PanelId::Hourly => None,
+            PanelId::Projection | PanelId::Burnup | PanelId::Hourly | PanelId::Session => None,
         }
     }
 
@@ -175,7 +181,7 @@ impl PanelId {
     pub fn width_weight(self) -> u16 {
         match self {
             PanelId::Spend | PanelId::SpendTotal | PanelId::SpendModel | PanelId::Tokens => 5,
-            PanelId::Hourly => 4,
+            PanelId::Hourly | PanelId::Session => 4,
             _ => 3,
         }
     }
@@ -288,8 +294,16 @@ impl Default for Layout {
                 ],
             )
         };
+        // What runs now with the figures of the selected one, over the past.
+        let sessions = Tab {
+            rows: Some(vec![2, 1]),
+            ..tab(
+                "Sessions",
+                &[PanelId::Live, PanelId::Session, PanelId::Sessions],
+            )
+        };
         Layout {
-            tabs: vec![charts, history, breakdown],
+            tabs: vec![charts, history, breakdown, sessions],
         }
     }
 }
@@ -410,7 +424,7 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
 
 impl Layout {
     /// One tab with the panels of the single screen aetop had before tabs, which
-    /// is every panel except Projection, Burnup, Hourly and the pinned view words.
+    /// is every panel except those added since and the pinned view words.
     pub fn classic() -> Layout {
         Layout {
             tabs: vec![Tab {
@@ -420,7 +434,13 @@ impl Layout {
                     .copied()
                     .filter(|p| {
                         !p.is_pinned()
-                            && !matches!(p, PanelId::Projection | PanelId::Burnup | PanelId::Hourly)
+                            && !matches!(
+                                p,
+                                PanelId::Projection
+                                    | PanelId::Burnup
+                                    | PanelId::Hourly
+                                    | PanelId::Session
+                            )
                     })
                     .collect(),
                 rows: None,
@@ -579,15 +599,15 @@ mod tests {
     }
 
     #[test]
-    fn the_default_layout_has_the_charts_history_and_breakdown_tabs() {
+    fn the_default_layout_has_its_four_tabs() {
         let layout = Layout::default();
 
         let names: Vec<&str> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
 
-        assert_eq!(names, ["Charts", "History", "Breakdown"]);
+        assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=live,session.details|sessions";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

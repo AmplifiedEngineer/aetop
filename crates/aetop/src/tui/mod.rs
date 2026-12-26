@@ -36,6 +36,7 @@ mod sample;
 pub mod scale;
 #[cfg(test)]
 mod screenshot;
+pub mod session_details;
 pub mod sessions_view;
 #[cfg(test)]
 mod snapshots;
@@ -66,6 +67,8 @@ const MASK_ACCOUNT_KEY: &str = "usage.maskAccount";
 
 /// How long the loop waits for a key before it checks for new data.
 const TICK: Duration = Duration::from_millis(200);
+/// The wait while the selected session is being read, so it shows at once.
+const READING_TICK: Duration = Duration::from_millis(15);
 
 /// The theme to start with: `NO_COLOR` forces `mono`, else the `usage.theme`
 /// config key, which is `default` unless set.
@@ -237,6 +240,7 @@ fn event_loop(
         app.refresh_every,
     );
     let mut sessions = SessionsLoop::new(paths.clone());
+    let mut details = session_details::Reader::new(paths.db.clone());
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
     let mut drawn_at = 0;
@@ -250,6 +254,7 @@ fn event_loop(
         dirty |= area != app.area;
         app.area = area;
         sessions.poll();
+        dirty |= details.poll(&mut app);
         let now = crate::util::time::now_secs();
         if needs_frame(dirty, sessions.view.is_some(), drawn_at, now) {
             terminal.draw(|frame| match &sessions.view {
@@ -261,7 +266,7 @@ fn event_loop(
             dirty = false;
             drawn_at = now;
         }
-        if event::poll(TICK)? {
+        if event::poll(if details.busy() { READING_TICK } else { TICK })? {
             dirty = true;
             // A resize needs no handling: the next draw reads the new size.
             match event::read()? {

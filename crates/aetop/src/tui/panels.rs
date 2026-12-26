@@ -1102,7 +1102,7 @@ fn health(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, 
 }
 
 /// `45s`, `7m`, `2h`.
-fn age(seconds: i64) -> String {
+pub(super) fn age(seconds: i64) -> String {
     match seconds.max(0) {
         s if s < 60 => format!("{s}s"),
         s if s < 3600 => format!("{}m", s / 60),
@@ -1111,7 +1111,7 @@ fn age(seconds: i64) -> String {
 }
 
 /// A model name without the vendor prefix, which every row shares.
-fn short_model(model: &str) -> &str {
+pub(super) fn short_model(model: &str) -> &str {
     model.strip_prefix("claude-").unwrap_or(model)
 }
 

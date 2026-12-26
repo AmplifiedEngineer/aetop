@@ -213,11 +213,10 @@ struct TitleRow {
 /// the tabs to numbers before the clock, the filter, the range or a missing
 /// price goes. The clock names the time zone, so it is the last to go.
 fn title_row(width: usize, app: &App, pal: &Palette) -> TitleRow {
-    let required: usize = pieces(app, pal)
-        .iter()
-        .filter(|p| p.rank <= REQUIRED_RANK)
-        .map(|p| p.text.chars().count() + PIECE_GAP)
-        .sum();
+    let mut kept = pieces(app, pal);
+    kept.retain(|p| p.rank <= REQUIRED_RANK);
+    // One blank cell stays at the end of the row.
+    let required = fitting(kept, usize::MAX).1 + 1;
     let forms = [
         (true, TabText::Names),
         (false, TabText::Names),

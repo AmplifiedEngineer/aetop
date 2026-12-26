@@ -23,10 +23,15 @@ Below it, each tab has its own panels:
 | Charts | burn-up, models, spend per hour, spend per day and tokens per day |
 | History | the sessions of each day, beside the cost of each day |
 | Breakdown | health, tools, agents, projects, models and skills |
-
-More panels are ready to add, such as live sessions. See [Edit the layout](#edit-the-layout).
+| Sessions | the sessions running now, the details of the selected one, and the sessions of each day |
 
 A blue border marks the panel your keys act on.
+
+## Look at a session
+
+Open the Sessions tab. Select a session with the arrow keys, in Live sessions or in Sessions per day. Press `Tab` to move between the two lists.
+
+Session details shows the whole life of that session, also when it started before the period on the screen: when it ran, its cost, messages and tokens, its models, and the agents and skills it used. Context is the size of the newest prompt.
 
 ## Keys
 
