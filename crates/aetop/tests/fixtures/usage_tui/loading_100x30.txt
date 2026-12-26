@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard
+ AE  Agent Budget Dashboard                                                                     UTC
 ╭─ Spend ──────────────────────────────────────────────────────────────────────────────────────────╮
 │ Reading usage...                                                                                 │
 │                                                                                                  │

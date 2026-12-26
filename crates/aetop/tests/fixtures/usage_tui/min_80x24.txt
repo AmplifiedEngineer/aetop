@@ -1,15 +1,15 @@
- AE  Agent Budget Dashboard               last 30 days   Aug 5 to Sep 3   01:46
+ AE  Agent Budget Dashboard           last 30 days   Aug 5 to Sep 3   01:46 UTC
 ╭─ Spend ──────────────╮╭─ Limits ─────────────────────────────────────────────╮
 │ ~$20.27              ││ No plan limit is known                               │
 │ $0.68 a day          ││ press b to set a monthly budget                      │
 │ 618.8K tokens        ││                                                      │
 ╰──────────────────────╯╰──────────────────────────────────────────────────────╯
-╭─ Spend per day ──────────── v total ─╮╭─ Tokens per day ─────────────────────╮
+╭─ Spend per day ───────── v by model ─╮╭─ Tokens per day ─────────────────────╮
 │ $8 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ ││ 50K ┄┄┄┄┄┄┄┄┄┄▃┄┄┄┄┄┄┄┄┄┄▃┄┄┄┄┄┄▃┄▃┄ │
 │                         ▇            ││      ▂▂▂ ▂▂▂▂ █▂▂▂ ▂▂▂▂  █▂▂ ▂▂ █ █  │
 │ $0 ┄▁▄▁┄▂▁▁▁┄▁▅▁▃┄▁▂▁▁┄┄█▁▄┄▂▂┄▅┄▃┄┄ ││   0 ┄███┄████┄████┄████┄┄███┄██┄█┄█┄ │
 │     5  8  11 14 17 20 23 26 29 1 3   ││      5  8  11 14 17 20 23 26 29 1 3  │
-│ total $20.27   peak $6.01  avg $0.68 ││ total 618.8K   peak 47.6K  avg 20.6K │
+│ ■ opus-5  ■ sonnet-5  ■ haiku-5      ││ total 618.8K   peak 47.6K  avg 20.6K │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
 ╭─ Models ────────────── last 30 days ─╮╭─ Projects ────────────── v projects ─╮
 │ model             cost▼ share        ││ name          msgs  tokens     cost▼ │

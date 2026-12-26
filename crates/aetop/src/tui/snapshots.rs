@@ -1077,8 +1077,8 @@ fn a_pinned_breakdown_slot_without_the_focus_does_not_scroll_with_its_sibling() 
 }
 
 #[test]
-fn the_numbers_tab_shows_models_live_and_sessions_at_100x30() {
-    check("tab_numbers_100x30", &draw(&tabbed(1), 100, 30));
+fn the_history_tab_shows_sessions_beside_the_cost_per_day_at_100x30() {
+    check("tab_history_100x30", &draw(&tabbed(1), 100, 30));
 }
 
 #[test]

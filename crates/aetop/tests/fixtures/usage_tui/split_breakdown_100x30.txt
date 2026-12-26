@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard                                   last 30 days   Aug 5 to Sep 3   01:46
+ AE  Agent Budget Dashboard                               last 30 days   Aug 5 to Sep 3   01:46 UTC
 ╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────╮
 │ ~$20.27              │ │ $1.25            │ │ No plan limit is known                             │
 │ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                    │

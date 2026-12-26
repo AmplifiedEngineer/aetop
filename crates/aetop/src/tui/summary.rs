@@ -140,8 +140,11 @@ struct Piece {
     ink: Ink,
 }
 
-/// A piece of this rank or a lower one stays whatever the width.
-const REQUIRED_RANK: u8 = 2;
+/// A piece of this rank or a lower one keeps its room before the name and the
+/// tabs get theirs.
+const REQUIRED_RANK: u8 = 3;
+/// The most cells a filter takes, so a long one leaves room for the clock.
+const FILTER_CELLS: usize = 24;
 
 /// Past this rank a piece shows only while the tabs keep the middle of the
 /// row. The details window names the account and the machine too.
@@ -150,13 +153,18 @@ const RANGE_RANK: u8 = 4;
 /// The pieces at the right, in the order they are drawn.
 fn pieces(app: &App, pal: &Palette) -> Vec<Piece> {
     let piece = |rank, text: String, ink| Piece { rank, text, ink };
+    let zone = crate::tz::current().name();
     let mut out = Vec::new();
     if !app.filter.is_empty() {
-        out.push(piece(0, format!("filter {}", app.filter), pal.hi));
+        let filter = fit(&app.filter, FILTER_CELLS);
+        out.push(piece(1, format!("filter {filter}"), pal.hi));
     }
-    let Some(d) = &app.data else { return out };
+    let Some(d) = &app.data else {
+        out.push(piece(0, zone.to_string(), pal.inactive));
+        return out;
+    };
     if d.unpriced > 0 {
-        out.push(piece(1, unpriced(d), pal.warn));
+        out.push(piece(3, unpriced(d), pal.warn));
     }
     out.push(piece(
         6,
@@ -164,13 +172,10 @@ fn pieces(app: &App, pal: &Palette) -> Vec<Piece> {
         pal.inactive,
     ));
     out.push(piece(5, d.machines.shown.to_string(), pal.inactive));
-    out.push(piece(
-        REQUIRED_RANK,
-        d.range.label().to_string(),
-        pal.inactive,
-    ));
-    out.push(piece(3, dates(d).unwrap_or_default(), pal.inactive));
-    out.push(piece(4, clock(d.now)[..5].to_string(), pal.inactive));
+    out.push(piece(2, d.range.label().to_string(), pal.inactive));
+    out.push(piece(4, dates(d).unwrap_or_default(), pal.inactive));
+    let time = format!("{} {zone}", &clock(d.now)[..5]);
+    out.push(piece(0, time, pal.inactive));
     out.retain(|p| !p.text.is_empty());
     out
 }
@@ -204,9 +209,9 @@ struct TitleRow {
     right_cells: usize,
 }
 
-/// Lays out the title row. The range, a filter and a missing price keep their
-/// place, so on a narrow screen the name shrinks to its badge and the tabs to
-/// numbers before any of those goes.
+/// Lays out the title row. On a narrow screen the name shrinks to its badge and
+/// the tabs to numbers before the clock, the filter, the range or a missing
+/// price goes. The clock names the time zone, so it is the last to go.
 fn title_row(width: usize, app: &App, pal: &Palette) -> TitleRow {
     let required: usize = pieces(app, pal)
         .iter()

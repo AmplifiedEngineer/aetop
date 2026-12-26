@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard                                                                                               last 30 days   Aug 5 to Sep 3   01:46
+ AE  Agent Budget Dashboard                                                                                           last 30 days   Aug 5 to Sep 3   01:46 UTC
 
 ╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ~$20.27              │ │ $1.25            │ │ No plan limit is known                                                                                         │
@@ -19,7 +19,7 @@
 │             │  PgDn       Move five rows down  tables                           Enter      Filter to selected row; again to undo  tables        │█   █       │
 │  $0 ┄┄┄┄┄┄▂┄│  PgUp       Move five rows up  tables                             c          Clear the filter                                     │█┄┄┄█┄┄┄┄┄┄ │
 │           5 │  Home, g    First row, or first day of a chart  tables, charts                                                                    │  2 3       │
-│ total $20.27│  End, G     Last row, or last day of a chart  tables, charts      Refresh                                                         │g 20.6K/day │
+│ ■ opus-5  ■ │  End, G     Last row, or last day of a chart  tables, charts      Refresh                                                         │g 20.6K/day │
 ╰─────────────│  Left, h    Move the chart cursor one bar back  charts            R, B       Read usage and budget limits now                     │────────────╯
               │  Right, l   Move the chart cursor one bar forward  charts         b          Set the manual monthly budget                        │
 ╭─ Models ────│                                                                   X          Delete usage history, asks to confirm                │v projects ─╮
