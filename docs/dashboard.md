@@ -35,16 +35,18 @@ Session details shows the whole life of that session, also when it started befor
 
 ### Read what was said
 
-Press `Enter` on a session to read its conversation: your prompts, the replies, and one line for each tool call.
+Press `Enter` on a session to open its conversation in a large window over the dashboard: your prompts, the replies, and one line for each tool call.
 
 | Key | Does |
 | --- | --- |
-| arrows, `Space`, `PgUp` | scroll by a row or a page |
+| `Up`, `Down`, or `k`, `j` | scroll one row |
+| `Space`, `PgUp`, or `Ctrl-f`, `Ctrl-b` | scroll one page |
+| `Ctrl-d`, `Ctrl-u` | scroll half a page |
 | `n`, `N` | jump to your next or previous prompt |
 | `t` | hide or show the tool calls |
 | `g`, `G` | go to the start or the end |
 | `r` | read the session again, for one that still runs |
-| `Esc` | go back |
+| `Esc` | close the window |
 
 aetop reads the conversation from the transcript that Claude Code or Codex keeps, and stores no copy. When the transcript is gone, the usage stays but the text cannot be shown. Claude Code deletes transcripts after 30 days unless you change `cleanupPeriodDays` in its settings.
 

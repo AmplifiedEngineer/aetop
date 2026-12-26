@@ -263,12 +263,15 @@ fn event_loop(
         }
         let now = crate::util::time::now_secs();
         if needs_frame(dirty, sessions.view.is_some(), drawn_at, now) {
-            terminal.draw(|frame| match (&reader, &sessions.view) {
-                (Some(reader), _) => reader.render(frame, &app.theme.palette(app.depth)),
-                (None, Some(v)) => {
-                    sessions_view::render(frame, v, &app.theme.palette(app.depth), now, app.icon)
+            terminal.draw(|frame| {
+                let pal = app.theme.palette(app.depth);
+                match &sessions.view {
+                    Some(v) => sessions_view::render(frame, v, &pal, now, app.icon),
+                    None => view::render(frame, &app),
                 }
-                (None, None) => view::render(frame, &app),
+                if let Some(reader) = &reader {
+                    reader.render(frame, &pal);
+                }
             })?;
             dirty = false;
             drawn_at = now;
