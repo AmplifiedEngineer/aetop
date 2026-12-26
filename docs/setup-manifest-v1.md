@@ -56,7 +56,7 @@ One element of the array at `key_path`, found again by the exact `command` strin
 
 A crash leaves the entry `pending`, and the file either unchanged or already edited. Restore handles both with the same rule.
 
-Setup run again on the same key keeps the entry's `prior`, and only updates `written`. The old `written` moves into `accepted`, because a re-run that crashes may or may not have reached the file. Once the re-run finishes and the entry is `applied`, `accepted` is emptied, because the file then holds `written`. For an `array_element`, setup adds the element only when no element running that `command` exists, so a re-run adds nothing.
+Setup run again on the same key keeps the entry's `prior`, and only updates `written`. When the key now holds a value setup did not write, that value becomes the `prior`. The old `written` moves into `accepted`, because a re-run that crashes may or may not have reached the file. Once the re-run finishes and the entry is `applied`, `accepted` is emptied, because the file then holds `written`. For an `array_element`, setup adds the element only when no element running that `command` exists, so a re-run adds nothing.
 
 ## Restore
 

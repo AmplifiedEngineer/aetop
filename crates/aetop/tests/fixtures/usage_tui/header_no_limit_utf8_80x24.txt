@@ -1,4 +1,4 @@
-╭─┤📺  Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
+╭─┤📺  AE Agent Budget Dashboard├──┤UTC├────────────────────────────────────────╮
 │last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)            │
 │cost ~$20.27 (estimated)  tokens 618.8K  msgs 26                              │
 │No limit   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  press b to set a monthly budget│

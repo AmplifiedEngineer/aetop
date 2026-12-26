@@ -102,7 +102,7 @@ pub fn render_unit(exe: &Path) -> String {
         exe.into_owned()
     };
     format!(
-        "[Unit]\nDescription=aetop collector\n\n[Service]\nExecStart={exe} collect --idle-seconds 0 --wait\nRestart=always\nRestartSec={RESTART_SECS}\n\n[Install]\nWantedBy=default.target\n"
+        "[Unit]\nDescription=AE Agent Budget Dashboard collector\n\n[Service]\nExecStart={exe} collect --idle-seconds 0 --wait\nRestart=always\nRestartSec={RESTART_SECS}\n\n[Install]\nWantedBy=default.target\n"
     )
 }
 

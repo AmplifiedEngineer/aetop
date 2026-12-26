@@ -130,6 +130,7 @@ pub fn run(
             yes,
             daemon,
             no_daemon,
+            keep_telemetry,
             dry_run,
         }) => {
             let daemon = match (*daemon, *no_daemon) {
@@ -143,6 +144,7 @@ pub fn run(
                     harness: *harness,
                     yes: *yes,
                     daemon,
+                    keep_telemetry: *keep_telemetry,
                     dry_run: *dry_run,
                 },
             );

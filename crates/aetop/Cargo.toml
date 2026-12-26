@@ -5,7 +5,7 @@
 name = "aetop"
 version.workspace = true
 edition.workspace = true
-description = "Agent Budget Dashboard for Claude Code sessions: a terminal view, reports and an optional telemetry receiver"
+description = "AE Agent Budget Dashboard for Claude Code and Codex: a terminal view, reports and an optional telemetry receiver"
 license.workspace = true
 repository = "https://github.com/amplifiedengineer/aetop"
 publish = false

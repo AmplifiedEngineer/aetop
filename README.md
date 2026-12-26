@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: 2026 Igor Santos
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# aetop
+# AE Agent Budget Dashboard
 
-**See what your coding agents cost, and how close you are to your plan limits.** aetop is a terminal dashboard for Claude Code and Codex. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
+**See what your coding agents cost, and how close you are to your plan limits.** AE Agent Budget Dashboard is a terminal dashboard for Claude Code and Codex. Its command is `aetop`. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
 
-![The aetop terminal view: a budget header above charts of spend, tokens and burn-up](docs/images/aetop-month.svg)
+![The AE Agent Budget Dashboard terminal view: a budget header above charts of spend, tokens and burn-up](docs/images/aetop-month.svg)
 
 <sub>Every picture here uses sample data.</sub>
 

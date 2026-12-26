@@ -1,4 +1,4 @@
-╭─┤Agent Budget Dashboard├──┤UTC├──────────────────────────────────────────────╮
+╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
 │╭┤ Help: keys by group ├─────────────────────────────────────────────────────╮│
 ││S          Reverse the sort order                   tables                  ││
 ││                                                                            ││

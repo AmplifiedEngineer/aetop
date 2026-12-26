@@ -67,7 +67,7 @@ fn an_existing_exporter_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
     let restored = uninstall(&home);
 
     // Assert
-    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
     assert_eq!(table["exporter"], aetop_otel(ENDPOINT)["exporter"]);
     assert_eq!(table["log_user_prompt"], json!(false));
@@ -77,37 +77,41 @@ fn an_existing_exporter_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
 }
 
 #[test]
-fn an_existing_exporter_is_skipped_on_a_no_or_an_empty_answer() {
-    for typed in ["n", ""] {
-        // Arrange
-        let home = home_with("codex-otel-skip", WITH_OTEL);
-        let mut script = Script::new(&[typed]);
-        let before = otel_table(&home);
-
-        // Act
-        let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("setup");
-
-        // Assert
-        assert_eq!(otel_table(&home), before, "answer {typed:?}");
-        assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
-        assert!(lines.is_empty(), "{lines:?}");
-    }
-}
-
-#[test]
-fn under_yes_an_existing_exporter_is_skipped_with_one_line_that_shows_no_value() {
+fn an_existing_exporter_is_kept_on_a_no() {
     // Arrange
-    let home = home_with("codex-otel-yes", WITH_OTEL);
+    let home = home_with("codex-otel-skip", WITH_OTEL);
+    let mut script = Script::new(&["n"]);
     let before = otel_table(&home);
 
     // Act
-    let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
+    let lines = run_setup_on(&home, &mut Consent::Ask(&mut script)).expect("setup");
 
     // Assert
     assert_eq!(otel_table(&home), before);
+    assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("otel"), "{lines:?}");
-    assert!(!lines[0].contains("example.com"), "{lines:?}");
+    assert!(lines[0].starts_with("left Codex's"), "{lines:?}");
+}
+
+#[test]
+fn enter_and_the_yes_flag_overwrite_an_existing_exporter_and_show_no_value() {
+    // Arrange
+    let entered = home_with("codex-otel-enter", WITH_OTEL);
+    let flagged = home_with("codex-otel-yes", WITH_OTEL);
+
+    // Act
+    let enter_lines =
+        run_setup_on(&entered, &mut Consent::Ask(&mut Script::new(&[""]))).expect("setup");
+    let yes_lines = run_setup_on(&flagged, &mut Consent::Yes).expect("setup");
+
+    // Assert
+    for (home, lines) in [(entered, enter_lines), (flagged, yes_lines)] {
+        let table = otel_table(&home).expect("an otel table");
+        assert_eq!(table["exporter"], aetop_otel(ENDPOINT)["exporter"]);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("overwrote"), "{lines:?}");
+        assert!(!lines[0].contains("example.com"), "{lines:?}");
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-╭─┤Agent Budget Dashboard├──┤UTC├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │this month Sep 1 to Sep 3 until 01:46  vs  last month Aug 1 to Aug 3 until 01:46  (same span 2d 1h)                                                           │
 │cost          ~$3.05   vs      $0.00      +$3.05      new (estimated) │ Monthly  u |-----------    8%  $3.05 of $40.00  ! hits it in 25d 3h  resets in 27d    │
 │tokens         95.2K   vs          0      +95.2K      new             │ Monthly    left $36.95   pace +1pt    allow $0.06/h $1.32/d   manual, local           │

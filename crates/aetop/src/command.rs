@@ -132,15 +132,17 @@ pub enum UsageCommand {
         #[arg(num_args = 0.., allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Point Claude Code and Codex at aetop
+    /// Point Claude Code and Codex at AE Agent Budget Dashboard
     ///
-    /// Writes the telemetry settings and the session hooks into Claude Code's
-    /// `~/.claude/settings.json`, and the `notify` program into Codex's
-    /// `~/.codex/config.toml`. Every change is recorded so `aetop uninstall`
+    /// Writes the telemetry settings into Claude Code's `~/.claude/settings.json` and
+    /// Codex's `~/.codex/config.toml`, with the session hooks for Claude Code and the
+    /// `notify` program for Codex. Every change is recorded so `aetop uninstall`
     /// can put it back. Without `--harness` it asks which harness to set up.
-    /// It also asks before it replaces a telemetry endpoint you set and before it
-    /// replaces another program Codex runs at the end of a turn. `--yes` answers with the
-    /// default, which never replaces an endpoint or a program.
+    /// When a harness already sends its telemetry elsewhere, it asks whether to
+    /// overwrite that, and the default is yes. With no telemetry set it adds its own
+    /// without asking. `--keep-telemetry` leaves what is there. It also asks before it
+    /// replaces another program Codex runs at the end of a turn, and the default is no.
+    /// `--yes` takes these defaults.
     ///
     /// Setup also offers a background service that keeps collecting while aetop is
     /// closed (a launchd agent on macOS, a systemd user unit on Linux), so the
@@ -164,6 +166,9 @@ pub enum UsageCommand {
         /// Do not install the background service
         #[arg(long)]
         no_daemon: bool,
+        /// Leave telemetry that already goes somewhere else as it is
+        #[arg(long)]
+        keep_telemetry: bool,
         /// Print what setup would change and change nothing
         #[arg(long)]
         dry_run: bool,

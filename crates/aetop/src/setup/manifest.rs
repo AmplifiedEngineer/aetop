@@ -233,13 +233,25 @@ impl Setup {
         open_document(target.format, &text, &target.file)?.get(&target.key_path)
     }
 
+    /// Whether setup itself wrote `value` at `target`, so a later run can set
+    /// it again without asking.
+    pub fn wrote(&self, target: &Target, value: &Value) -> bool {
+        self.manifest.entries.iter().any(|entry| {
+            matches!(&entry.change, Change::Value { file, key_path, written, accepted, .. }
+                if *file == target.file
+                    && *key_path == target.key_path
+                    && (written == value || accepted.contains(value)))
+        })
+    }
+
     /// Where the manifest lives below `home`.
     pub fn manifest_path(home: &Path) -> PathBuf {
         root_from(home).join(MANIFEST_FILE)
     }
 
     /// Sets the key at `target` to `written`, recording what it held. A
-    /// second call for the same key keeps the first call's `prior`.
+    /// second call for the same key keeps the first call's `prior`, unless the
+    /// key was changed by someone else in between: then that value is the prior.
     pub fn apply_value(
         &mut self,
         target: &Target,
@@ -325,7 +337,12 @@ impl Setup {
                 if *file == target.file && *key_path == target.key_path)
         });
         let kept = known.map(|i| &self.manifest.entries[i]);
+        let changed_since = kept.is_some()
+            && current
+                .as_ref()
+                .is_some_and(|value| !self.wrote(target, value));
         let (prior, accepted) = match kept.map(|e| &e.change) {
+            _ if changed_since => (Prior::from_current(current.clone()), Vec::new()),
             Some(Change::Value {
                 prior,
                 written: old,
@@ -559,14 +576,16 @@ fn open_document(format: Format, text: &str, file: &str) -> Result<Box<dyn Docum
 }
 
 fn untouched(file: &str, reason: &str) -> String {
-    format!("{file} is {reason}; aetop left it untouched")
+    format!("{file} is {reason}; AE Agent Budget Dashboard left it untouched")
 }
 
 /// Writes through a temp file and a rename. The rename would replace a
 /// read-only file whole, so one the user locked is refused first.
 fn write_target(path: &Path, file: &str, text: &str) -> Result<(), String> {
     if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
-        return Err(format!("{file} is read-only; aetop did not change it"));
+        return Err(format!(
+            "{file} is read-only; AE Agent Budget Dashboard did not change it"
+        ));
     }
     let failed = |e: std::io::Error| format!("failed to write {file}: {e}");
     // A symlinked file keeps its link: the write replaces the file it points to.

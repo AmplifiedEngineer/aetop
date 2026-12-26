@@ -82,6 +82,7 @@ fn setup_daemon(
             harness,
             yes,
             daemon,
+            keep_telemetry: false,
         },
         script,
     )
@@ -465,6 +466,7 @@ fn setup_with_runner(
             harness: Some(HarnessChoice::Claude),
             yes,
             daemon,
+            keep_telemetry: false,
         },
         script,
     )
@@ -538,6 +540,7 @@ fn a_machine_that_cannot_start_the_service_still_finishes_setup() {
             harness: Some(HarnessChoice::Claude),
             yes: true,
             daemon: Some(true),
+            keep_telemetry: false,
         },
         &mut Script::new(&[]),
     )

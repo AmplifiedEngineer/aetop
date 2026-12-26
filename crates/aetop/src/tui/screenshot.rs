@@ -180,32 +180,32 @@ fn budget(app: &mut App) {
 const VIEWS: &[View] = &[
     View {
         stem: "charts",
-        label: "aetop Charts tab: spend per day, burn-up, tokens per day, total spend, spend per day by model and spend per hour",
+        label: "AE Agent Budget Dashboard Charts tab: spend per day, burn-up, tokens per day, total spend, spend per day by model and spend per hour",
         setup: charts,
     },
     View {
         stem: "numbers",
-        label: "aetop Numbers tab: models, live sessions and sessions per day, with the budget in the header",
+        label: "AE Agent Budget Dashboard Numbers tab: models, live sessions and sessions per day, with the budget in the header",
         setup: numbers,
     },
     View {
         stem: "breakdown",
-        label: "aetop Breakdown tab: skills, agents, tools, health and projects",
+        label: "AE Agent Budget Dashboard Breakdown tab: skills, agents, tools, health and projects",
         setup: breakdown,
     },
     View {
         stem: "help",
-        label: "aetop help window listing every key",
+        label: "AE Agent Budget Dashboard help window listing every key",
         setup: help,
     },
     View {
         stem: "layout-editor",
-        label: "aetop layout editor over the Charts tab, for arranging tabs and panels",
+        label: "AE Agent Budget Dashboard layout editor over the Charts tab, for arranging tabs and panels",
         setup: layout_editor,
     },
     View {
         stem: "budget",
-        label: "aetop budget window over the Charts tab, asking for a monthly budget",
+        label: "AE Agent Budget Dashboard budget window over the Charts tab, asking for a monthly budget",
         setup: budget,
     },
 ];
@@ -215,7 +215,7 @@ const VIEWS: &[View] = &[
 fn shots() -> Vec<Shot> {
     let mut all = vec![Shot {
         file: "aetop-month.svg".to_string(),
-        label: "aetop monthly charts view with sample data".to_string(),
+        label: "AE Agent Budget Dashboard monthly charts view with sample data".to_string(),
         theme: Theme::Standard,
         range: Range::CurrentMonth,
         setup: charts,

@@ -1,4 +1,4 @@
-╭─┤Agent Budget Dashboard├──┤UTC├──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)                                                                        │
 │cost         ~$20.27 (estimated) │ 5 hour   r ################|####--------------------   50%  ! hits it in 2h 0m  resets in 3h 0m (04:46)│
 │tokens        618.8K             │ 5 hour     left 50%      pace +10pt   allow 16.7%/h 400.0%/d  proj 125.0%   usage probe                │
