@@ -282,6 +282,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                     PanelId::Sessions => panels::sessions(frame, *rect, app, data, &pal),
                     PanelId::Hourly => panels::hourly(frame, *rect, data, &pal),
                     PanelId::Burnup => burnup::render(frame, *rect, data, &pal, dots),
+                    PanelId::SessionList => panels::session_list(frame, *rect, app, data, &pal),
                     PanelId::Session => session_details::render(frame, *rect, app, data.now, &pal),
                     PanelId::Projection => {}
                 }
@@ -1316,6 +1317,35 @@ mod tests {
     }
 
     #[test]
+    fn the_session_list_shows_each_session_once_with_only_its_totals() {
+        let session = |id: &str, ts: i64, repo: &str| UsageEvent {
+            event_id: format!("{id}{ts}"),
+            session_id: id.into(),
+            timestamp: ts,
+            ..event("claude-opus-5", repo, 1.0)
+        };
+        let events = [
+            session("a", NOW - 20, "alpha"),
+            session("b", NOW - 600, "beta"),
+            session("c", NOW - 86_400, "gamma"),
+            session("c", NOW - 2 * 86_400, "gamma"),
+        ];
+        let live = crate::query::live_view(&events, &events, &[], NOW);
+        let mut app = App::new(Range::All);
+        app.layout = crate::tui::layout::Layout::parse("A=session.list").unwrap();
+        app.data = Some(Data::build(&events, live, NOW, Range::All, ""));
+
+        let text = screen(&app, 100, 30);
+
+        for (word, repo) in [("live", "alpha"), ("idle", "beta"), ("Wed 09-02", "gamma")] {
+            let rows: Vec<&str> = text.lines().filter(|l| l.contains(repo)).collect();
+            assert!(rows.len() == 1 && rows[0].contains(word), "{repo}: {text}");
+        }
+        assert!(text.contains("$2.00"), "{text}");
+        assert!(!text.contains("msgs"), "{text}");
+    }
+
+    #[test]
     fn the_footer_shows_the_draft_while_editing_and_the_filter_once_set() {
         let mut app = App::new(Range::All);
         app.editing = true;
@@ -1899,7 +1929,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=sessions,session.details|"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=session.list,session.details|"
                     .into()
             )
         );
@@ -2045,7 +2075,7 @@ mod tests {
             app.sorts,
             crate::tui::sort::PANELS.map(crate::tui::sort::Panel::default_sort)
         );
-        assert_eq!(app.selected, [0; 6]);
+        assert!(app.selected.iter().all(|at| *at == 0));
         assert!(app.editor.is_none());
     }
 

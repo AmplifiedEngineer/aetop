@@ -12,7 +12,8 @@ use super::layout::PanelId;
 use super::machine::MachineSel;
 use super::panels;
 use super::sort::{
-    day_rows, group_rows, pair_rows, session_day_rows, session_rows, Panel, Sort, PANELS,
+    day_rows, group_rows, pair_rows, session_day_rows, session_list_rows, session_rows, Panel,
+    Sort, PANELS,
 };
 use super::theme::{ColorDepth, Theme};
 use super::view;
@@ -187,8 +188,8 @@ pub struct App {
     /// `spend.model`) share a `Panel`, so `focus` alone cannot tell them apart.
     pub focus_nth: usize,
     /// The selected row of each panel, by `Panel::index`.
-    pub selected: [usize; 6],
-    pub sorts: [Sort; 6],
+    pub selected: [usize; PANELS.len()],
+    pub sorts: [Sort; PANELS.len()],
     /// The screen size, for laying out the charts the cursor keys move over.
     pub area: Rect,
     /// The help window, with the line it is scrolled to, when it is open.
@@ -280,7 +281,7 @@ impl App {
             draft: String::new(),
             focus: Panel::Models,
             focus_nth: 0,
-            selected: [0; 6],
+            selected: [0; PANELS.len()],
             sorts: PANELS.map(Panel::default_sort),
             area: Rect::new(0, 0, 100, 30),
             help: None,
@@ -370,6 +371,7 @@ impl App {
             Panel::Projects => d.repos.len(),
             Panel::Live => d.live.active.len(),
             Panel::Sessions => d.sessions.len(),
+            Panel::SessionList => d.session_list.len(),
             Panel::Spend if self.spend_slot_view() == SpendView::Daily => {
                 let today = crate::tz::day_of(d.now);
                 d.series.iter().filter(|p| p.day <= today).count()
@@ -432,7 +434,7 @@ impl App {
         let lists = self.tab_ids().iter().filter_map(|id| id.panel());
         std::iter::once(self.focus)
             .chain(lists)
-            .filter(|p| matches!(p, Panel::Live | Panel::Sessions))
+            .filter(|p| p.lists_sessions())
             .find_map(|p| {
                 let row = self.row_ids(p).into_iter().nth(self.selection(p))?;
                 // A row of the past list is a session on one day.
@@ -485,6 +487,10 @@ impl App {
                 .iter()
                 .map(|s| s.id.clone())
                 .collect(),
+            Panel::SessionList => session_list_rows(&d.session_list, sort)
+                .iter()
+                .map(|s| s.id.clone())
+                .collect(),
             Panel::Sessions => session_day_rows(&d.sessions, sort)
                 .iter()
                 .map(|s| format!("{}/{}", s.day, s.id))
@@ -516,6 +522,9 @@ impl App {
             Panel::Projects if self.projects_slot_view() != ProjectsView::Projects => None,
             Panel::Projects => group_rows(&d.repos, sort).get(at).map(|g| g.key.clone()),
             Panel::Live => session_rows(&d.live.active, sort)
+                .get(at)
+                .map(|s| s.id.clone()),
+            Panel::SessionList => session_list_rows(&d.session_list, sort)
                 .get(at)
                 .map(|s| s.id.clone()),
             Panel::Sessions => session_day_rows(&d.sessions, sort)
@@ -870,7 +879,7 @@ impl App {
         self.spend_view = SpendView::default();
         self.projects_view = ProjectsView::default();
         self.sorts = PANELS.map(Panel::default_sort);
-        self.selected = [0; 6];
+        self.selected = [0; PANELS.len()];
         self.cursor = None;
         self.use_layout(super::layout::Layout::default(), 0);
         if query_changed {
@@ -1017,7 +1026,7 @@ impl App {
             }
             Cmd::Sort | Cmd::SortFlip => {}
             Cmd::Pick => {
-                if matches!(focus, Panel::Live | Panel::Sessions) {
+                if focus.lists_sessions() {
                     return self.selected_key().map_or(Effect::None, Effect::Read);
                 }
                 // Enter on the row already used as the filter lifts it.
@@ -1725,7 +1734,9 @@ mod tests {
     #[test]
     fn enter_on_a_session_opens_it_to_read() {
         let mut app = loaded();
-        for panel in [Panel::Live, Panel::Sessions] {
+        app.layout =
+            super::super::layout::Layout::parse("A=live,sessions,session.list,spend").unwrap();
+        for panel in [Panel::Live, Panel::Sessions, Panel::SessionList] {
             app.focus = panel;
             let effect = app.key(press(KeyCode::Enter));
             assert!(
@@ -2265,7 +2276,7 @@ mod tests {
     #[test]
     fn a_saved_sort_on_a_column_the_panel_lacks_keeps_the_default_sort() {
         let mut app = App::new(Range::All);
-        let mut sorts = vec![None; 6];
+        let mut sorts = vec![None; PANELS.len()];
         sorts[Panel::Live.index()] = Some(Sort::new(0, true));
         let state = super::super::ui_state::UiState {
             sorts,

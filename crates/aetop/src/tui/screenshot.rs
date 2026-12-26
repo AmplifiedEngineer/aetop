@@ -222,7 +222,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "sessions",
-        label: "AE Agent Budget Dashboard Sessions tab: the sessions of each day with the live ones marked, beside the details of the selected one",
+        label: "AE Agent Budget Dashboard Sessions tab: the active sessions, then the earlier ones, beside the details of the selected one",
         setup: sessions,
     },
     View {

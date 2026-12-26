@@ -7,7 +7,7 @@
 use super::data::DayPoint;
 use crate::aggregate::Group;
 use crate::period::{pair_groups, Paired};
-use crate::query::{ActiveSession, SessionDay};
+use crate::query::{ActiveSession, SessionDay, SessionTotal};
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,20 +20,28 @@ pub enum Panel {
     Live,
     /// Every session of the period, grouped by day.
     Sessions,
+    /// The active sessions, then the others of the period, one row each.
+    SessionList,
 }
 
-pub const PANELS: [Panel; 6] = [
+pub const PANELS: [Panel; 7] = [
     Panel::Spend,
     Panel::Tokens,
     Panel::Models,
     Panel::Projects,
     Panel::Live,
     Panel::Sessions,
+    Panel::SessionList,
 ];
 
 impl Panel {
     pub fn index(self) -> usize {
         PANELS.iter().position(|p| *p == self).unwrap_or(0)
+    }
+
+    /// Whether a row of the panel is a session, which Enter opens.
+    pub fn lists_sessions(self) -> bool {
+        matches!(self, Panel::Live | Panel::Sessions | Panel::SessionList)
     }
 
     /// Whether the panel is a chart, which the left and right keys move a
@@ -53,6 +61,7 @@ impl Panel {
             Panel::Models if compared => &[0, 1, 2, 3, 4, 5],
             Panel::Models | Panel::Projects => &[0, 1, 2, 3],
             Panel::Live => &[1, 2, 3, 4, 5],
+            Panel::SessionList => &[0, 1, 2, 3],
             Panel::Sessions => &[1, 2, 3, 4, 5, 6],
         }
     }
@@ -63,8 +72,8 @@ impl Panel {
             Panel::Live => Sort::new(5, false),
             // The dearest session of each day first.
             Panel::Sessions => Sort::new(6, true),
-            // The daily table starts with the newest day.
-            Panel::Spend => Sort::new(0, true),
+            // Both start with the newest.
+            Panel::Spend | Panel::SessionList => Sort::new(0, true),
             Panel::Tokens => Sort::new(0, false),
         }
     }
@@ -109,6 +118,7 @@ fn is_text(panel: Panel, col: usize) -> bool {
     match panel {
         Panel::Models | Panel::Projects => col == 0,
         Panel::Live => matches!(col, 1 | 2),
+        Panel::SessionList => col == 1,
         Panel::Sessions => matches!(col, 1..=3),
         Panel::Spend => col == 4,
         Panel::Tokens => false,
@@ -166,6 +176,32 @@ pub fn session_rows(sessions: &[ActiveSession], sort: Sort) -> Vec<&ActiveSessio
             _ => b.last.cmp(&a.last),
         };
         sort.order(by).then_with(|| a.id.cmp(&b.id))
+    });
+    rows
+}
+
+/// The session list: the active sessions first, then the others by day, newest
+/// day first whatever the sort. The sort orders the rows inside each group.
+pub fn session_list_rows(rows: &[SessionTotal], sort: Sort) -> Vec<&SessionTotal> {
+    let mut rows: Vec<&SessionTotal> = rows.iter().collect();
+    let group = |s: &SessionTotal| {
+        if s.active {
+            i64::MAX
+        } else {
+            crate::tz::day_of(s.last)
+        }
+    };
+    rows.sort_by(|a, b| {
+        let by = match sort.col {
+            1 => a.repo.cmp(&b.repo),
+            2 => a.tokens.cmp(&b.tokens),
+            3 => a.cost_usd.total_cmp(&b.cost_usd),
+            _ => a.last.cmp(&b.last),
+        };
+        group(b)
+            .cmp(&group(a))
+            .then_with(|| sort.order(by))
+            .then_with(|| a.id.cmp(&b.id))
     });
     rows
 }
@@ -328,6 +364,7 @@ mod tests {
             model: "m".into(),
             last,
             messages: 1,
+            tokens: 1,
             cost_usd: 1.0,
             unpriced: 0,
         };
@@ -336,6 +373,38 @@ mod tests {
         assert_eq!(rows[0].id, "new");
         let rows = session_rows(&sessions, Sort::new(5, true));
         assert_eq!(rows[0].id, "old");
+    }
+
+    #[test]
+    fn the_session_list_keeps_active_sessions_first_and_sorts_inside_each_group() {
+        const DAY: i64 = 86_400;
+        let s = |id: &str, last: i64, active: bool, cost_usd: f64| SessionTotal {
+            id: id.into(),
+            repo: "r".into(),
+            last,
+            active,
+            tokens: 1,
+            cost_usd,
+        };
+        let list = [
+            s("old", 10 * DAY, false, 9.0),
+            s("late", 12 * DAY + 60, false, 1.0),
+            s("early", 12 * DAY, false, 5.0),
+            s("idle", 11 * DAY, true, 0.1),
+            s("live", 12 * DAY + 90, true, 0.0),
+        ];
+        let ids = |sort| {
+            session_list_rows(&list, sort)
+                .iter()
+                .map(|s| s.id.as_str())
+                .collect::<Vec<_>>()
+        };
+
+        let newest = ids(Panel::SessionList.default_sort());
+        let dearest = ids(Sort::new(3, true));
+
+        assert_eq!(newest, ["live", "idle", "late", "early", "old"]);
+        assert_eq!(dearest, ["idle", "live", "early", "late", "old"]);
     }
 
     fn model_group(key: &str, cost: f64) -> Group {

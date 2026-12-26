@@ -275,7 +275,15 @@ mod tests {
             range: Some("30d".into()),
             spend_view: Some(SpendView::Daily),
             projects_view: Some(ProjectsView::Agents),
-            sorts: vec![None, None, Some(Sort::new(1, false)), None, None, None],
+            sorts: vec![
+                None,
+                None,
+                Some(Sort::new(1, false)),
+                None,
+                None,
+                None,
+                None,
+            ],
             filter: Some("alpha".into()),
             machine: Some(MachineSel::Key("m-2".into())),
         }

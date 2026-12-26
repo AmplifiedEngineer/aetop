@@ -4,27 +4,27 @@
 │ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                    │
 │ 618.8K tokens        │ │ 47.6K tokens     │ │                                                    │
 ╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────╯
-╭─ Sessions per day ────────────── last 30 days ─╮ ╭─ Session details ─── Enter read it ── s-live ─╮
-│ day   session    project    model        cost▼ │ │ alpha  feat/login                             │
-│ 09-03 * s-live   alpha      opus-5       $1.25 │ │ Sep 3 01:46, last 20s ago, over 0m            │
-│ 09-01   s-old    beta       sonnet-5     $1.25 │ │                                               │
-│         s-1      beta       sonnet-5     $0.55 │ │ cost           $1.25  messages           1    │
-│ 08-30   s-3      alpha      opus-5       $0.80 │ │ a message      $1.25  context        91.0K    │
-│ 08-29   s-4      beta       sonnet-5     $0.95 │ │ input           1.0K  output          2.0K    │
-│ 08-27   s-6      alpha      opus-5       $1.40 │ │ cache read     90.0K  cache write        0    │
-│ 08-26   s-7      beta       sonnet-5     $0.20 │ │ cache hit        99%                          │
-│ 08-25   s-old    beta       opus-5       $6.00 │ │                                               │
-│         s-8      gamma      haiku-5      $0.01 │ │ opus-5              1     $1.25  ━━━━━━━━━━━━ │
-│ 08-22   s-11     gamma      haiku-5      $0.02 │ │                                               │
-│ 08-21   s-12     alpha      opus-5       $0.30 │ │ agents                                        │
-│ 08-20   s-13     beta       sonnet-5     $0.70 │ │ Explore                           4           │
-│ 08-19   s-14     gamma      haiku-5      $0.00 │ │                                               │
-│ 08-17   s-16     beta       sonnet-5     $1.30 │ │                                               │
-│ 08-16   s-17     gamma      haiku-5      $0.01 │ │                                               │
-│ 08-15   s-18     alpha      opus-5       $1.90 │ │                                               │
-│ 08-14   s-19     beta       sonnet-5     $0.15 │ │                                               │
-│         s-older  gamma      haiku-5      $0.10 │ │                                               │
-│ 08-12   s-21     alpha      opus-5       $0.40 │ │                                               │
-│ 08-11   s-22     beta       sonnet-5     $0.55 │ │                                               │
+╭─ Sessions ──── last 30 days ── 1 live, 0 idle ─╮ ╭─ Session details ─── Enter read it ── s-live ─╮
+│ last▼     project             tokens      cost │ │ alpha  feat/login                             │
+│ * live    alpha                47.6K     $1.25 │ │ Sep 3 01:46, last 20s ago, over 0m            │
+│ Tue 09-01 beta                 23.8K     $0.55 │ │                                               │
+│           beta                 47.6K     $7.25 │ │ cost           $1.25  messages           1    │
+│ Sun 08-30 alpha                23.8K     $0.80 │ │ a message      $1.25  context        91.0K    │
+│ Sat 08-29 beta                 23.8K     $0.95 │ │ input           1.0K  output          2.0K    │
+│ Thu 08-27 alpha                23.8K     $1.40 │ │ cache read     90.0K  cache write        0    │
+│ Wed 08-26 beta                 23.8K     $0.20 │ │ cache hit        99%                          │
+│ Tue 08-25 gamma                23.8K     $0.01 │ │                                               │
+│ Sat 08-22 gamma                23.8K     $0.02 │ │ opus-5              1     $1.25  ━━━━━━━━━━━━ │
+│ Fri 08-21 alpha                23.8K     $0.30 │ │                                               │
+│ Thu 08-20 beta                 23.8K     $0.70 │ │ agents                                        │
+│ Wed 08-19 gamma                23.8K     $0.00 │ │ Explore                           4           │
+│ Mon 08-17 beta                 23.8K     $1.30 │ │                                               │
+│ Sun 08-16 gamma                23.8K     $0.01 │ │                                               │
+│ Sat 08-15 alpha                23.8K     $1.90 │ │                                               │
+│ Fri 08-14 beta                 23.8K     $0.15 │ │                                               │
+│           gamma                23.8K     $0.10 │ │                                               │
+│ Wed 08-12 alpha                23.8K     $0.40 │ │                                               │
+│ Tue 08-11 beta                 23.8K     $0.55 │ │                                               │
+│ Mon 08-10 gamma                23.8K     $0.03 │ │                                               │
 ╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
  Tab panel    r range    v view    t theme    e layout    ? help    q quit     updated 01:46:40 UTC

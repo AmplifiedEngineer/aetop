@@ -14,8 +14,8 @@ use super::frame;
 use super::icon::Icon;
 use super::layout::PanelId;
 use super::sort::{
-    self, cost_change, group_rows, group_tokens, pair_rows, session_day_rows, session_rows, Panel,
-    Sort,
+    self, cost_change, group_rows, group_tokens, pair_rows, session_day_rows, session_list_rows,
+    session_rows, Panel, Sort,
 };
 use super::theme::{Ink, Palette};
 use super::view::{visible_rows, window_start};
@@ -1196,6 +1196,78 @@ fn session_mark(icon: Icon, working: bool) -> &'static str {
         (_, true) => "\u{25cf}",
         (_, false) => "\u{25cb}",
     }
+}
+
+/// The active sessions, then the others of the range by day, each with only its
+/// project and its totals. The details panel has the rest.
+pub fn session_list(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
+    let focused = app.focus == Panel::SessionList;
+    let mut notes = vec![frame::dim(pal, data.range.label())];
+    if !data.live.active.is_empty() {
+        notes.push(frame::dim(pal, live_counts(data)));
+    }
+    let block = frame::panel(pal, area, "Sessions", notes, focused);
+    if data.session_list.is_empty() {
+        return empty(frame, area, pal, block, "No sessions in this range.");
+    }
+    let cols = [
+        col("last", Constraint::Length(9), 0),
+        col("project", Constraint::Fill(1), 0),
+        col(">tokens", Constraint::Length(7), 0),
+        col(">cost", Constraint::Length(9), 0),
+    ];
+    let rows = session_list_rows(&data.session_list, app.sort(Panel::SessionList));
+    let today = crate::tz::day_of(data.now);
+    let quiet = fg(pal, pal.inactive);
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    table(
+        frame,
+        area,
+        app,
+        pal,
+        Panel::SessionList,
+        focused,
+        block,
+        &cols,
+        SORTED,
+        |w| {
+            rows.iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let day = crate::tz::day_of(s.last);
+                    let before = i.checked_sub(1).map(|b| rows[b]);
+                    let same_day =
+                        before.is_some_and(|b| !b.active && crate::tz::day_of(b.last) == day);
+                    let working = data.now - s.last < LIVE_SECONDS;
+                    let (when, project) = if s.active {
+                        let mark = session_mark(app.icon, working);
+                        let (word, ink) = if working {
+                            ("live", fg(pal, pal.live))
+                        } else {
+                            ("idle", quiet)
+                        };
+                        let project = if working { bold } else { Style::default() };
+                        (Cell::from(format!("{mark} {word}")).style(ink), project)
+                    } else if same_day {
+                        (Cell::from(""), Style::default())
+                    } else {
+                        let text = if day == today {
+                            "today".to_string()
+                        } else {
+                            format!("{} {}", WEEKDAYS[weekday(day)], &date_key(day)[5..])
+                        };
+                        (Cell::from(text).style(quiet), Style::default())
+                    };
+                    vec![
+                        when,
+                        Cell::from(fit(&s.repo, w[1])).style(project),
+                        num(compact(s.tokens)).style(quiet),
+                        cost_cell(s.cost_usd),
+                    ]
+                })
+                .collect()
+        },
+    );
 }
 
 /// Every session of the range, grouped by day (newest first): the day

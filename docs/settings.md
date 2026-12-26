@@ -46,6 +46,7 @@ Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|
 | `hourly` | cost per hour over the last 24 hours |
 | `live` | sessions active in the last 15 minutes |
 | `sessions` | every session of the period, by day |
-| `session.details` | the figures of the session selected in `sessions` or `live` |
+| `session.list` | the active sessions, then the others of the period, with their total cost and tokens |
+| `session.details` | the figures of the session selected in a list of sessions |
 | `breakdown` | projects, agents, skills, tools or health, `v` switches |
 | `breakdown.projects`, `breakdown.agents`, `breakdown.skills`, `breakdown.tools`, `breakdown.health` | one breakdown view |
