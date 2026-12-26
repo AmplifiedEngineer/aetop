@@ -1,20 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The reader: the whole conversation of one session on the full screen. It
-//! reads the transcript on a thread of its own and changes nothing.
+//! The reader: the whole conversation of one session in a large window over
+//! the dashboard. It reads the transcript on a thread of its own and changes nothing.
 
-use super::frame;
+use super::frame::{self, Window};
 use super::theme::Palette;
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{clock, day_of, short_id, weekday};
 use crate::run::Paths;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -23,13 +23,12 @@ const INDENT: usize = 7;
 /// Text wider than this is hard to read, so a wide screen keeps a margin.
 const MAX_TEXT: usize = 110;
 const TAB: &str = "    ";
-/// The rows and the columns the frame takes.
-const BORDER: u16 = 2;
-const PADDING: u16 = 2;
+/// The columns of the dashboard that stay in view on each side.
+const SIDE: u16 = 2;
 const KEYS: &[(&str, &str)] = &[
-    ("j/k", "scroll"),
+    ("\u{2191}/\u{2193}", "scroll"),
     ("space", "page"),
-    ("n/N", "next or previous prompt"),
+    ("n/N", "prompts"),
     ("t", "tools"),
     ("r", "reload"),
     ("esc", "back"),
@@ -82,6 +81,12 @@ fn printable(text: &str) -> String {
         .chars()
         .filter(|c| !c.is_control())
         .collect()
+}
+
+/// The columns a window holds on a screen of `area`.
+fn content_width(area: Rect) -> u16 {
+    let room = area.width.saturating_sub(frame::WINDOW_COLUMNS + 2 * SIDE);
+    room.min((INDENT + MAX_TEXT) as u16)
 }
 
 fn width_of(text: &str) -> usize {
@@ -230,9 +235,10 @@ impl Reader {
 
     /// Cuts the conversation for a screen of `area`, when that changed.
     pub(super) fn fit_to(&mut self, area: Rect) {
-        self.page = usize::from(area.height.saturating_sub(BORDER + 1)).max(1);
-        let columns = usize::from(area.width.saturating_sub(BORDER + PADDING));
-        let width = columns.saturating_sub(INDENT).min(MAX_TEXT);
+        // One row stays blank above the keys.
+        let page = frame::window_rows(area, area.height).saturating_sub(1);
+        self.page = usize::from(page).max(1);
+        let width = usize::from(content_width(area)).saturating_sub(INDENT);
         let cut = (width, crate::tz::current());
         if let (true, Some(Ok(c))) = (self.cut_for != Some(cut), &self.loaded) {
             // The row at the top stays when the rows are cut again.
@@ -260,10 +266,19 @@ impl Reader {
 
     pub(super) fn key(&mut self, key: KeyEvent) -> Action {
         let page = self.page.saturating_sub(1).max(1) as isize;
-        match key.code {
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                return Action::Quit
+        let half = (self.page / 2).max(1) as isize;
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('c') => return Action::Quit,
+                KeyCode::Char('d') => self.scroll(half),
+                KeyCode::Char('u') => self.scroll(-half),
+                KeyCode::Char('f') => self.scroll(page),
+                KeyCode::Char('b') => self.scroll(-page),
+                _ => {}
             }
+            return Action::None;
+        }
+        match key.code {
             KeyCode::Char('q') => return Action::Quit,
             KeyCode::Esc | KeyCode::Enter | KeyCode::Backspace => return Action::Close,
             KeyCode::Down | KeyCode::Char('j') => self.scroll(1),
@@ -317,22 +332,26 @@ impl Reader {
         }
     }
 
+    /// Draws the window over the dashboard that is already on `screen`.
     pub(super) fn render(&self, screen: &mut Frame, pal: &Palette) {
         let area = screen.area();
-        let base = Style::default().fg(pal.color(pal.fg)).bg(pal.color(pal.bg));
-        screen.buffer_mut().set_style(area, base);
-        let [body, footer] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
         let shown = (self.top + self.page).min(self.rows.len());
-        let mut notes = vec![frame::dim(pal, crate::tz::current().name())];
+        let mut title = format!("Session {}", short_id(&self.id));
         if !self.rows.is_empty() {
-            notes.push(frame::dim(
-                pal,
-                format!("{}%", shown * 100 / self.rows.len()),
+            let read = shown * 100 / self.rows.len();
+            title.push_str(&format!(
+                " \u{b7} {} \u{b7} {read}%",
+                crate::tz::current().name()
             ));
         }
-        notes.push(frame::dim(pal, short_id(&self.id)));
-        let block = frame::panel(pal, body, "Session", notes, false);
+        let window = Window {
+            title: &title,
+            ink: pal.hi,
+            width: content_width(area),
+            height: area.height,
+            keys: KEYS,
+        };
+        let content = frame::open(screen, area, pal, &window);
         let say = |text: &str| vec![Line::from(frame::dim(pal, text))];
         let lines = match &self.loaded {
             None => say("Reading the transcript..."),
@@ -343,10 +362,7 @@ impl Reader {
                 .map(|row| self.line(row, pal))
                 .collect(),
         };
-        screen.render_widget(Paragraph::new(lines).block(block), body);
-        let mut keys = frame::key_line(pal, pal.hi, KEYS);
-        keys.spans.insert(0, Span::raw(" "));
-        screen.render_widget(Paragraph::new(keys), footer);
+        screen.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), content);
     }
 }
 
@@ -448,7 +464,7 @@ mod tests {
 
     #[test]
     fn the_keys_scroll_and_jump_between_prompts() {
-        let mut r = reader(talk(), Rect::new(0, 0, 80, 8));
+        let mut r = reader(talk(), Rect::new(0, 0, 80, 9));
 
         press(&mut r, KeyCode::Char('n'));
         let first = r.top;
@@ -462,8 +478,35 @@ mod tests {
         press(&mut r, KeyCode::Home);
         press(&mut r, KeyCode::Up);
         assert_eq!(r.top, 0);
+        for (down, up) in [
+            (KeyCode::Down, KeyCode::Up),
+            (KeyCode::Char('j'), KeyCode::Char('k')),
+        ] {
+            press(&mut r, down);
+            assert_eq!(r.top, 1);
+            press(&mut r, up);
+            assert_eq!(r.top, 0);
+        }
+        let mut ctrl = |c| {
+            r.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+            r.top
+        };
+        assert_eq!((ctrl('d'), ctrl('u')), (1, 0));
+        assert_eq!((ctrl('f'), ctrl('b')), (2, 0));
         assert_eq!(press(&mut r, KeyCode::Esc), Action::Close);
         assert_eq!(press(&mut r, KeyCode::Char('q')), Action::Quit);
+    }
+
+    #[test]
+    fn the_window_leaves_the_dashboard_in_view_and_shows_every_key() {
+        for (width, height) in [(80, 24), (140, 40), (220, 60)] {
+            let r = reader(talk(), Rect::new(0, 0, width, height));
+            let screen = draw(&r, width, height);
+            let edge = screen.lines().nth(1).unwrap().trim_matches('"');
+            assert!(edge.starts_with("  ") && edge.ends_with("  "), "{screen}");
+            assert!(edge.contains("Session 251a279c"), "{screen}");
+            assert!(screen.contains("esc back"), "{screen}");
+        }
     }
 
     #[test]
