@@ -233,6 +233,7 @@ impl Editor {
             KeyCode::Char('K') => self.arrange(|t, s| arrange::move_vertically(t, s, -1)),
             KeyCode::Char('J') => self.arrange(|t, s| arrange::move_vertically(t, s, 1)),
             KeyCode::Char('f') => self.arrange(arrange::toggle_width),
+            KeyCode::Char('w') => self.arrange(arrange::cycle_width),
             KeyCode::Char('d') => self.arrange(arrange::remove),
             KeyCode::Char('a') => self.open_picker(),
             KeyCode::Char('<') => self.move_tab(-1),
@@ -260,8 +261,12 @@ impl Editor {
     fn arrange(&mut self, op: impl FnOnce(&mut Tab, usize) -> Result<usize, String>) {
         let slot = self.slot;
         let Some(tab) = self.current() else { return };
+        let before = arrange::pairs(tab);
         match op(tab, slot.min(tab.panels.len().saturating_sub(1))) {
-            Ok(to) => self.slot = to,
+            Ok(to) => {
+                arrange::settle_widths(tab, &before);
+                self.slot = to;
+            }
             Err(why) => self.message = Some(why),
         }
     }
@@ -370,6 +375,7 @@ impl Editor {
             name,
             panels: vec![first],
             rows: None,
+            wide: Vec::new(),
         });
         self.tab = self.layout.tabs.len() - 1;
         self.slot = 0;
@@ -1189,5 +1195,28 @@ mod tests {
 
         // Assert
         assert!(!e.layout.tabs[1].panels.contains(&PanelId::Projection));
+    }
+
+    #[test]
+    fn w_walks_the_widths_of_a_pair_and_a_wide_table_starts_with_two_columns() {
+        let mut e = Editor::new(&Layout::parse("A=live,spend|models|hourly").unwrap(), 0);
+        let text = |e: &Editor| e.layout.to_text();
+
+        press_all(&mut e, "w");
+        assert_eq!(text(&e), "A=live:2,spend|models|hourly");
+        press_all(&mut e, "w");
+        assert_eq!(text(&e), "A=live,spend:2|models|hourly");
+        press_all(&mut e, "w");
+        assert_eq!(text(&e), "A=live,spend|models|hourly");
+        // Models joins the row of the hourly chart.
+        e.slot = 2;
+        press_all(&mut e, "f");
+        assert_eq!(text(&e), "A=live,spend|models:2,hourly");
+        press_all(&mut e, "f");
+        assert_eq!(text(&e), "A=live,spend|models|hourly");
+        press_all(&mut e, "w");
+        assert!(e.message.is_some());
+        press_all(&mut e, "u");
+        assert_eq!(text(&e), "A=live,spend|models:2,hourly");
     }
 }

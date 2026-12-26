@@ -81,6 +81,7 @@ Press `e`. The dashboard stays on the screen with your own data, and each change
 | Add one | press `a`, use the arrows to try each panel, then `Enter` to keep it |
 | Remove it | press `d` |
 | Split or join its row | press `f` |
+| Change its width | press `w`: half of the row, two thirds, one third |
 | Change tab | press `Tab`, press its number, or click its name |
 | Add, rename or delete a tab | press `n`, `r` or `x` |
 | Reorder the tabs | press `<` or `>` |
@@ -91,7 +92,7 @@ While you drag, the place where the panel will land lights up. Drop it on the mi
 
 aetop saves each change as you make it. Press `Esc` when you are done.
 
-A row holds up to 3 panels, and a tab holds up to 4 rows and 8 panels. If the screen is too short for all of them, the last row says how many are hidden and how tall the screen must be.
+The screen has 3 equal columns. A row holds 1 panel over all of them, 2 panels as halves or as one third and two thirds, or 3 panels. A tab holds up to 4 rows and 8 panels. On a screen narrower than 120 columns, thirds become halves. If the screen is too short for all of them, the last row says how many are hidden and how tall the screen must be.
 
 If your terminal does not send `Shift` with an arrow, use `H`, `J`, `K` and `L`.
 

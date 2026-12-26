@@ -9,16 +9,16 @@
 │ Turn it on with:                     ││ Turn it on with:                     │
 │ aetop setup                          ││ aetop setup                          │
 │                                      ││                                      │
+│                                      ││                                      │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
 ╭─ Agents ─────────────────────────────╮╭─ Projects ───────────────────────────╮
 │ No rows: telemetry is off.           ││ name          msgs  tokens     cost▼ │
 │ Turn it on with:                     ││ beta            10  238.0K    $11.85 │
-│ aetop setup                          ││ alpha            9  214.2K     $8.25 │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
-╭─ Models ────────────── last 30 days ─╮╭─ Skills ─────────────────────────────╮
-│ model             cost▼ share        ││ No rows: telemetry is off.           │
-│ ■ opus-5         $14.25 ━━━━━━━━━━━━ ││ Turn it on with:                     │
-│ ■ sonnet-5        $5.85 ━━━━━━━━━━━━ ││ aetop setup                          │
-│ ■ haiku-5         $0.17 ━━━━━━━━━━━━ ││                                      │
+╭─ Skills ─────────────────────────────╮╭─ Models ────────────── last 30 days ─╮
+│ No rows: telemetry is off.           ││ model             cost▼ share        │
+│ Turn it on with:                     ││ ■ opus-5         $14.25 ━━━━━━━━━━━━ │
+│ aetop setup                          ││ ■ sonnet-5        $5.85 ━━━━━━━━━━━━ │
+│                                      ││ ■ haiku-5         $0.17 ━━━━━━━━━━━━ │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
  Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

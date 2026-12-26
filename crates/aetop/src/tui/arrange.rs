@@ -299,6 +299,70 @@ pub fn toggle_width(tab: &mut Tab, slot: usize) -> Result<usize, String> {
     Ok(slot)
 }
 
+/// The rows of two panels, which are the ones that can be split in thirds.
+pub fn pairs(tab: &Tab) -> Vec<[PanelId; 2]> {
+    if tab.rows.is_none() {
+        return Vec::new();
+    }
+    grid(tab)
+        .iter()
+        .filter_map(|row| match row.as_slice() {
+            [a, b] => Some([tab.panels[*a], tab.panels[*b]]),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Fits the widths to the rows after a change: a panel keeps its two columns
+/// only beside one other panel, and a wide table that got a narrow neighbour,
+/// which `before` does not have, takes two.
+pub fn settle_widths(tab: &mut Tab, before: &[[PanelId; 2]]) {
+    let mut wide = Vec::new();
+    for pair in pairs(tab) {
+        let had = before.iter().any(|b| pair.iter().all(|p| b.contains(p)));
+        let marked = pair.iter().any(|p| tab.wide.contains(p));
+        let two = |p: &PanelId| {
+            if had || marked {
+                tab.wide.contains(p)
+            } else {
+                p.is_wide()
+            }
+        };
+        let chosen: Vec<PanelId> = pair.iter().copied().filter(two).collect();
+        if let [one] = chosen.as_slice() {
+            wide.push(*one);
+        }
+    }
+    tab.wide = wide;
+}
+
+/// Gives the panel the next width beside its neighbour: half of the row, two
+/// thirds, one third.
+pub fn cycle_width(tab: &mut Tab, slot: usize) -> Result<usize, String> {
+    if grid_count(tab) > MAX_TAB_PANELS {
+        return Err(too_many());
+    }
+    let mut work = tab.clone();
+    let slot = drop_retired(&mut work, slot);
+    let panel = work.panels[slot];
+    if work.rows.is_none() {
+        work.rows = Some(auto_rows(work.panels.len()));
+    }
+    let Some(pair) = pairs(&work).into_iter().find(|p| p.contains(&panel)) else {
+        return Err("Only a row of two panels can change its widths".to_string());
+    };
+    let other = if pair[0] == panel { pair[1] } else { pair[0] };
+    let next = match (work.wide.contains(&panel), work.wide.contains(&other)) {
+        (true, _) => Some(other),
+        (_, true) => None,
+        _ => Some(panel),
+    };
+    work.wide.retain(|p| !pair.contains(p));
+    work.wide.extend(next);
+    *tab = work;
+    Ok(slot)
+}
+
 /// Where the next panel lands in the rows of an arranged tab: the end of the
 /// last row when it has room, a new row when the tab has a free one, otherwise
 /// the end of the first row with room. Returns the index among the grid

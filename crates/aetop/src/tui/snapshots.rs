@@ -498,7 +498,7 @@ fn the_default_theme_paints_its_own_ground_everywhere() {
 fn panel(id: PanelId) -> ratatui::layout::Rect {
     let a = app(Theme::Standard);
     let area = ratatui::layout::Rect::new(0, 0, 100, 30);
-    crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), id).unwrap()
+    crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), a.tab_wide(), id).unwrap()
 }
 
 #[test]
@@ -1008,7 +1008,8 @@ fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_has_the_acc
     let pal = Theme::Standard.palette(ColorDepth::True);
     let area = ratatui::layout::Rect::new(0, 0, 100, 30);
     let edge = |id| {
-        let r = crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), id).unwrap();
+        let r = crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), a.tab_wide(), id)
+            .unwrap();
         buf[(r.x, r.y)].fg
     };
     assert_eq!(edge(PanelId::SpendTotal), pal.color(pal.border));
@@ -1818,7 +1819,7 @@ fn the_charted_burnup_is_the_most_used_limit_else_the_spend_alone() {
 /// The title and the boxes under it.
 fn header_rows(a: &App, width: u16, height: u16) -> String {
     let area = ratatui::layout::Rect::new(0, 0, width, height);
-    let boxes = crate::tui::view::place(area, a.tab_ids(), a.tab_rows()).boxes;
+    let boxes = crate::tui::view::place(area, a.tab_ids(), a.tab_rows(), a.tab_wide()).boxes;
     draw(a, width, height)
         .lines()
         .take(usize::from(boxes.bottom()))
@@ -1944,7 +1945,7 @@ fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_narrow_
             ("two limits", &two),
         ] {
             assert!(a.data.as_ref().unwrap().comparison.is_some(), "{name}");
-            let placed = place(area, a.tab_ids(), a.tab_rows());
+            let placed = place(area, a.tab_ids(), a.tab_rows(), a.tab_wide());
             assert_eq!(
                 placed.hidden,
                 None,

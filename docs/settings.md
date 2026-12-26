@@ -31,10 +31,10 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 The easy way is to press `e` and [edit the layout on the dashboard](dashboard.md#edit-the-layout). To write it by hand, use this form:
 
 ```
-Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|
+Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|
 ```
 
-`;` starts a tab, `|` starts a row, and `,` puts panels side by side. A `|` at the end keeps a tab with one row on one row. A row holds up to 3 panels. An empty value is the default layout.
+`;` starts a tab, `|` starts a row, and `,` puts panels side by side. A `|` at the end keeps a tab with one row on one row. A row holds up to 3 panels of the same width. In a row of 2 panels, add `:2` to one of them to give it two thirds: `session.list,session.details:2`. An empty value is the default layout.
 
 | Name | Panel |
 | --- | --- |

@@ -183,14 +183,12 @@ impl PanelId {
         }
     }
 
-    /// How wide the panel is next to the others of its row. A chart of days
-    /// has the most bars, a table needs the least.
-    pub fn width_weight(self) -> u16 {
-        match self {
-            PanelId::Spend | PanelId::SpendTotal | PanelId::SpendModel | PanelId::Tokens => 5,
-            PanelId::Hourly => 4,
-            _ => 3,
-        }
+    /// Whether the panel is a table that is cramped in one of three columns.
+    pub fn is_wide(self) -> bool {
+        matches!(
+            self,
+            PanelId::Models | PanelId::Sessions | PanelId::Session | PanelId::BreakdownTools
+        )
     }
 
     /// Whether the panel takes a cell of the grid. The retired projection word
@@ -217,12 +215,15 @@ impl PanelId {
 
 /// One tab: a name and its panels, top left to bottom right. `rows` holds the
 /// panel count of each row (1 to 3) for a tab the user arranged, and is `None`
-/// for an automatic tab whose grid is picked from the panel count.
+/// for an automatic tab whose grid is picked from the panel count. The panels of
+/// a row share it equally, except that a panel in `wide` takes two of three
+/// columns beside its one neighbour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub name: String,
     pub panels: Vec<PanelId>,
     pub rows: Option<Vec<u8>>,
+    pub wide: Vec<PanelId>,
 }
 
 /// The panel count of each row of the automatic grid for `n` panels, which
@@ -250,6 +251,8 @@ pub const MAX_ROWS: usize = 4;
 pub const MAX_TAB_PANELS: usize = 8;
 /// Separates the rows of an arranged tab in the config value.
 const ROW_SEPARATOR: char = '|';
+/// Follows the word of a panel that takes two of three columns.
+const WIDE_MARK: &str = ":2";
 /// The longest tab name, in characters.
 pub const MAX_NAME: usize = 16;
 /// The word of the budget panel, which is part of the header now. A saved
@@ -267,10 +270,12 @@ impl Default for Layout {
             name: name.to_string(),
             panels: panels.to_vec(),
             rows: None,
+            wide: Vec::new(),
         };
         // How close the limits are, then who spends and when.
         let charts = Tab {
             rows: Some(vec![1, 2, 2]),
+            wide: vec![PanelId::Models],
             ..tab(
                 "Charts",
                 &[
@@ -288,7 +293,8 @@ impl Default for Layout {
             ..tab("History", &[PanelId::Sessions, PanelId::SpendDaily])
         };
         let breakdown = Tab {
-            rows: Some(vec![2, 2, 2]),
+            rows: Some(vec![2, 3, 1]),
+            wide: vec![PanelId::BreakdownTools],
             ..tab(
                 "Breakdown",
                 &[
@@ -296,14 +302,15 @@ impl Default for Layout {
                     PanelId::BreakdownTools,
                     PanelId::BreakdownAgents,
                     PanelId::BreakdownProjects,
-                    PanelId::Models,
                     PanelId::BreakdownSkills,
+                    PanelId::Models,
                 ],
             )
         };
         // Every session, with the figures of the selected one beside the list.
         let sessions = Tab {
             rows: Some(vec![2]),
+            wide: vec![PanelId::Session],
             ..tab("Sessions", &[PanelId::SessionList, PanelId::Session])
         };
         Layout {
@@ -316,7 +323,10 @@ impl Tab {
     /// The panel list of the config value: commas for an automatic tab, rows
     /// separated by `|` for an arranged one.
     fn panel_text(&self) -> String {
-        let words = self.panels.iter().map(|p| p.word());
+        let words = self.panels.iter().map(|p| {
+            let mark = if self.wide.contains(p) { WIDE_MARK } else { "" };
+            format!("{}{mark}", p.word())
+        });
         let Some(rows) = &self.rows else {
             return words.collect::<Vec<_>>().join(",");
         };
@@ -342,16 +352,20 @@ impl Tab {
     }
 }
 
-/// Reads the part after `=` of one tab into panels and, when it holds `|`, the
-/// size of each row.
-fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>), String> {
+/// The panels of a tab, the size of each row and the panels of two columns.
+type Rows = (Vec<PanelId>, Option<Vec<u8>>, Vec<PanelId>);
+
+/// Reads the part after `=` of one tab into panels and, when it holds `|` or a
+/// width, the size of each row.
+fn parse_rows(name: &str, list: &str) -> Result<Rows, String> {
     // A `|` at the end marks an arranged tab of one row.
     let (body, marked) = match list.trim_end().strip_suffix(ROW_SEPARATOR) {
         Some(body) => (body, true),
         None => (list, false),
     };
     let lines: Vec<&str> = body.split(ROW_SEPARATOR).collect();
-    let arranged = lines.len() > 1 || marked;
+    let arranged = lines.len() > 1 || marked || list.contains(WIDE_MARK);
+    let mut wide = Vec::new();
     let mut panels: Vec<PanelId> = Vec::new();
     let mut rows: Vec<u8> = Vec::new();
     let mut had_words = false;
@@ -364,6 +378,10 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
                 had_words = true;
                 continue;
             }
+            let (word, two_columns) = match word.trim().strip_suffix(WIDE_MARK) {
+                Some(word) => (word, true),
+                None => (word, false),
+            };
             let panel = PanelId::parse(word).ok_or_else(|| {
                 format!(
                     "{:?} is not a panel; use {}",
@@ -382,6 +400,9 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
                 ));
             }
             panels.push(panel);
+            if two_columns {
+                wide.push(panel);
+            }
         }
         let count = panels.len() - before;
         if skipped && count == 0 {
@@ -396,6 +417,13 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
                 i + 1
             ));
         }
+        let two = panels[before..].iter().filter(|p| wide.contains(p)).count();
+        if two > 1 || (two == 1 && count != 2) {
+            return Err(format!(
+                "row {} of `{name}`: `{WIDE_MARK}` needs one other panel in the row, without it",
+                i + 1
+            ));
+        }
         rows.push(
             u8::try_from(count).map_err(|_| format!("row {} of `{name}` is too long", i + 1))?,
         );
@@ -404,7 +432,7 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
         return Err(format!("the tab `{name}` has no panels"));
     }
     if !arranged {
-        return Ok((panels, None));
+        return Ok((panels, None, wide));
     }
     // A retired word takes no cell, so it counts toward
     // neither limit.
@@ -423,7 +451,7 @@ fn parse_rows(name: &str, list: &str) -> Result<(Vec<PanelId>, Option<Vec<u8>>),
             rows.len() - strip_rows
         ));
     }
-    Ok((panels, Some(rows)))
+    Ok((panels, Some(rows), wide))
 }
 
 impl Layout {
@@ -449,13 +477,14 @@ impl Layout {
                     })
                     .collect(),
                 rows: None,
+                wide: Vec::new(),
             }],
         }
     }
 
     /// Reads `Name=panel,panel;Name=panel`. A `|` in the panel list starts a
-    /// new row of one to three panels: `Name=spend,tokens|burnup`. The error says
-    /// what is wrong.
+    /// new row of one to three panels: `Name=spend,tokens|burnup`. A `:2` after a
+    /// panel gives it two of three columns. The error says what is wrong.
     pub fn parse(text: &str) -> Result<Layout, String> {
         let mut tabs: Vec<Tab> = Vec::new();
         for part in text.split(';').filter(|p| !p.trim().is_empty()) {
@@ -472,7 +501,7 @@ impl Layout {
             if tabs.iter().any(|t| t.name.eq_ignore_ascii_case(name)) {
                 return Err(format!("the tab `{name}` appears twice"));
             }
-            let (panels, rows) = parse_rows(name, list)?;
+            let (panels, rows, wide) = parse_rows(name, list)?;
             // A tab that held only the budget panel has nothing left to show.
             if panels.is_empty() {
                 continue;
@@ -481,6 +510,7 @@ impl Layout {
                 name: name.to_string(),
                 panels,
                 rows,
+                wide,
             });
         }
         if tabs.is_empty() {
@@ -612,7 +642,7 @@ mod tests {
         assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=session.list,session.details|";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {
@@ -700,6 +730,19 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_of_two_columns_needs_one_neighbour_and_round_trips() {
+        let one_row = Layout::parse("A=live,models:2").unwrap();
+        assert_eq!(one_row.to_text(), "A=live,models:2|");
+        assert_eq!(one_row.tabs[0].wide, [PanelId::Models]);
+        assert_eq!(Layout::parse(&one_row.to_text()).unwrap(), one_row);
+        for bad in ["models:2|live", "models:2,live:2|", "models:2,live,spend|"] {
+            let why = Layout::parse(&format!("A={bad}")).unwrap_err();
+            assert!(why.contains(":2"), "{bad}: {why}");
+        }
+        assert!(Layout::parse("A=live:3,models|").is_err());
+    }
+
+    #[test]
     fn one_row_of_two_panels_survives_saving_and_reading() {
         // Arrange
         let layout = Layout {
@@ -707,6 +750,7 @@ mod tests {
                 name: "A".to_string(),
                 panels: vec![PanelId::Spend, PanelId::Tokens],
                 rows: Some(vec![2]),
+                wide: Vec::new(),
             }],
         };
 

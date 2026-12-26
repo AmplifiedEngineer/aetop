@@ -78,13 +78,14 @@ pub struct Hidden {
     pub needs_height: u16,
 }
 
-/// One row of panels: the width weight of each, and the weight of its height.
+/// One row of panels: the columns each takes, and the weight of its height.
 struct Band {
-    widths: Vec<u16>,
+    spans: Vec<usize>,
     height: u16,
 }
 
-/// Splits `body` into bands and each band into its panels.
+/// Splits `body` into bands, each band into equal columns, and joins the columns
+/// of a panel that takes more than one, with the gap between them.
 fn tile(body: Rect, bands: &[Band], columns: u16, rows: u16) -> Vec<Rect> {
     Layout::vertical(bands.iter().map(|b| Constraint::Fill(b.height)))
         .spacing(rows)
@@ -92,10 +93,15 @@ fn tile(body: Rect, bands: &[Band], columns: u16, rows: u16) -> Vec<Rect> {
         .iter()
         .zip(bands)
         .flat_map(|(area, band)| {
-            Layout::horizontal(band.widths.iter().map(|w| Constraint::Fill(*w)))
+            let count = band.spans.iter().sum();
+            let cells = Layout::horizontal(vec![Constraint::Fill(1); count])
                 .spacing(columns)
-                .split(*area)
-                .to_vec()
+                .split(*area);
+            let mut next = cells.iter();
+            band.spans
+                .iter()
+                .filter_map(|n| next.by_ref().take(*n).copied().reduce(Rect::union))
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -165,10 +171,10 @@ fn chrome_height(height: u16) -> u16 {
 }
 
 /// Places the title, the boxes, the panels of a tab and the footer on `area`.
-/// `rows` is the size of each row of an arranged tab;
-/// `None`, or a body too short for the rows, gives the automatic grid, which
+/// `rows` is the size of each row of an arranged tab, and `wide` its panels of
+/// two columns; `None`, or a body too short for the rows, gives the automatic grid, which
 /// leaves out the rows that do not fit and reports them in `hidden`.
-pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
+pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>, wide: &[PanelId]) -> Placed {
     let gap = row_gap(area.height);
     let [title, _, boxes, _, body, _, footer] = Layout::vertical([
         Constraint::Length(TITLE_HEIGHT),
@@ -193,9 +199,15 @@ pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
     let mut next = shown.iter();
     let bands: Vec<Band> = counts
         .iter()
-        .map(|(n, height)| Band {
-            widths: next.by_ref().take(*n).map(|id| id.width_weight()).collect(),
-            height: *height,
+        .map(|(n, height)| {
+            let row: Vec<&PanelId> = next.by_ref().take(*n).collect();
+            // Two thirds of a narrow screen leave too little beside them.
+            let thirds = *n == 2 && area.width >= TRIPLE_WIDTH;
+            let two = |id: &&PanelId| thirds && wide.contains(id);
+            Band {
+                spans: row.iter().map(|id| 1 + usize::from(two(id))).collect(),
+                height: *height,
+            }
         })
         .collect();
     let rects = tile(body, &bands, column_gap(area.width), gap);
@@ -220,8 +232,14 @@ pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
 }
 
 /// The place of one panel of a tab on `area`, `None` when the tab lacks it.
-pub fn panel_rect(area: Rect, ids: &[PanelId], rows: Option<&[u8]>, id: PanelId) -> Option<Rect> {
-    place(area, ids, rows)
+pub fn panel_rect(
+    area: Rect,
+    ids: &[PanelId],
+    rows: Option<&[u8]>,
+    wide: &[PanelId],
+    id: PanelId,
+) -> Option<Rect> {
+    place(area, ids, rows, wide)
         .panels
         .into_iter()
         .find(|(p, _)| *p == id)
@@ -252,7 +270,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame.render_widget(Paragraph::new(msg), area);
         return;
     }
-    let p = place(area, app.tab_ids(), app.tab_rows());
+    let p = place(area, app.tab_ids(), app.tab_rows(), app.tab_wide());
     summary::title(frame, p.title, app, &pal);
     match &app.editor {
         Some(ed) => editor_view::controls(frame, p.boxes, ed, &pal, app.icon),
@@ -1475,7 +1493,7 @@ mod tests {
     fn a_tab_with_two_panels_stacks_them_and_fills_the_body() {
         let area = Rect::new(0, 0, 100, 30);
 
-        let placed = place(area, &[PanelId::Spend, PanelId::Tokens], None);
+        let placed = place(area, &[PanelId::Spend, PanelId::Tokens], None, &[]);
 
         let (_, top) = placed.panels[0];
         let (_, bottom) = placed.panels[1];
@@ -1502,7 +1520,7 @@ mod tests {
     /// Places the panels and checks that they reach every edge of the body and
     /// that none covers another.
     fn assert_tiles_body(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
-        let placed = place(area, ids, rows);
+        let placed = place(area, ids, rows, &[]);
         let rects: Vec<Rect> = placed.panels.iter().map(|(_, r)| *r).collect();
         let whole = rects.iter().copied().reduce(|a, b| a.union(b));
         assert_eq!(whole, Some(placed.body));
@@ -1529,7 +1547,7 @@ mod tests {
         assert_eq!(rect(1).y, rect(0).bottom());
         assert_eq!(rect(1).y, rect(2).y);
         assert_eq!(rect(1).width, rect(2).width);
-        assert_ne!(placed.panels, place(area, &ids, None).panels);
+        assert_ne!(placed.panels, place(area, &ids, None, &[]).panels);
     }
 
     #[test]
@@ -1537,8 +1555,8 @@ mod tests {
         let area = Rect::new(0, 0, 100, 30);
         let ids = [PanelId::Spend, PanelId::Tokens, PanelId::Models];
 
-        let short = place(area, &ids, Some(&[1, 1]));
-        let auto = place(area, &ids, None);
+        let short = place(area, &ids, Some(&[1, 1]), &[]);
+        let auto = place(area, &ids, None, &[]);
 
         assert_eq!(short.panels, auto.panels);
     }
@@ -1550,9 +1568,9 @@ mod tests {
         let ids = [PanelId::Spend, PanelId::Tokens, PanelId::Models];
 
         // Act
-        let rows = place(area, &ids, Some(&[1, 1, 1]));
-        let auto = place(area, &ids, None);
-        let tall = place(Rect::new(0, 0, 100, 40), &ids, Some(&[1, 1, 1]));
+        let rows = place(area, &ids, Some(&[1, 1, 1]), &[]);
+        let auto = place(area, &ids, None, &[]);
+        let tall = place(Rect::new(0, 0, 100, 40), &ids, Some(&[1, 1, 1]), &[]);
 
         // Assert
         assert_eq!(rows.panels, auto.panels);
@@ -1726,7 +1744,7 @@ mod tests {
     fn every_tab_draws_the_same_boxes() {
         for (w, h) in [(MIN_WIDTH, MIN_HEIGHT), (100, 30), (150, 44)] {
             let mut app = tabbed_app();
-            let boxes = place(Rect::new(0, 0, w, h), &[], None).boxes;
+            let boxes = place(Rect::new(0, 0, w, h), &[], None, &[]).boxes;
             let mut seen: Vec<Vec<String>> = Vec::new();
 
             for tab in 0..app.layout.tabs.len() {
@@ -1749,7 +1767,7 @@ mod tests {
     fn no_tab_body_holds_a_budget_panel() {
         // Arrange
         let mut app = tabbed_app();
-        let body = usize::from(place(Rect::new(0, 0, 150, 44), &[], None).body.y);
+        let body = usize::from(place(Rect::new(0, 0, 150, 44), &[], None, &[]).body.y);
 
         for tab in 0..app.layout.tabs.len() {
             // Act
@@ -1859,7 +1877,7 @@ mod tests {
         for n in 1..=6 {
             let ids: Vec<PanelId> = ALL.iter().copied().take(n).collect();
 
-            let placed = place(area, &ids, None);
+            let placed = place(area, &ids, None, &[]);
 
             assert_eq!(placed.panels.len(), n, "{n} panels");
             for (i, (_, a)) in placed.panels.iter().enumerate() {
@@ -1929,7 +1947,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools|breakdown.agents,breakdown.projects|models,breakdown.skills;Sessions=session.list,session.details|"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|"
                     .into()
             )
         );
@@ -2144,7 +2162,7 @@ mod tests {
         let mut app = tabbed_app();
         let pal = app.theme.palette(app.depth);
         let area = Rect::new(0, 0, 140, 40);
-        let places = place(area, app.tab_ids(), app.tab_rows());
+        let places = place(area, app.tab_ids(), app.tab_rows(), app.tab_wide());
         app.key(press(KeyCode::Char('e')));
         app.key(press(KeyCode::Right));
 
@@ -2233,7 +2251,7 @@ mod tests {
         app.area = Rect::new(0, 0, 100, 30);
         app.layout = Layout::parse("Charts=spend|tokens").unwrap();
         app.go_tab(0);
-        let places = place(app.area, app.tab_ids(), app.tab_rows());
+        let places = place(app.area, app.tab_ids(), app.tab_rows(), app.tab_wide());
         let middle = |i: usize| {
             let r: Rect = places.panels[i].1;
             (r.x + r.width / 2, r.y + r.height / 2)
@@ -2375,7 +2393,7 @@ mod tests {
         // Act
         let shown: Vec<(usize, usize, Option<Hidden>)> = (1..=8)
             .map(|n| {
-                let placed = place(area, &ids[..n], None);
+                let placed = place(area, &ids[..n], None, &[]);
                 (n, placed.panels.len(), placed.hidden)
             })
             .collect();
@@ -2406,11 +2424,11 @@ mod tests {
     fn the_screen_height_a_hidden_note_asks_for_shows_every_panel() {
         // Arrange
         let ids = eight_panels();
-        let short = place(Rect::new(0, 0, 100, 24), &ids, None);
+        let short = place(Rect::new(0, 0, 100, 24), &ids, None, &[]);
 
         // Act
         let needs = short.hidden.unwrap().needs_height;
-        let tall = place(Rect::new(0, 0, 100, needs), &ids, None);
+        let tall = place(Rect::new(0, 0, 100, needs), &ids, None, &[]);
 
         // Assert
         assert_eq!(tall.hidden, None);
@@ -2425,7 +2443,7 @@ mod tests {
         let rows = [1, 1, 1, 1, 1, 1, 1, 1];
 
         // Act
-        let placed = place(area, &ids, Some(&rows));
+        let placed = place(area, &ids, Some(&rows), &[]);
 
         // Assert
         assert_eq!(placed.panels.len(), 6);
@@ -2459,12 +2477,32 @@ mod tests {
         let without = [PanelId::Models, PanelId::Breakdown];
 
         // Act
-        let old = place(area, &with, None);
-        let new = place(area, &without, None);
+        let old = place(area, &with, None, &[]);
+        let new = place(area, &without, None, &[]);
 
         // Assert
         assert_eq!(old.panels, new.panels);
         assert_eq!(old.hidden, None);
+    }
+
+    #[test]
+    fn a_wide_panel_lines_up_with_the_columns_of_a_row_of_three() {
+        let text = "A=live,models:2|spend,tokens,hourly|sessions:2,burnup";
+        let layout = Layout::parse(text).unwrap();
+        let tab = &layout.tabs[0];
+        for width in [TRIPLE_WIDTH, 121, 122, 150, 211] {
+            let area = Rect::new(0, 0, width, 50);
+            let p = place(area, &tab.panels, tab.rows.as_deref(), &tab.wide).panels;
+            let [live, models, spend, tokens, hourly, sessions, burnup] =
+                [0, 1, 2, 3, 4, 5, 6].map(|i| p[i].1);
+            assert_eq!((live.x, live.width), (spend.x, spend.width), "{width}");
+            assert_eq!((models.x, models.right()), (tokens.x, hourly.right()));
+            assert_eq!(sessions.right(), tokens.right(), "{width}");
+            assert_eq!((burnup.x, burnup.width), (hourly.x, hourly.width));
+        }
+        let area = Rect::new(0, 0, TRIPLE_WIDTH - 1, 50);
+        let p = place(area, &tab.panels, tab.rows.as_deref(), &tab.wide).panels;
+        assert!(p[0].1.width.abs_diff(p[1].1.width) <= 1, "halves: {p:?}");
     }
 
     #[test]
@@ -2473,7 +2511,7 @@ mod tests {
         let tab = &layout.tabs[0];
         let columns = |width| {
             let area = Rect::new(0, 0, width, 40);
-            let placed = place(area, &tab.panels, tab.rows.as_deref());
+            let placed = place(area, &tab.panels, tab.rows.as_deref(), &tab.wide);
             let mut rows: Vec<(u16, usize)> = Vec::new();
             for (_, r) in &placed.panels {
                 match rows.last_mut() {
