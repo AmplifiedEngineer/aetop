@@ -257,12 +257,40 @@ fn listed(calls: &[(String, u64)], width: usize) -> String {
     fit(&text, width)
 }
 
+/// The rows a list of calls needs to get one row for each name.
+const LIST_ROWS: usize = 6;
+
+/// One row for each name with its count, at most `rows` of them.
+fn call_rows(
+    calls: &[(String, u64)],
+    width: usize,
+    rows: usize,
+    quiet: &impl Fn(String) -> Span<'static>,
+) -> Vec<Line<'static>> {
+    let shown = if calls.len() > rows {
+        rows.saturating_sub(1)
+    } else {
+        calls.len()
+    };
+    let name_width = width.saturating_sub(MODEL_FIGURES).min(CALL_NAME);
+    let mut out: Vec<Line> = calls[..shown]
+        .iter()
+        .map(|(name, count)| Line::raw(format!("{:<name_width$}{count:>6}", fit(name, name_width))))
+        .collect();
+    if shown < calls.len() {
+        out.push(Line::from(quiet(format!("{} more", calls.len() - shown))));
+    }
+    out
+}
+
 /// The columns of a label and of the figure after it.
 const LABEL: usize = 11;
 const FIGURE: usize = 9;
 /// The blank columns between two figures on a line.
 const PAIR_GAP: usize = 2;
 const MODEL_METER: usize = 12;
+/// The widest name of an agent or a skill, so its count stays near.
+const CALL_NAME: usize = 40;
 /// The columns the figures of a model take beside its name.
 const MODEL_FIGURES: usize = 16;
 
@@ -351,11 +379,22 @@ fn lines(
         out.push(Line::from(spans));
     }
 
-    let used = [("agents", &d.agents), ("skills", &d.skills)];
-    if used.iter().any(|(_, calls)| !calls.is_empty()) {
-        out.push(Line::default());
-    }
-    for (name, calls) in used.into_iter().filter(|(_, calls)| !calls.is_empty()) {
+    let used: Vec<_> = [("agents", &d.agents), ("skills", &d.skills)]
+        .into_iter()
+        .filter(|(_, calls)| !calls.is_empty())
+        .collect();
+    // Each list gets a title, a blank row and its share of the rows left.
+    for (i, (name, calls)) in used.iter().enumerate() {
+        let share = height.saturating_sub(out.len()) / (used.len() - i);
+        if share >= LIST_ROWS {
+            out.push(Line::default());
+            out.push(Line::from(quiet((*name).to_string())));
+            out.extend(call_rows(calls, width, share - 2, &quiet));
+            continue;
+        }
+        if i == 0 {
+            out.push(Line::default());
+        }
         out.push(Line::from(vec![
             quiet(format!("{name:<LABEL$}")),
             Span::raw(listed(calls, width.saturating_sub(LABEL))),
@@ -376,6 +415,14 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
         .filter(|(of, _)| Some(of) == id.as_ref())
         .map(|(_, details)| details);
     let mut notes = Vec::new();
+    if loaded.is_some() {
+        let key = Style::default()
+            .fg(pal.color(pal.hi))
+            .add_modifier(Modifier::BOLD);
+        let mut read = frame::dim(pal, " read it");
+        read.insert(0, Span::styled("Enter", key));
+        notes.push(read);
+    }
     if let Some(id) = &id {
         notes.push(frame::dim(pal, short_id(id)));
     }
@@ -476,6 +523,23 @@ mod tests {
         assert!(tall.iter().any(|l| l.width() == 0));
         assert!(short.iter().all(|l| l.width() > 0));
         assert!(short[2].to_string().contains("$3.00"), "{:?}", short[2]);
+    }
+
+    #[test]
+    fn a_tall_panel_lists_each_call_and_never_grows_past_its_height() {
+        let mut d = SessionDetails::of(&[event(NOW - 60, "opus", 3.0)]).unwrap();
+        d.agents = (0..9).map(|i| (format!("agent-{i}"), 9 - i)).collect();
+        d.skills = vec![("plan".into(), 1)];
+        let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
+
+        let text = lines(&d, NOW, 60, 24, &pal);
+        let rows: Vec<String> = text.iter().map(ToString::to_string).collect();
+
+        assert!(rows.iter().any(|r| r.starts_with("agent-0")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.ends_with(" more")), "{rows:?}");
+        for height in 12..60 {
+            assert!(lines(&d, NOW, 60, height, &pal).len() <= height, "{height}");
+        }
     }
 
     fn wait_for(reader: &mut Reader, app: &mut App) {

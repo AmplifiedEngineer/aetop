@@ -3,6 +3,7 @@
 
 //! The Claude Code harness.
 
+mod conversation;
 pub mod limits;
 pub mod setup;
 pub mod source;
@@ -12,6 +13,7 @@ pub mod telemetry_env;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::account_label;
+use crate::conversation::Conversation;
 use crate::ingest::{ingest_claude, IngestStats};
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -63,5 +65,9 @@ impl Harness for ClaudeCode {
         crate::backfill::run_request_ids_once(&*source, conn)?;
         let account = account_label(&paths.claude_json);
         ingest_claude(&*source, &account, conn, progress.of(ID), on_batch)
+    }
+
+    fn conversation(&self, paths: &Paths, id: &str) -> Option<Conversation> {
+        conversation::read(&paths.claude_projects, id)
     }
 }

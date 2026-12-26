@@ -4,21 +4,21 @@
 │ $0.68 a day          ││ press b to set a monthly budget                      │
 │ 618.8K tokens        ││                                                      │
 ╰──────────────────────╯╰──────────────────────────────────────────────────────╯
-╭─ Live sessions ────────────────╮╭─ Session details ── s-live ── claude-code ─╮
-│  project model   idle▲     cost││ alpha  feat/login                          │
-│                                ││ Sep 3 01:46, last 20s ago, over 0m         │
-│* alpha   opus-5    20s    $1.25││ cost           $1.25  messages           1 │
-│                                ││ a message      $1.25  context        91.0K │
-│                                ││ input           1.0K  output          2.0K │
-│                                ││ cache read     90.0K  cache write        0 │
-│                                ││ cache hit        99%                       │
-╰────────────────────────────────╯╰────────────────────────────────────────────╯
-╭─ Sessions per day ──────────────────────────────────────────── last 30 days ─╮
-│ day       session  project           model             msgs  tokens    cost▼ │
-│ Thu 09-03 s-live   alpha             opus-5               2   47.6K    $1.25 │
-│ Tue 09-01 s-old    beta              sonnet-5             1   23.8K    $1.25 │
-│           s-1      beta              sonnet-5             1   23.8K    $0.55 │
-│ Sun 08-30 s-3      alpha             opus-5               1   23.8K    $0.80 │
-│ Sat 08-29 s-4      beta              sonnet-5             1   23.8K    $0.95 │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Sessions per day ──── last 30 days ─╮╭─ Session details ──── Enter read it ─╮
+│ day   session    proje mode    cost▼ ││ alpha  feat/login                    │
+│ 09-03 * s-live   alpha opu~    $1.25 ││ Sep 3 01:46, last 20s ago, over 0m   │
+│ 09-01   s-old    beta  son~    $1.25 ││ cost           $1.25                 │
+│         s-1      beta  son~    $0.55 ││ messages           1                 │
+│ 08-30   s-3      alpha opu~    $0.80 ││ a message      $1.25                 │
+│ 08-29   s-4      beta  son~    $0.95 ││ context        91.0K                 │
+│ 08-27   s-6      alpha opu~    $1.40 ││ input           1.0K                 │
+│ 08-26   s-7      beta  son~    $0.20 ││ output          2.0K                 │
+│ 08-25   s-old    beta  opu~    $6.00 ││ cache read     90.0K                 │
+│         s-8      gamma hai~    $0.01 ││ cache write        0                 │
+│ 08-22   s-11     gamma hai~    $0.02 ││ cache hit        99%                 │
+│ 08-21   s-12     alpha opu~    $0.30 ││ opus-5                   1     $1.25 │
+│ 08-20   s-13     beta  son~    $0.70 ││ agents     Explore 4                 │
+│ 08-19   s-14     gamma hai~    $0.00 ││                                      │
+│ 08-17   s-16     beta  son~    $1.30 ││                                      │
+╰──────────────────────────────────────╯╰──────────────────────────────────────╯
  Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

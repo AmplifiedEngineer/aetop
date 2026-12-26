@@ -227,6 +227,8 @@ pub enum Effect {
     Requery,
     /// Open the Sessions view.
     Sessions,
+    /// Read the conversation of this session.
+    Read(String),
     /// Store the layout text (empty means back to the default).
     SaveLayout(String),
     /// Store the manual monthly budget in dollars (0 clears it), then re-query.
@@ -1015,6 +1017,9 @@ impl App {
             }
             Cmd::Sort | Cmd::SortFlip => {}
             Cmd::Pick => {
+                if matches!(focus, Panel::Live | Panel::Sessions) {
+                    return self.selected_key().map_or(Effect::None, Effect::Read);
+                }
                 // Enter on the row already used as the filter lifts it.
                 if let Some(key) = self.selected_key() {
                     self.filter = if self.filter == key {
@@ -1718,13 +1723,18 @@ mod tests {
     }
 
     #[test]
-    fn enter_on_a_session_filters_by_its_id() {
+    fn enter_on_a_session_opens_it_to_read() {
         let mut app = loaded();
-        app.focus = Panel::Live;
-        assert_eq!(app.key(press(KeyCode::Enter)), Effect::Requery);
-        assert!(app.filter.starts_with("sess-"), "{}", app.filter);
+        for panel in [Panel::Live, Panel::Sessions] {
+            app.focus = panel;
+            let effect = app.key(press(KeyCode::Enter));
+            assert!(
+                matches!(&effect, Effect::Read(id) if id.starts_with("sess-")),
+                "{panel:?}: {effect:?}"
+            );
+            assert!(app.filter.is_empty());
+        }
         // A graph has no row to pick.
-        app.filter.clear();
         app.focus = Panel::Spend;
         assert_eq!(app.key(press(KeyCode::Enter)), Effect::None);
     }

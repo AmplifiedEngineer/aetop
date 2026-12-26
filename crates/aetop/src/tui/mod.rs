@@ -30,6 +30,7 @@ pub mod panels;
 #[cfg(test)]
 mod parity;
 pub mod projection;
+mod reader;
 pub mod reset_popup;
 #[cfg(test)]
 mod sample;
@@ -240,6 +241,7 @@ fn event_loop(
         app.refresh_every,
     );
     let mut sessions = SessionsLoop::new(paths.clone());
+    let mut reader: Option<reader::Reader> = None;
     let mut details = session_details::Reader::new(paths.db.clone());
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
@@ -255,13 +257,18 @@ fn event_loop(
         app.area = area;
         sessions.poll();
         dirty |= details.poll(&mut app);
+        if let Some(reader) = &mut reader {
+            dirty |= reader.poll();
+            reader.fit_to(area);
+        }
         let now = crate::util::time::now_secs();
         if needs_frame(dirty, sessions.view.is_some(), drawn_at, now) {
-            terminal.draw(|frame| match &sessions.view {
-                Some(v) => {
+            terminal.draw(|frame| match (&reader, &sessions.view) {
+                (Some(reader), _) => reader.render(frame, &app.theme.palette(app.depth)),
+                (None, Some(v)) => {
                     sessions_view::render(frame, v, &app.theme.palette(app.depth), now, app.icon)
                 }
-                None => view::render(frame, &app),
+                (None, None) => view::render(frame, &app),
             })?;
             dirty = false;
             drawn_at = now;
@@ -270,6 +277,16 @@ fn event_loop(
             dirty = true;
             // A resize needs no handling: the next draw reads the new size.
             match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press && reader.is_some() => {
+                    match reader.as_mut().map(|r| r.key(key)) {
+                        Some(reader::Action::Close) => reader = None,
+                        Some(reader::Action::Quit) => app.quit = true,
+                        _ => {}
+                    }
+                    if let Some(reader) = &mut reader {
+                        reader.fit_to(area);
+                    }
+                }
                 Event::Key(key) if key.kind == KeyEventKind::Press && sessions.view.is_some() => {
                     if sessions.key(key) == sessions_view::Action::Quit {
                         app.quit = true;
@@ -280,6 +297,7 @@ fn event_loop(
                         worker.ask(app.range, &app.filter, &app.account, &app.machine)
                     }
                     Effect::Sessions => sessions.open(),
+                    Effect::Read(id) => reader = Some(reader::Reader::open(paths.clone(), id)),
                     Effect::SaveLayout(text) => autosave.push(text),
                     Effect::SaveBudget(usd) => {
                         app.note = Some(save_budget(&home, usd));

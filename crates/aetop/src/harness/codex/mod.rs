@@ -3,6 +3,7 @@
 
 //! The Codex harness.
 
+mod conversation;
 pub mod limits;
 pub mod setup;
 pub mod source;
@@ -11,6 +12,7 @@ pub mod telemetry;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::UNKNOWN_ACCOUNT;
+use crate::conversation::Conversation;
 use crate::ingest::{ingest_new, IngestStats};
 use crate::limits::poller::store_first_fresh;
 use crate::limits::source::LimitsSource;
@@ -45,6 +47,10 @@ impl Harness for Codex {
         vec![Box::new(limits::RolloutLimits::new(
             paths.codex_sessions.clone(),
         ))]
+    }
+
+    fn conversation(&self, paths: &Paths, id: &str) -> Option<Conversation> {
+        conversation::read(&paths.codex_sessions, id)
     }
 
     fn telemetry(&self) -> Box<dyn TelemetryDecoder> {

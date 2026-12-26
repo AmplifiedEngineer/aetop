@@ -19,9 +19,9 @@
 │ ■ opus-5                    $1.25 ━━━━━━━━━━━━ │ │                                               │
 │                                                │ │                                               │
 ╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
-╭─ Live sessions ─────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ──────────────────── today ─╮
-│   project     model        msgs idle▲     cost │ │ day   session  project    model         cost▼ │
-│                                                │ │ 09-03 s-live   alpha      opus-5        $1.25 │
+╭─ Live sessions ─────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ── today ── 1 live, 0 idle ─╮
+│   project     model        msgs idle▲     cost │ │ day   session    project   model        cost▼ │
+│                                                │ │ 09-03 * s-live   alpha     opus-5       $1.25 │
 │ * alpha       opus-5          2   20s    $1.25 │ │                                               │
 │                                                │ │                                               │
 │                                                │ │                                               │

@@ -1119,18 +1119,23 @@ fn is_live(now: i64, s: &ActiveSession) -> bool {
     now - s.last < LIVE_SECONDS
 }
 
+/// `1 live, 2 idle`: the sessions that work right now and the other active ones.
+fn live_counts(data: &Data) -> String {
+    let active = &data.live.active;
+    let working = active.iter().filter(|s| is_live(data.now, s)).count();
+    format!("{working} live, {} idle", active.len() - working)
+}
+
 /// Sessions with a message in the last 15 minutes: a filled mark for one that
 /// works right now, a hollow one for the rest.
 pub fn live(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let live = &data.live;
     let focused = app.focus == Panel::Live;
-    let working = live.active.iter().filter(|s| is_live(data.now, s)).count();
-    let counts = format!("{working} live, {} idle", live.active.len() - working);
     let block = frame::panel(
         pal,
         area,
         "Live sessions",
-        vec![frame::dim(pal, counts)],
+        vec![frame::dim(pal, live_counts(data))],
         focused,
     );
     if live.active.is_empty() {
@@ -1198,15 +1203,19 @@ fn session_mark(icon: Icon, working: bool) -> &'static str {
 /// model, messages, tokens and cost of that day.
 pub fn sessions(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let focused = app.focus == Panel::Sessions;
-    let note = frame::dim(pal, data.range.label());
-    let block = frame::panel(pal, area, "Sessions per day", vec![note], focused);
+    let mut notes = vec![frame::dim(pal, data.range.label())];
+    let live = &data.live.active;
+    if !live.is_empty() {
+        notes.push(frame::dim(pal, live_counts(data)));
+    }
+    let block = frame::panel(pal, area, "Sessions per day", notes, focused);
     if data.sessions.is_empty() {
         return empty(frame, area, pal, block, "No sessions in this range.");
     }
     let long = area.width.saturating_sub(2) >= 56;
     let cols = [
         col("day", Constraint::Length(if long { 9 } else { 5 }), 0),
-        col("session", Constraint::Length(8), 0),
+        col("session", Constraint::Length(10), 0),
         col("project", Constraint::Fill(1), 0),
         col("model", Constraint::Fill(1), 0),
         col(">msgs", Constraint::Length(5), 64),
@@ -1246,9 +1255,20 @@ pub fn sessions(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Pal
                         };
                         Cell::from(text).style(style)
                     };
+                    // The newest day of a session that is still active.
+                    let active = live
+                        .iter()
+                        .find(|a| a.id == s.id && crate::tz::day_of(a.last) == s.day);
+                    let mark = match active.map(|a| is_live(data.now, a)) {
+                        Some(working) => Span::styled(
+                            format!("{} ", session_mark(app.icon, working)),
+                            fg(pal, if working { pal.live } else { pal.inactive }),
+                        ),
+                        None => Span::raw("  "),
+                    };
                     vec![
                         day,
-                        Cell::from(short_id(&s.id)),
+                        Cell::from(Line::from(vec![mark, Span::raw(short_id(&s.id))])),
                         Cell::from(fit(&s.repo, w[2])),
                         Cell::from(fit(short_model(&s.model), w[3])),
                         num(s.messages.to_string()),

@@ -415,7 +415,7 @@ pub const BINDINGS: &[Binding] = &[
         shown: "Enter",
         group: Group::Filtering,
         panels: "tables",
-        text: "Filter to selected row; again to undo",
+        text: "Read a session, or filter to the row",
         hint: None,
     },
     Binding {

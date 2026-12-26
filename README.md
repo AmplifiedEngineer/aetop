@@ -15,7 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 
 - **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
 - **Plan limits** at the top of every tab, with where the current pace ends and a burn-up chart. Press `i` for every figure.
-- **Every session**, live or past, with its cost, tokens, models, agents and skills.
+- **Every session**, live or past, with its cost, tokens, models, agents and skills. Press `Enter` to read what was said.
 - **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
 - **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. [How to use the dashboard](docs/dashboard.md) lists every step.
 
@@ -108,7 +108,7 @@ Times and days use your local time zone by default, and a day runs from local mi
 - The plan and usage fields Claude Code caches in `~/.claude.json`. `aetop doctor` lists which fields exist and never prints an email, name, id, organization or token.
 - The rate limits file a statusline writer leaves in `~/.config/ae/shared`. See [docs/rate-limits-file-v1.md](docs/rate-limits-file-v1.md).
 
-The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It does not store prompt text, except that an agent call with no type is named by its short task description.
+The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It shows the text of a session only when you open that session, and keeps no copy. It does not store prompt text, except that an agent call with no type is named by its short task description.
 
 **Sends**:
 
