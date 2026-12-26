@@ -384,6 +384,9 @@ impl Theme {
             Theme::Light => Palette {
                 hi: Ink::Named(Color::Blue),
                 on_hi: Ink::Named(Color::White),
+                // Pale, so the blue of a model still shows on the row.
+                sel_bg: ink(hex(0xd6e4fa)),
+                sel_fg: Ink::Named(Color::Black),
                 inactive: Ink::Named(Color::Gray),
                 border: Ink::Named(Color::Gray),
                 track: Ink::Named(Color::Gray),
@@ -742,6 +745,18 @@ mod tests {
         // The HSV stop (26, 100, 84) rounds to one step off the vermillion hex.
         assert_eq!(usage_rgb(&p, 100.0), Rgb(214, 93, 0));
         assert_eq!(p.error, ink(hex(0xd55e00)));
+    }
+
+    #[test]
+    fn no_series_color_disappears_on_the_selected_row() {
+        for theme in Theme::ALL.into_iter().filter(|t| *t != Theme::Mono) {
+            for depth in [ColorDepth::True, ColorDepth::Ansi256, ColorDepth::Ansi16] {
+                let p = theme.palette(depth);
+                for ink in p.series {
+                    assert_ne!(p.color(ink), p.color(p.sel_bg), "{theme:?} {depth:?}");
+                }
+            }
+        }
     }
 
     #[test]
