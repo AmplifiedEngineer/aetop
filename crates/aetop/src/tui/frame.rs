@@ -187,9 +187,11 @@ fn fade(screen: &mut Frame, area: Rect, pal: &Palette) {
         }
         cell.modifier = Modifier::empty();
         cell.fg = pal.behind(cell.fg);
-        cell.bg = match cell.bg {
-            filled @ Color::Rgb(..) => pal.behind(filled),
-            _ => pal.color(pal.bg),
+        // A fill cannot blend into a ground the terminal picks, so it goes.
+        let ground = pal.color(pal.bg);
+        cell.bg = match (cell.bg, ground) {
+            (filled @ Color::Rgb(..), Color::Rgb(..)) => pal.behind(filled),
+            _ => ground,
         };
     }
 }

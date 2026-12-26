@@ -11,12 +11,15 @@
 
 use super::app::App;
 use super::data::{Data, LimitsView};
+use super::reader::Reader;
 use super::sample;
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
 use crate::query::{live_view, Range, WeekStart};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::KeyCode;
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 use std::fmt::Write;
@@ -133,6 +136,8 @@ struct Shot {
     theme: Theme,
     range: Range,
     setup: fn(&mut App),
+    /// Whether the conversation window is open over it.
+    reading: bool,
 }
 
 /// The views of the aetop page, each drawn in both themes. The stem is the
@@ -141,9 +146,11 @@ struct View {
     stem: &'static str,
     label: &'static str,
     setup: fn(&mut App),
+    /// Whether the conversation window is open over it.
+    reading: bool,
 }
 
-/// The default layout has three tabs; `App::new` starts with the one tab
+/// The default layout has four tabs; `App::new` starts with the one tab
 /// layout, so a tab shot sets the layout first.
 fn tabs(app: &mut App, tab: usize) {
     app.layout = super::layout::Layout::default();
@@ -164,6 +171,8 @@ fn breakdown(app: &mut App) {
 
 fn sessions(app: &mut App) {
     tabs(app, 3);
+    // The live session has one model, the one before it has three.
+    app.selected[super::sort::Panel::SessionList.index()] = 1;
     let Some(id) = app.selected_session() else {
         return;
     };
@@ -189,6 +198,16 @@ fn layout_editor(app: &mut App) {
     app.editor = Some(super::editor::Editor::new(&app.layout, 0));
 }
 
+fn add_panel(app: &mut App) {
+    history(app);
+    let mut editor = super::editor::Editor::new(&app.layout, 1);
+    for key in ['a', 'j', 'j'] {
+        editor.key(KeyCode::Char(key));
+    }
+    app.layout = editor.layout.clone();
+    app.editor = Some(editor);
+}
+
 fn budget(app: &mut App) {
     charts(app);
     app.budget_popup = Some(super::budget_popup::BudgetPopup::default());
@@ -204,41 +223,61 @@ const VIEWS: &[View] = &[
         stem: "details",
         label: "AE Agent Budget Dashboard details window: this month against last month, and every limit with its figures",
         setup: details,
+        reading: false,
     },
     View {
         stem: "charts",
         label: "AE Agent Budget Dashboard Charts tab: burn-up, models, spend per hour, spend per day by model and tokens per day",
         setup: charts,
+        reading: false,
     },
     View {
         stem: "history",
         label: "AE Agent Budget Dashboard History tab: the sessions of each day beside the cost of each day",
         setup: history,
+        reading: false,
     },
     View {
         stem: "breakdown",
         label: "AE Agent Budget Dashboard Breakdown tab: health, tools, agents, projects, models and skills",
         setup: breakdown,
+        reading: false,
     },
     View {
         stem: "sessions",
         label: "AE Agent Budget Dashboard Sessions tab: the active sessions, then the earlier ones, beside the details of the selected one",
         setup: sessions,
+        reading: false,
     },
     View {
         stem: "help",
         label: "AE Agent Budget Dashboard help window listing every key",
         setup: help,
+        reading: false,
     },
     View {
         stem: "layout-editor",
         label: "AE Agent Budget Dashboard layout editor on the Charts tab, with one panel selected and the keys that move it",
         setup: layout_editor,
+        reading: false,
     },
     View {
         stem: "budget",
         label: "AE Agent Budget Dashboard budget window over the Charts tab, asking for a monthly budget",
         setup: budget,
+        reading: false,
+    },
+    View {
+        stem: "conversation",
+        label: "AE Agent Budget Dashboard conversation window: the prompts, the replies and the tool calls of one session",
+        setup: sessions,
+        reading: true,
+    },
+    View {
+        stem: "add-panel",
+        label: "AE Agent Budget Dashboard layout editor adding a panel, which shows on the tab with its figures before it is kept",
+        setup: add_panel,
+        reading: false,
     },
 ];
 
@@ -251,6 +290,7 @@ fn shots() -> Vec<Shot> {
         theme: Theme::Standard,
         range: Range::CurrentMonth,
         setup: charts,
+        reading: false,
     }];
     for view in VIEWS {
         for (ground, theme) in [("dark", Theme::Standard), ("light", Theme::Light)] {
@@ -260,6 +300,7 @@ fn shots() -> Vec<Shot> {
                 theme,
                 range: Range::CurrentMonth,
                 setup: view.setup,
+                reading: view.reading,
             });
         }
     }
@@ -284,10 +325,20 @@ fn buffer(shot: &Shot) -> (Buffer, Ground) {
         WeekStart::Monday,
         shot.range,
     );
+    sample::add_telemetry(&mut data);
     app.data = Some(data);
     (shot.setup)(&mut app);
     let mut terminal = Terminal::new(TestBackend::new(COLS, ROWS)).unwrap();
-    terminal.draw(|f| render(f, &app)).unwrap();
+    let screen = Rect::new(0, 0, COLS, ROWS);
+    let reader = Reader::showing("7c1e40b2", sample::conversation(NOW), screen);
+    terminal
+        .draw(|f| {
+            render(f, &app);
+            if shot.reading {
+                reader.render(f, &app.theme.palette(app.depth));
+            }
+        })
+        .unwrap();
     let ground = Ground::new(shot.theme);
     (terminal.backend().buffer().clone(), ground)
 }

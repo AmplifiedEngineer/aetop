@@ -13,11 +13,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Features
 
-- **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
-- **Plan limits** at the top of every tab, with where the current pace ends and a burn-up chart. Press `i` for every figure.
-- **Every session**, live or past, with its cost, tokens, models, agents and skills. Press `Enter` to read what was said.
-- **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
-- **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. [How to use the dashboard](docs/dashboard.md) lists every step.
+- **Plan limits** at the top of every tab, with where your current pace ends. Press `i` for every figure.
+- **Cost and tokens** per day, hour, model, repo and session, compared with the period before.
+- **Every session**, live or past, with its cost, tokens, models, agents and skills. Press `Enter` to read what was said, also after the transcript is gone.
+- **Agents, skills and tools:** what each one costs, how often it fails and how long it takes.
+- **Your layout.** Press `e` to arrange the panels on the dashboard itself, with the keys or the mouse.
+- **Claude Code and Codex** together, for one account or all of them, on one machine or many.
+
+The [feature tour](docs/features.md) shows each one with a picture.
 
 ## Quick start
 
@@ -34,13 +37,15 @@ In a terminal, `aetop setup` is a short wizard. It also installs a background se
 
 ## Screens
 
-| History | Breakdown |
+| Every session, live or past | Read what was said |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/history-light.svg"><img alt="The History tab" src="docs/images/aetop/history-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/sessions-light.svg"><img alt="The Sessions tab" src="docs/images/aetop/sessions-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/conversation-light.svg"><img alt="A conversation in a window over the dashboard" src="docs/images/aetop/conversation-dark.svg"></picture> |
 
-| Sessions | Edit the layout |
+| Agents, skills, tools and health | Edit the layout in place |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/sessions-light.svg"><img alt="The Sessions tab" src="docs/images/aetop/sessions-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/layout-editor-light.svg"><img alt="The layout editor on the dashboard" src="docs/images/aetop/layout-editor-dark.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/add-panel-light.svg"><img alt="The layout editor adding a panel" src="docs/images/aetop/add-panel-dark.svg"></picture> |
+
+More in the [feature tour](docs/features.md).
 
 ## Install a release
 
@@ -144,6 +149,7 @@ When a plan has no 5 hour and weekly windows, the details window says so and sho
 
 | Page | Covers |
 | --- | --- |
+| [Feature tour](docs/features.md) | what the dashboard does, with pictures |
 | [Use the dashboard](docs/dashboard.md) | the screen, the keys, the layout editor and the marks |
 | [Set up](docs/setup.md) | what setup changes, uninstall, the telemetry receiver |
 | [Settings](docs/settings.md) | every `aetop config` key and its default |

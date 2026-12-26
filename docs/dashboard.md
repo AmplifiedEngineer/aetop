@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Use the dashboard
 
-Run `aetop`. Press `?` at any time for the full list of keys, and `q` to quit.
+Run `aetop`. Press `?` at any time for the full list of keys, and `q` to quit. For pictures of each part, see the [feature tour](features.md).
 
 ## What you see
 

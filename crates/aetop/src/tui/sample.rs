@@ -5,10 +5,14 @@
 //! working days with three models, hourly activity and a monthly budget. It
 //! is fixed arrays and arithmetic only, so every run gives the same events.
 
+use super::data::Data;
+use crate::aggregate::Group;
+use crate::conversation::{Conversation, Entry, Speaker};
 use crate::limits::store::{self, LimitRow};
 use crate::limits::LimitPeriod;
 use crate::limits_source::Sources;
-use crate::query::month_first_day;
+use crate::query::{month_first_day, AgentView, HealthView};
+use crate::telemetry_db::{Health, ToolStat};
 use crate::UsageEvent;
 
 const DAY: i64 = 86_400;
@@ -69,6 +73,7 @@ fn event(ts: i64, session: String, model: &str, repo: &str, cost: f64) -> UsageE
         model: model.into(),
         repo: repo.into(),
         branch: "main".into(),
+        agent: crate::harness::claude_code::ID.into(),
         input_tokens: (cost * INPUT_PER_USD) as u64,
         output_tokens: (cost * OUTPUT_PER_USD) as u64,
         cache_read_tokens: (cost * CACHE_READ_PER_USD) as u64,
@@ -118,6 +123,148 @@ pub(super) fn events(now: i64) -> Vec<UsageEvent> {
         ));
     }
     events
+}
+
+/// Name, requests and share of the month's spend.
+const AGENTS: [(&str, u64, f64); 5] = [
+    ("main", 412, 0.61),
+    ("Explore", 96, 0.14),
+    ("reviewer", 58, 0.13),
+    ("test-writer", 31, 0.08),
+    ("planner", 12, 0.04),
+];
+const SKILLS: [(&str, u64, f64); 5] = [
+    ("implement", 74, 0.24),
+    ("review", 41, 0.12),
+    ("plan", 22, 0.07),
+    ("debug", 17, 0.05),
+    ("commit", 38, 0.02),
+];
+/// Name, calls, failures, average and longest time in milliseconds.
+const TOOLS: [(&str, u64, u64, u64, u64); 7] = [
+    ("Bash", 1_284, 61, 4_200, 118_000),
+    ("Read", 1_120, 9, 38, 410),
+    ("Edit", 640, 22, 55, 620),
+    ("Grep", 388, 2, 120, 2_300),
+    ("Agent", 97, 3, 84_000, 412_000),
+    ("Write", 92, 1, 47, 380),
+    ("WebFetch", 41, 5, 2_900, 14_000),
+];
+/// Last month's calls next to this month's, in percent.
+const CALLS_BEFORE_PERCENT: u64 = 82;
+const SLOWER_BEFORE_PERCENT: u64 = 6;
+
+fn telemetry_groups(rows: &[(&str, u64, f64)], spend: f64) -> AgentView {
+    let rows: Vec<Group> = rows
+        .iter()
+        .map(|(name, requests, share)| {
+            let cost = spend * share;
+            Group {
+                key: name.to_string(),
+                messages: *requests,
+                input_tokens: (cost * INPUT_PER_USD) as u64,
+                output_tokens: (cost * OUTPUT_PER_USD) as u64,
+                cache_read_tokens: (cost * CACHE_READ_PER_USD) as u64,
+                cost_usd: cost,
+                ..Group::default()
+            }
+        })
+        .collect();
+    AgentView {
+        cost_usd: rows.iter().map(|g| g.cost_usd).sum(),
+        rows,
+        ..AgentView::default()
+    }
+}
+
+/// `slower` gives each tool an average time that much longer, in percent, times
+/// its place in the list.
+fn tools(percent: u64, slower: u64) -> Vec<ToolStat> {
+    let part = |n: u64| n * percent / 100;
+    TOOLS
+        .iter()
+        .zip(0..)
+        .map(
+            |((name, calls, failures, avg_ms, max_ms), place)| ToolStat {
+                name: name.to_string(),
+                calls: part(*calls),
+                transcript_calls: 0,
+                failures: part(*failures),
+                outcomes: part(*calls),
+                timed: part(*calls),
+                total_ms: part(*calls) * avg_ms * (100 + place * slower) / 100,
+                max_ms: *max_ms,
+            },
+        )
+        .collect()
+}
+
+fn health(percent: u64) -> Health {
+    let part = |n: u64| n * percent / 100;
+    let tools = tools(percent, 0);
+    Health {
+        requests: part(609),
+        api_ms: part(609) * 9_400,
+        errors: part(14),
+        retried: part(11),
+        tool_calls: tools.iter().map(|t| t.calls).sum(),
+        tool_failures: tools.iter().map(|t| t.failures).sum(),
+        tool_ms: tools.iter().map(|t| t.total_ms).sum(),
+        active_ms: part(68) * (HOUR as u64) * 1_000,
+        lines_changed: part(18_420),
+        commits: part(126),
+        pull_requests: part(34),
+    }
+}
+
+/// Fills in what `aetop setup` turns on: agents, skills, tools and health.
+pub(super) fn add_telemetry(data: &mut Data) {
+    let spend = data.totals.cost_usd;
+    data.agents = telemetry_groups(&AGENTS, spend);
+    data.skills = telemetry_groups(&SKILLS, spend);
+    data.health = HealthView {
+        tools: tools(100, 0),
+        tools_before: tools(CALLS_BEFORE_PERCENT, SLOWER_BEFORE_PERCENT),
+        now: health(100),
+        before: Some(health(CALLS_BEFORE_PERCENT)),
+    };
+    data.telemetry_rows = true;
+}
+
+/// What was said in one session, as seconds before `now`.
+pub(super) fn conversation(now: i64) -> Conversation {
+    let entries = [
+        (1_740, Speaker::You, "The login page logs people out after a refresh. Can you find out why and fix it?"),
+        (1_731, Speaker::Agent, "I will read how the session is stored, then reproduce the problem with a test."),
+        (1_728, Speaker::Tool, "Grep  refresh_token"),
+        (1_724, Speaker::Tool, "Read  src/auth/session.rs"),
+        (1_719, Speaker::Tool, "Read  src/auth/cookie.rs"),
+        (1_690, Speaker::Agent, "The cookie is written without a lifetime, so the browser drops it when the page reloads.\n\n    Cookie::build(\"session\", token).http_only(true)\n\nI will add a failing test first, then set the lifetime from the token."),
+        (1_655, Speaker::Tool, "Edit  tests/login.rs"),
+        (1_632, Speaker::Tool, "Bash  Run the login tests"),
+        (1_610, Speaker::Tool, "Edit  src/auth/cookie.rs"),
+        (1_584, Speaker::Tool, "Bash  Run the login tests"),
+        (1_560, Speaker::Agent, "Fixed. The session cookie now lives as long as its token, and the new test covers a refresh. All 48 tests pass."),
+        (900, Speaker::You, "Good. Does the admin page have the same problem?"),
+        (884, Speaker::Tool, "Grep  Cookie::build"),
+        (871, Speaker::Tool, "Read  src/admin/login.rs"),
+        (850, Speaker::Agent, "Yes, it builds the same cookie by hand. I moved both pages to one function, and the admin page has a test too."),
+        (300, Speaker::You, "Commit it and open a pull request."),
+        (288, Speaker::Tool, "Bash  Commit the fix"),
+        (270, Speaker::Tool, "Bash  Open the pull request"),
+        (20, Speaker::Agent, "The pull request is open and its checks are running."),
+    ];
+    Conversation {
+        agent: "Claude".to_string(),
+        entries: entries
+            .into_iter()
+            .map(|(ago, speaker, text)| Entry {
+                at: now - ago,
+                speaker,
+                text: text.to_string(),
+            })
+            .collect(),
+    }
 }
 
 /// The plan windows and the monthly budget a user of the pictures would have.
