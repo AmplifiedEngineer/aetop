@@ -1,50 +1,50 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│last 30 days Aug 5 to Sep 3, 2026  (no p╭┤ Help: keys by group ├─────────────────────────────────────────────────────╮                                        │
-│cost         ~$20.27 (estimated) │ No li│Navigation                                                                  │ set a monthly budget                   │
-│tokens        618.8K             │ Spend│1 to 6     Focus a panel by its number              all panels              │                                        │
-│messages          26             │      │Tab        Show the next tab                        all panels              │                                        │
-╰────────────────────────────────────────│Shift-Tab  Show the previous tab                    all panels              │────────────────────────────────────────╯
-╭─┤¹Spend per day, USD├─┤v view: total├──│F1 to F12  Show a tab by its number                 all panels              │────────────────────────────────────────╮
-│total $20.27  peak $6.01 on 08-25  avg $│]          Focus the next panel of the tab          all panels              │ 20.6K/day                              │
-│Thu 2026-09-03 today  $1.25  2 msgs  47.│[          Focus the previous panel of the tab      all panels              │  2 msgs                                │
-│ $8┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│Down, j    Select the next row                      tables                  │┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│
-│   │                                    │Up, k      Select the previous row                  tables                  │              █             █   █       │
-│   │                                    │PgDn       Move five rows down                      tables                  │┄┄┄┄┄┄┄┄┄┄┄┄┄┄█┄┄┄┄┄┄┄┄┄┄┄┄┄█┄┄┄█┄┄┄┄┄┄┄│
-│ $6┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│PgUp       Move five rows up                        tables                  │              █             █   █       │
-│   │                                    │Home, g    First row, or first day of a chart       tables, charts          │┄┄┄┄┄┄┄┄┄┄┄┄┄┄█┄┄┄┄┄┄┄┄┄┄┄┄┄█┄┄┄█┄┄┄┄┄┄┄│
-│ $4┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│End, G     Last row, or last day of a chart         tables, charts          │              █             █   █       │
-│   │                                    │Left, h    Move the chart cursor one bar back       charts                  │┄┄█┄█┄█┄█┄┄┄┄┄█┄█┄█┄┄┄█┄█┄┄┄█┄┄┄█┄┄┄┄┄┄┄│
-│   │                                    │Right, l   Move the chart cursor one bar forward    charts                  │  █ █ █ █     █ █ █   █ █   █   █       │
-│ $2┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄▄┄┄┄┄┄┄┄┄│                                                                            │┄┄█┄█┄█┄█┄┄┄┄┄█┄█┄█┄┄┄█┄█┄┄┄█┄┄┄█┄┄┄┄┄┄┄│
-│   │         ▇                 █   ▆    │Periods                                                                     │  █ █ █ █     █ █ █   █ █   █   █       │
-│ $0┤       ▂ █ ▁   █ ▁ ▆ ▄   ▃ █ ▁ █   ▁│W          Show last week                           all panels              │  █ █ █ █     █ █ █   █ █   █   █       │
-│           W T F S S M T W T F S S M T W│M          Show last month                          all panels              │T W T F S S M T W T F S S M T W T       │
-│           5   7   9   11  13  15  17  1│r          Cycle today, this week, this month, all  all panels              │  19  21  23  25  27  29  31  2 3       │
-╰────────────────────────────────────────│z          Switch between local time and UTC        all panels              │────────────────┤tokens low ■■■■■ high├─╯
-╭─┤³Models├──────────────────────────────│                                                                            │────────────────────────────────────────╮
-│name                                    │Views                                                                       │         msgs  tokens     cost▼ share   │
-│■ opus-5                                │v          Next view of the focused panel           Spend, Projects         │           10  238.0K    $11.85 ■■■■■···│
-│■ sonnet-5                              │t          Next color theme (off with NO_COLOR)     all panels              │            9  214.2K     $8.25 ■■■·····│
-│■ haiku-5                               │o          Mask the account email, and save it      all panels              │            7  166.6K     $0.17 ········│
-│                                        │p          Open the full screen Sessions list       all panels              │                                        │
-│                                        │e          Edit the tabs and the panels on each     all panels              │                                        │
-│                                        │?          Show this help                           all panels              │                                        │
-│                                        │i          Toggle every limit's figures and notes   header                  │                                        │
-│                                        │                                                                            │                                        │
-╰────────────────────────────────────────│Sorting                                                                     │────────────────────────────────────────╯
-╭─┤⁵Live sessions├───────────────────────│s          Sort by the next column                  tables                  │──────────────────────────────────┤UTC├─╮
-│state project                    model  │S          Reverse the sort order                   tables                  │model              msgs  tokens    cost▼│
-│live  alpha                      opus-5 │                                                                            │opus-5                2   47.6K    $1.25│
-│                                        │Filtering                                                                   │sonnet-5              1   23.8K    $1.25│
-│                                        │u, U       Next account; U shows all, or the newest all panels              │sonnet-5              1   23.8K    $0.55│
-│                                        │x          Next machine, then all machines          all panels              │opus-5                1   23.8K    $0.80│
-│                                        │/          Type a filter on any field               all panels              │sonnet-5              1   23.8K    $0.95│
-│                                        │Enter      Filter to selected row; again to undo    tables 3-6              │opus-5                1   23.8K    $1.40│
-│                                        │c          Clear the filter                         all panels              │sonnet-5              1   23.8K    $0.20│
-│                                        │                                                                            │opus-5                1   23.8K    $6.00│
-│                                        │Refresh                                                                     │haiku-5               1   23.8K    $0.01│
-│                                        │R, B       Read usage and budget limits now         all panels              │haiku-5               1   23.8K    $0.02│
-│                                        │b          Set the manual monthly budget            all panels              │opus-5                1   23.8K    $0.30│
-│                                        │X          Delete usage history, asks to confirm    all panels              │sonnet-5              1   23.8K    $0.70│
-╰────────────────────────────────────────╰┤ ↑/↓ j/k scroll, any other key closes ├────────────────────────────────────╯────────────────────────────────────────╯
- r range ? help q quit                                                                                                           updated 01:46:40 UTC, every 5s
+ AE  Agent Budget Dashboard                                                                                               last 30 days   Aug 5 to Sep 3   01:46
+
+╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ~$20.27              │ │ $1.25            │ │ No plan limit is known                                                                                         │
+│ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                                                                                │
+│ 618.8K tokens        │ │ 47.6K tokens     │ │                                                                                                                │
+╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Spend per d╭─ Help ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮────────────╮
+│ $10 ┄┄┄┄┄┄┄┄│                                                                                                                                   │┄┄┄┄┄┄┄┄┄┄┄ │
+│             │  Navigation                                                       Sorting                                                         │            │
+│             │  Tab        Focus the next panel of the tab                       s          Sort by the next column  tables                      │▃   ▃       │
+│             │  Shift-Tab  Focus the previous panel of the tab                   S          Reverse the sort order  tables                       │█   █       │
+│             │  1 to 9     Show a tab by its number, or F1 to F12                                                                                │█┄┄┄█┄┄┄┄┄┄ │
+│  $5 ┄┄┄┄┄┄┄┄│  ]          Show the next tab                                     Filtering                                                       │█   █       │
+│             │  [          Show the previous tab                                 u, U       Next account; U shows all, or the newest             │█   █       │
+│             │  Down, j    Select the next row  tables                           x          Next machine, then all machines                      │█┄┄┄█┄┄┄┄┄┄ │
+│             │  Up, k      Select the previous row  tables                       /          Type a filter on any field                           │█   █       │
+│             │  PgDn       Move five rows down  tables                           Enter      Filter to selected row; again to undo  tables        │█   █       │
+│  $0 ┄┄┄┄┄┄▂┄│  PgUp       Move five rows up  tables                             c          Clear the filter                                     │█┄┄┄█┄┄┄┄┄┄ │
+│           5 │  Home, g    First row, or first day of a chart  tables, charts                                                                    │  2 3       │
+│ total $20.27│  End, G     Last row, or last day of a chart  tables, charts      Refresh                                                         │g 20.6K/day │
+╰─────────────│  Left, h    Move the chart cursor one bar back  charts            R, B       Read usage and budget limits now                     │────────────╯
+              │  Right, l   Move the chart cursor one bar forward  charts         b          Set the manual monthly budget                        │
+╭─ Models ────│                                                                   X          Delete usage history, asks to confirm                │v projects ─╮
+│ model       │  Periods                                                                                                                          │hare        │
+│             │  W          Show last week                                        Quit                                                            │━━━━━━━━━━━ │
+│ ■ opus-5    │  M          Show last month                                       q, Esc     Quit                                                 │━━━━━━━━━━━ │
+│             │  r          Cycle today, this week, this month, all               Ctrl-C     Quit, also while typing a filter                     │━━━━━━━━━━━ │
+│ ■ sonnet-5  │  z          Switch between local time and UTC                                                                                     │            │
+│             │                                                                   Marks                                                           │            │
+│ ■ haiku-5   │  Views                                                            ~          Tools: count only, from transcripts                  │            │
+│             │  v          Next view of the focused panel  Spend, Projects                                                                       │            │
+╰─────────────│  t          Next color theme (off with NO_COLOR)                                                                                  │────────────╯
+              │  o          Mask the account email, and save it                                                                                   │
+╭─ Live sessio│  p          Open the full screen Sessions list                                                                                    │st 30 days ─╮
+│   project   │  e          Edit the tabs and the panels on each                                                                                  │ns    cost▼ │
+│             │  ?          Show this help                                                                                                        │6K    $1.25 │
+│ * alpha     │  i          Show the figures behind the boxes  boxes                                                                              │8K    $1.25 │
+│             │                                                                                                                                   │8K    $0.55 │
+│             │  any key closes                                                                                                                   │8K    $0.80 │
+│             ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯8K    $0.95 │
+│                                                                              │ │ Thu 08-27 s-6      alpha            opus-5               1   23.8K    $1.40 │
+│                                                                              │ │ Wed 08-26 s-7      beta             sonnet-5             1   23.8K    $0.20 │
+│                                                                              │ │ Tue 08-25 s-old    beta             opus-5               1   23.8K    $6.00 │
+│                                                                              │ │           s-8      gamma            haiku-5              1   23.8K    $0.01 │
+│                                                                              │ │ Sat 08-22 s-11     gamma            haiku-5              1   23.8K    $0.02 │
+╰──────────────────────────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────────────────────────╯
+
+ Tab panel    r range    v view    t theme    e layout    ? help    q quit                                                                 updated 01:46:40 UTC

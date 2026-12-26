@@ -19,6 +19,7 @@ pub mod dots;
 pub mod editor;
 pub mod editor_view;
 pub mod fmt;
+mod frame;
 pub mod icon;
 pub mod keys;
 pub mod layout;
@@ -39,6 +40,7 @@ pub mod sessions_view;
 #[cfg(test)]
 mod snapshots;
 pub mod sort;
+mod summary;
 pub mod theme;
 pub mod ui_state;
 pub mod view;
@@ -47,7 +49,10 @@ pub mod worker;
 use super::query::Range;
 use super::run::Paths;
 use app::{App, Effect};
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+};
+use ratatui::crossterm::execute;
 use serde_json::Value;
 use sessions_view::SessionsView;
 use std::path::Path;
@@ -151,10 +156,32 @@ pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> 
     crate::say::hold();
     let _pulse = crate::heartbeat::start_dashboard_pulse(paths);
     let mut terminal = ratatui::init();
+    release_mouse_on_panic();
     let result = event_loop(&mut terminal, paths, range, account_key);
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     crate::say::release();
     result.map_err(|e| format!("terminal error: {e}"))
+}
+
+/// Gives the mouse back to the terminal before the panic hook of ratatui, which
+/// restores everything else.
+fn release_mouse_on_panic() {
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(std::io::stdout(), DisableMouseCapture);
+        restore(info);
+    }));
+}
+
+/// Reads the mouse only while the layout editor is open, so text can be
+/// selected with it on every other screen.
+fn capture_mouse(on: bool) -> std::io::Result<()> {
+    if on {
+        execute!(std::io::stdout(), EnableMouseCapture)
+    } else {
+        execute!(std::io::stdout(), DisableMouseCapture)
+    }
 }
 
 fn event_loop(
@@ -213,7 +240,12 @@ fn event_loop(
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
     let mut drawn_at = 0;
+    let mut mouse = false;
     while !app.quit {
+        if mouse != app.editor.is_some() {
+            mouse = !mouse;
+            capture_mouse(mouse)?;
+        }
         let area = terminal.size().map(Into::into)?;
         dirty |= area != app.area;
         app.area = area;
@@ -269,6 +301,11 @@ fn event_loop(
                     }
                     Effect::None => {}
                 },
+                Event::Mouse(event) if sessions.view.is_none() => {
+                    if let Effect::SaveLayout(text) = app.mouse(event) {
+                        autosave.push(text);
+                    }
+                }
                 _ => {}
             }
         }

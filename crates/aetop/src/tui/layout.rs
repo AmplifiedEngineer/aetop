@@ -79,6 +79,29 @@ impl PanelId {
         }
     }
 
+    /// The name the layout editor shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            PanelId::Spend => "Spend",
+            PanelId::Tokens => "Tokens",
+            PanelId::Models => "Models",
+            PanelId::Breakdown => "Breakdown",
+            PanelId::Live => "Live sessions",
+            PanelId::Sessions => "Sessions",
+            PanelId::Projection => "Projection",
+            PanelId::Burnup => "Burn-up",
+            PanelId::Hourly => "Spend per hour",
+            PanelId::SpendTotal => "Total spend",
+            PanelId::SpendModel => "Spend by model",
+            PanelId::SpendDaily => "Cost per day",
+            PanelId::BreakdownProjects => "Projects",
+            PanelId::BreakdownAgents => "Agents",
+            PanelId::BreakdownSkills => "Skills",
+            PanelId::BreakdownTools => "Tools",
+            PanelId::BreakdownHealth => "Health",
+        }
+    }
+
     /// One line saying what the panel shows.
     pub fn describe(self) -> &'static str {
         match self {
@@ -147,6 +170,16 @@ impl PanelId {
         }
     }
 
+    /// How wide the panel is next to the others of its row. A chart of days
+    /// has the most bars, a table needs the least.
+    pub fn width_weight(self) -> u16 {
+        match self {
+            PanelId::Spend | PanelId::SpendTotal | PanelId::SpendModel | PanelId::Tokens => 5,
+            PanelId::Hourly => 4,
+            _ => 3,
+        }
+    }
+
     /// Whether the panel takes a cell of the grid. The retired projection word
     /// draws nothing, so it does not.
     pub fn has_cell(self) -> bool {
@@ -170,7 +203,7 @@ impl PanelId {
 }
 
 /// One tab: a name and its panels, top left to bottom right. `rows` holds the
-/// panel count of each row (1 or 2) for a tab the user arranged, and is `None`
+/// panel count of each row (1 to 3) for a tab the user arranged, and is `None`
 /// for an automatic tab whose grid is picked from the panel count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
@@ -195,7 +228,7 @@ pub fn auto_rows(n: usize) -> Vec<u8> {
 /// The most tabs, so the tab bar fits and each has a number key.
 pub const MAX_TABS: usize = 12;
 /// The most panels in one row of an arranged tab.
-pub const MAX_ROW_PANELS: usize = 2;
+pub const MAX_ROW_PANELS: usize = 3;
 /// The most rows in an arranged tab.
 pub const MAX_ROWS: usize = 4;
 /// The most panels the editor puts on one tab, automatic or arranged. An
@@ -222,19 +255,31 @@ impl Default for Layout {
             panels: panels.to_vec(),
             rows: None,
         };
-        // Cost per day and the burn-up, tokens and total cost, cost per model
-        // and the hourly cost, two panels in each row.
+        // What is being spent and how close the limits are, then who spends it.
         let charts = Tab {
-            rows: Some(vec![2, 2, 2]),
+            rows: Some(vec![2, 3]),
             ..tab(
                 "Charts",
                 &[
-                    PanelId::SpendDaily,
-                    PanelId::Burnup,
-                    PanelId::Tokens,
-                    PanelId::SpendTotal,
                     PanelId::SpendModel,
+                    PanelId::Burnup,
+                    PanelId::Models,
+                    PanelId::Live,
                     PanelId::Hourly,
+                ],
+            )
+        };
+        // The same figures as tables, with tokens and every session.
+        let numbers = Tab {
+            rows: Some(vec![2, 2, 1]),
+            ..tab(
+                "Numbers",
+                &[
+                    PanelId::Models,
+                    PanelId::SpendDaily,
+                    PanelId::Tokens,
+                    PanelId::Live,
+                    PanelId::Sessions,
                 ],
             )
         };
@@ -253,14 +298,7 @@ impl Default for Layout {
             )
         };
         Layout {
-            tabs: vec![
-                charts,
-                tab(
-                    "Numbers",
-                    &[PanelId::Models, PanelId::Live, PanelId::Sessions],
-                ),
-                breakdown,
-            ],
+            tabs: vec![charts, numbers, breakdown],
         }
     }
 }
@@ -285,9 +323,9 @@ impl Tab {
             })
             .collect::<Vec<_>>()
             .join(&ROW_SEPARATOR.to_string());
-        // One row of two has no `|` inside it, and without a mark it would read
-        // back as the automatic grid, which stacks two panels.
-        if rows.as_slice() == [2] {
+        // One row of several panels has no `|` inside it, and without a mark it
+        // would read back as the automatic grid, which stacks two panels.
+        if matches!(rows.as_slice(), [n] if *n > 1) {
             format!("{text}{ROW_SEPARATOR}")
         } else {
             text
@@ -400,7 +438,7 @@ impl Layout {
     }
 
     /// Reads `Name=panel,panel;Name=panel`. A `|` in the panel list starts a
-    /// new row of one or two panels: `Name=spend,tokens|burnup`. The error says
+    /// new row of one to three panels: `Name=spend,tokens|burnup`. The error says
     /// what is wrong.
     pub fn parse(text: &str) -> Result<Layout, String> {
         let mut tabs: Vec<Tab> = Vec::new();
@@ -543,6 +581,10 @@ mod tests {
 
         assert_eq!(words.len(), ALL.len());
         assert!(ALL.iter().all(|p| !p.describe().is_empty()));
+        let mut labels: Vec<&str> = ALL.iter().map(|p| p.label()).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), ALL.len());
     }
 
     #[test]
@@ -554,7 +596,7 @@ mod tests {
         assert_eq!(names, ["Charts", "Numbers", "Breakdown"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=spend.daily,burnup|tokens,spend.total|spend.model,hourly;Numbers=models,live,sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects";
+    const OWNER_DEFAULT: &str = "Charts=spend.model,burnup|models,live,hourly;Numbers=models,spend.daily|tokens,live|sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {
@@ -663,7 +705,10 @@ mod tests {
     #[test]
     fn rows_that_are_too_big_or_empty_are_refused_with_the_row_named() {
         for (bad, hint) in [
-            ("Charts=spend|tokens,models,live", "row 2 of `Charts` has 3"),
+            (
+                "Charts=spend|tokens,models,live,hourly",
+                "row 2 of `Charts` has 4",
+            ),
             ("Charts=spend||tokens", "row 2 of `Charts` is empty"),
             ("Charts=spend||", "row 2 of `Charts` is empty"),
             ("Charts=|spend", "row 1 of `Charts` is empty"),
@@ -711,35 +756,6 @@ mod tests {
         }
         let spaced = Layout::parse("Money = spend , models ; Live=live").unwrap();
         assert_eq!(spaced.to_text(), "Money=spend,models;Live=live");
-    }
-
-    #[test]
-    fn the_default_charts_tab_arranges_two_panels_per_row() {
-        // Arrange
-        let layout = Layout::default();
-
-        // Act
-        let charts = &layout.tabs[0];
-        let text = layout.to_text();
-
-        // Assert
-        assert_eq!(charts.rows, Some(vec![2, 2, 2]));
-        assert_eq!(
-            charts.panels,
-            [
-                PanelId::SpendDaily,
-                PanelId::Burnup,
-                PanelId::Tokens,
-                PanelId::SpendTotal,
-                PanelId::SpendModel,
-                PanelId::Hourly
-            ]
-        );
-        assert!(
-            text.starts_with("Charts=spend.daily,burnup|tokens,spend.total|spend.model,hourly;"),
-            "{text}"
-        );
-        assert_eq!(Layout::parse(&text).unwrap(), layout);
     }
 
     #[test]
@@ -812,20 +828,6 @@ mod tests {
         assert_eq!(layout.tabs[0].panels.len(), 9);
         assert_eq!(layout.to_text(), word_and_eight);
         assert!(Layout::parse(nine).unwrap_err().contains("4 rows"));
-    }
-
-    #[test]
-    fn the_default_numbers_tab_is_models_live_and_sessions() {
-        let layout = Layout::default();
-
-        let numbers = &layout.tabs[1];
-
-        assert_eq!(
-            numbers.panels,
-            [PanelId::Models, PanelId::Live, PanelId::Sessions]
-        );
-        assert_eq!(numbers.rows, None);
-        assert!(layout.to_text().contains("Numbers=models,live,sessions;"));
     }
 
     #[test]

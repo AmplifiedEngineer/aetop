@@ -30,6 +30,19 @@ fn grouped(n: u64) -> String {
     out
 }
 
+/// `Aug 31` from a date that starts `YYYY-MM-DD`.
+pub fn month_day(iso: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let part = |from: usize| {
+        iso.get(from..from + 2)
+            .and_then(|p| p.parse::<usize>().ok())
+    };
+    let month = part(5).unwrap_or(1).clamp(1, MONTHS.len());
+    format!("{} {}", MONTHS[month - 1], part(8).unwrap_or(1))
+}
+
 /// `950`, `1.2K`, `3.4M`, `5.6B`.
 pub fn compact(n: u64) -> String {
     const UNITS: [(u64, &str); 3] = [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")];

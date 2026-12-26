@@ -177,15 +177,25 @@ fn budget(app: &mut App) {
     app.budget_popup = Some(super::budget_popup::BudgetPopup::default());
 }
 
+fn details(app: &mut App) {
+    charts(app);
+    app.details = true;
+}
+
 const VIEWS: &[View] = &[
     View {
+        stem: "details",
+        label: "AE Agent Budget Dashboard details window: this month against last month, and every limit with its figures",
+        setup: details,
+    },
+    View {
         stem: "charts",
-        label: "AE Agent Budget Dashboard Charts tab: spend per day, burn-up, tokens per day, total spend, spend per day by model and spend per hour",
+        label: "AE Agent Budget Dashboard Charts tab: spend per day by model, burn-up, models, live sessions and spend per hour",
         setup: charts,
     },
     View {
         stem: "numbers",
-        label: "AE Agent Budget Dashboard Numbers tab: models, live sessions and sessions per day, with the budget in the header",
+        label: "AE Agent Budget Dashboard Numbers tab: models, cost per day, tokens per day, live sessions and sessions per day",
         setup: numbers,
     },
     View {
@@ -200,7 +210,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "layout-editor",
-        label: "AE Agent Budget Dashboard layout editor over the Charts tab, for arranging tabs and panels",
+        label: "AE Agent Budget Dashboard layout editor on the Charts tab, with one panel selected and the keys that move it",
         setup: layout_editor,
     },
     View {
@@ -221,10 +231,10 @@ fn shots() -> Vec<Shot> {
         setup: charts,
     }];
     for view in VIEWS {
-        for theme in [Theme::Dark, Theme::Light] {
+        for (ground, theme) in [("dark", Theme::Standard), ("light", Theme::Light)] {
             all.push(Shot {
-                file: format!("aetop/{}-{}.svg", view.stem, theme.name()),
-                label: format!("{}, sample data, {} theme", view.label, theme.name()),
+                file: format!("aetop/{}-{ground}.svg", view.stem),
+                label: format!("{}, sample data, {ground} theme", view.label),
                 theme,
                 range: Range::CurrentMonth,
                 setup: view.setup,

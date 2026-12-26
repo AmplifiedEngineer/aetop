@@ -1,192 +1,218 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The layout editor window: the edited tab drawn as a map of its rows, or the
-//! picker for adding a panel, over the screen.
+//! The layout editor on the dashboard itself. The panels stay where they are,
+//! with their real figures, so every change shows its result at once. The
+//! controls take the place of the boxes above the panels, which keeps each
+//! panel at the size it has without the editor.
 
-use super::arrange;
+use super::arrange::Zone;
 use super::editor::Editor;
+use super::frame;
 use super::icon::{Cue, Icon};
+use super::layout::PanelId;
 use super::theme::Palette;
-use ratatui::layout::Rect;
+use super::view::Hidden;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-/// Lines for the map or the picker, so the window keeps its size.
-const BODY_LINES: usize = 9;
-/// Picker lines shown at once, under its heading.
-const PICKER_LINES: usize = BODY_LINES - 1;
-/// Tab line, rename line, body, description, message, three key lines and the two border lines.
-const WINDOW_LINES: u16 = (BODY_LINES + 9) as u16;
+type Keys = [(&'static str, &'static str)];
 
-pub fn render(frame: &mut Frame, area: Rect, ed: &Editor, pal: &Palette, icon: Icon) {
-    let width = area.width.saturating_sub(2).min(78);
-    let height = WINDOW_LINES.min(area.height.saturating_sub(2));
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    let accent = Style::default()
+const PANEL_KEYS: &Keys = &[
+    ("arrows", "select"),
+    ("Shift+arrows", "move"),
+    ("f", "split or join row"),
+    ("a", "add"),
+    ("d", "remove"),
+];
+const TAB_KEYS: &Keys = &[
+    ("Tab", "next tab"),
+    ("n", "new"),
+    ("r", "rename"),
+    ("x", "delete"),
+    ("< >", "reorder"),
+];
+const ADD_KEYS: &Keys = &[
+    ("arrows", "try another"),
+    ("Enter", "keep"),
+    ("Esc", "cancel"),
+];
+const DONE_KEYS: &Keys = &[("Esc", "done"), ("u", "undo"), ("R", "reset")];
+/// The characters the edge of a panel is made of.
+const EDGES: [&str; 6] = [
+    "\u{2500}", "\u{2502}", "\u{256d}", "\u{256e}", "\u{256f}", "\u{2570}",
+];
+
+fn accent(pal: &Palette) -> Style {
+    Style::default()
         .fg(pal.color(pal.hi))
-        .add_modifier(Modifier::BOLD);
-    let plain = Style::default().fg(pal.color(pal.fg));
-    let inner = usize::from(width).saturating_sub(2);
-    let mut lines = vec![tab_line(ed, inner, accent, plain)];
-    lines.push(match &ed.rename {
-        Some(name) => Line::styled(
-            format!(" New name: {name}_   enter apply   esc cancel"),
-            accent,
-        ),
-        None => Line::raw(""),
-    });
-    let mut body = match ed.picker {
-        Some(at) => picker_lines(ed, at, accent, plain),
-        None => map_lines(ed, inner, accent, plain),
-    };
-    body.resize(BODY_LINES, Line::raw(""));
-    lines.extend(body);
-    lines.push(Line::styled(
-        format!(" {}", describe_cursor(ed)),
-        Style::default().fg(pal.color(pal.graph_text)),
-    ));
-    lines.push(match &ed.message {
-        _ if ed.confirm_reset => Line::styled(
-            " Reset layout and view settings to the defaults? [y/N]",
-            accent,
-        ),
-        Some(m) => Line::styled(
-            format!(" {}{m}", icon.mark(Cue::Alert)),
-            Style::default()
-                .fg(pal.color(pal.error))
-                .add_modifier(Modifier::BOLD),
-        ),
-        None => Line::raw(""),
-    });
-    for keys in [
-        " Left/Right tab   h/l j/k move cursor   H/J/K/L move panel   f width",
-        " a add   d remove   u undo   < > move tab   n new   x delete   r rename",
-        " R reset   esc or q close   changes are saved as you make them",
-    ] {
-        lines.push(Line::styled(keys, plain));
-    }
-    let edge = Style::default().fg(pal.color(pal.hi));
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::styled(
-            "\u{2524} Layout: tabs and panels \u{251c}",
-            edge,
-        ));
-    frame.render_widget(Clear, rect);
-    frame.render_widget(Paragraph::new(lines).block(block), rect);
+        .add_modifier(Modifier::BOLD)
 }
 
-fn tab_line(ed: &Editor, inner: usize, accent: Style, plain: Style) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
-    let full: usize = ed
-        .layout
-        .tabs
-        .iter()
-        .map(|t| t.name.chars().count() + 2)
-        .sum();
-    let names = full < inner.saturating_sub(2);
-    for (i, tab) in ed.layout.tabs.iter().enumerate() {
-        let shown = if names || i == ed.tab {
-            format!(" {} ", tab.name)
-        } else {
-            format!(" {} ", i + 1)
-        };
-        spans.push(if i == ed.tab {
-            Span::styled(shown, accent.add_modifier(Modifier::UNDERLINED))
-        } else {
-            Span::styled(shown, plain)
-        });
+/// The controls: what is selected or asked, then the keys.
+pub(super) fn controls(screen: &mut Frame, area: Rect, ed: &Editor, pal: &Palette, icon: Icon) {
+    let (title, note) = match ed.picker() {
+        Some(_) => ("Add a panel", "shown below as it will look"),
+        None => ("Edit layout", "or drag a panel with the mouse"),
+    };
+    let block = frame::panel(pal, area, title, vec![frame::dim(pal, note)], true);
+    let width = usize::from(block.inner(area).width);
+    let mut lines = vec![status(ed, pal, icon)];
+    match ed.picker() {
+        Some(at) => {
+            lines.push(choices(ed, at, pal, width));
+            lines.push(frame::key_line(pal, pal.hi, ADD_KEYS));
+        }
+        None => {
+            lines.push(frame::key_line(pal, pal.hi, PANEL_KEYS));
+            lines.push(frame::key_line(pal, pal.hi, TAB_KEYS));
+        }
     }
+    screen.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// A question, a refusal, what a drop would do, or the selected panel.
+fn status(ed: &Editor, pal: &Palette, icon: Icon) -> Line<'static> {
+    if let Some(name) = &ed.rename {
+        let refused = ed.message.as_ref().map(|why| format!("{why}. "));
+        return Line::styled(
+            format!(
+                "{}New name: {name}_   Enter apply   Esc cancel",
+                refused.unwrap_or_default()
+            ),
+            accent(pal),
+        );
+    }
+    if ed.confirm_reset {
+        return Line::styled(
+            "Reset layout and view settings to the defaults? [y/N]",
+            accent(pal),
+        );
+    }
+    if let Some(why) = &ed.message {
+        let alarm = Style::default()
+            .fg(pal.color(pal.error))
+            .add_modifier(Modifier::BOLD);
+        return Line::styled(format!("{}{why}", icon.mark(Cue::Alert)), alarm);
+    }
+    let name = |slot: usize| ed.panel(slot).map_or("", PanelId::label);
+    if let Some((to, zone)) = ed.drop_target() {
+        let what = match zone {
+            Zone::Swap => format!("swaps with {}", name(to)),
+            Zone::Left => format!("goes left of {}", name(to)),
+            Zone::Right => format!("goes right of {}", name(to)),
+            Zone::Above => format!("gets a row above {}", name(to)),
+            Zone::Below => format!("gets a row below {}", name(to)),
+        };
+        return Line::styled(format!("{} {what}", name(ed.slot)), accent(pal));
+    }
+    let Some(panel) = ed.panel(ed.slot) else {
+        return Line::raw("");
+    };
+    let mut spans = vec![Span::styled(panel.label(), accent(pal)), Span::raw("  ")];
+    spans.push(Span::raw(panel.describe()));
     Line::from(spans)
 }
 
-/// What the panel under the cursor shows.
-fn describe_cursor(ed: &Editor) -> String {
-    ed.layout
-        .tabs
-        .get(ed.tab)
-        .and_then(|t| t.panels.get(ed.slot))
-        .map_or(String::new(), |p| format!("{}: {}", p.word(), p.describe()))
-}
-
-/// One line per row of the tab, panels side by side as the screen draws them.
-/// The retired word, which no row holds, comes first. The cursor cell is bold
-/// and starts with `>`, so it shows without color.
-fn map_lines(ed: &Editor, inner: usize, accent: Style, plain: Style) -> Vec<Line<'static>> {
-    let Some(tab) = ed.layout.tabs.get(ed.tab) else {
-        return Vec::new();
+/// The panels the tab does not show on one line, from the first that lets the
+/// chosen one fit.
+fn choices(ed: &Editor, at: usize, pal: &Palette, width: usize) -> Line<'static> {
+    let names: Vec<String> = ed
+        .available()
+        .iter()
+        .map(|id| format!(" {} ", id.label()))
+        .collect();
+    let end = (at + 1).min(names.len());
+    let start = (0..end)
+        .find(|from| names[*from..end].iter().map(String::len).sum::<usize>() <= width)
+        .unwrap_or(0);
+    let chosen = if pal.mono {
+        Style::default().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::default()
+            .fg(pal.color(pal.on_hi))
+            .bg(pal.color(pal.hi))
     };
-    let total = inner.saturating_sub(2);
-    let rows = arrange::grid(tab);
-    let drawn: Vec<usize> = rows.iter().flatten().copied().collect();
-    let strip = (0..tab.panels.len()).filter(|i| !drawn.contains(i));
-    let line = |slots: &[usize]| {
-        let count = slots.len();
-        let mut spans = vec![Span::raw(" ")];
-        for (col, slot) in slots.iter().enumerate() {
-            let width = if col + 1 < count {
-                total / count
-            } else {
-                total - total / count * (count - 1)
-            };
-            let selected = *slot == ed.slot;
-            let word = tab.panels.get(*slot).map_or("", |p| p.word());
-            spans.push(Span::styled(
-                cell(word, selected, width),
-                if selected { accent } else { plain },
-            ));
-        }
-        Line::from(spans)
-    };
-    strip
-        .map(|i| line(&[i]))
-        .chain(rows.iter().map(|slots| line(slots)))
-        .collect()
-}
-
-/// `[> word    ]` padded or cut to `width` columns.
-fn cell(word: &str, selected: bool, width: usize) -> String {
-    let marker = if selected { '>' } else { ' ' };
-    let room = width.saturating_sub(2);
-    let body: String = format!("{marker} {word}").chars().take(room).collect();
-    format!("[{body:<room$}]")
-}
-
-/// The panels the tab does not show, the chosen one marked, scrolled to keep it in view.
-fn picker_lines(ed: &Editor, at: usize, accent: Style, plain: Style) -> Vec<Line<'static>> {
-    let choices = ed.available();
-    let at = at.min(choices.len().saturating_sub(1));
-    let start = (at + 1).saturating_sub(PICKER_LINES);
-    let after = ed
-        .layout
-        .tabs
-        .get(ed.tab)
-        .and_then(|t| t.panels.get(arrange::insert_point(t).checked_sub(1)?))
-        .map_or("", |p| p.word());
-    let mut lines = vec![Line::styled(
-        format!(" Add after {after}   enter add   esc back   j/k choose"),
-        accent,
-    )];
-    lines.extend(
-        choices
-            .iter()
+    let dim = Style::default().fg(pal.color(pal.inactive));
+    Line::from(
+        names
+            .into_iter()
             .enumerate()
             .skip(start)
-            .take(PICKER_LINES)
-            .map(|(i, id)| {
-                let pointer = if i == at { ">" } else { " " };
-                let text = format!(" {pointer} {:<18} {}", id.word(), id.describe());
-                Line::styled(text, if i == at { accent } else { plain })
-            }),
+            .map(|(i, name)| Span::styled(name, if i == at { chosen } else { dim }))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The panels as plain frames that say what each one shows, for a screen with
+/// no figures to draw.
+pub(super) fn placeholders(screen: &mut Frame, panels: &[(PanelId, Rect)], pal: &Palette) {
+    for (id, rect) in panels {
+        let block = frame::panel(pal, *rect, id.label(), Vec::new(), false);
+        let text = Line::from(frame::dim(pal, id.describe()));
+        screen.render_widget(Paragraph::new(text).block(block), *rect);
+    }
+}
+
+/// Marks the selected panel on the dashboard and, during a drag, the place the
+/// panel would take.
+pub(super) fn marks(screen: &mut Frame, panels: &[(PanelId, Rect)], ed: &Editor, pal: &Palette) {
+    let selected = ed.panel(ed.slot);
+    for (id, rect) in panels {
+        outline(screen, *rect, pal, selected == Some(*id));
+    }
+    let Some((to, zone)) = ed.drop_target() else {
+        return;
+    };
+    let target = ed.panel(to);
+    let Some((_, rect)) = panels.iter().find(|(id, _)| Some(*id) == target) else {
+        return;
+    };
+    let ground = if pal.mono {
+        Style::default().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::default()
+            .fg(pal.color(pal.on_hi))
+            .bg(pal.color(pal.hi))
+    };
+    screen.buffer_mut().set_style(zone.part_of(*rect), ground);
+}
+
+/// Colors the edge of one panel: the accent for the selected one. Without
+/// color its top row is reversed instead.
+fn outline(screen: &mut Frame, rect: Rect, pal: &Palette, selected: bool) {
+    let ink = pal.color(if selected { pal.hi } else { pal.border });
+    let inside = Rect::new(
+        rect.x + 1,
+        rect.y + 1,
+        rect.width.saturating_sub(2),
+        rect.height.saturating_sub(2),
     );
-    lines
+    let buf = screen.buffer_mut();
+    for at in rect.positions().filter(|p: &Position| !inside.contains(*p)) {
+        let cell = &mut buf[at];
+        if EDGES.contains(&cell.symbol()) {
+            cell.fg = ink;
+        }
+        if pal.mono && at.y == rect.y {
+            cell.modifier.set(Modifier::REVERSED, selected);
+        }
+    }
+}
+
+/// The last row while the editor is open.
+pub(super) fn footer(pal: &Palette, width: u16, hidden: Option<Hidden>) -> Line<'static> {
+    let mut line = frame::key_line(pal, pal.hi, DONE_KEYS);
+    line.spans.insert(0, Span::raw(" "));
+    let note = match hidden {
+        Some(h) => format!("{} hidden, {} rows show all ", h.count, h.needs_height),
+        None => "changes are saved as you make them ".to_string(),
+    };
+    let gap = usize::from(width).saturating_sub(line.width() + note.chars().count());
+    line.spans.push(Span::raw(" ".repeat(gap)));
+    line.spans.extend(frame::dim(pal, note));
+    line
 }

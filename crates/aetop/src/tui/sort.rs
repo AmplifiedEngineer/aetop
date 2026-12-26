@@ -36,13 +36,6 @@ impl Panel {
         PANELS.iter().position(|p| *p == self).unwrap_or(0)
     }
 
-    /// The key that focuses this panel, shown as a superscript in its title.
-    pub fn hint(self) -> &'static str {
-        [
-            "\u{b9}", "\u{b2}", "\u{b3}", "\u{2074}", "\u{2075}", "\u{2076}",
-        ][self.index()]
-    }
-
     /// Whether the panel is a chart, which the left and right keys move a
     /// cursor along.
     pub fn is_chart(self) -> bool {
@@ -418,11 +411,5 @@ mod tests {
         assert_eq!(ids(Sort::new(6, false)), ["b", "c", "a", "d"]);
         assert_eq!(ids(Sort::new(4, true)), ["c", "b", "a", "d"]);
         assert_eq!(ids(Sort::new(1, false)), ["b", "c", "a", "d"]);
-    }
-
-    #[test]
-    fn every_panel_has_a_hint() {
-        let hints: Vec<&str> = PANELS.iter().map(|p| p.hint()).collect();
-        assert_eq!(hints, ["¹", "²", "³", "⁴", "⁵", "⁶"]);
     }
 }

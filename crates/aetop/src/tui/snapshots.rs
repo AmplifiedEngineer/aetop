@@ -12,6 +12,7 @@ use super::app::App;
 use super::data::Data;
 use super::data::LimitsView;
 use super::icon::Icon;
+use super::layout::PanelId;
 use super::sort::Panel;
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
@@ -160,18 +161,18 @@ fn the_help_window_at_three_sizes() {
 #[test]
 fn the_title_names_the_machine_for_each_choice() {
     for (name, key, shown) in [
-        ("title_machine_this", Some("me"), "work, laptop"),
-        ("title_machine_other", Some("b2c3d4e5"), "work, b2c3d4e5"),
-        ("title_machine_all", None, "work, all machines"),
+        ("title_machine_this", Some("me"), "work   laptop"),
+        ("title_machine_other", Some("b2c3d4e5"), "work   b2c3d4e5"),
+        ("title_machine_all", None, "work   all machines"),
     ] {
         let mut a = app(Theme::Standard);
         if let Some(d) = a.data.as_mut() {
             d.accounts.shown = "work".to_string();
             d.machines.key = key.map(String::from);
             d.machines.local = "me".to_string();
-            d.machines.shown = shown.rsplit(", ").next().unwrap().to_string();
+            d.machines.shown = shown.rsplit("   ").next().unwrap().to_string();
         }
-        let screen = draw(&a, 100, 30);
+        let screen = draw(&a, 160, 30);
         let title: Vec<&str> = screen.lines().take(3).collect();
         assert!(title.join("\n").contains(shown), "{name}: {title:?}");
         check(name, &(title.join("\n") + "\n"));
@@ -258,20 +259,20 @@ fn the_daily_table_at_100x30() {
 fn a_model_wears_the_same_color_in_the_table_and_the_stacked_bars() {
     use crate::tui::app::SpendView;
     let a = with_spend_view(Theme::Standard, SpendView::ByModel);
-    let buf = buffer(&a, 100, 40);
-    let p = panels_at(40);
+    let buf = buffer(&a, 100, 30);
+    let (spend, models) = (panel(PanelId::Spend), panel(PanelId::Models));
     let data = a.data.as_ref().unwrap();
     let pal = Theme::Standard.palette(ColorDepth::True);
     // The Models panel is sorted by cost: opus, sonnet, haiku.
     let rows: Vec<Color> = (0..3)
-        .map(|i| buf[(p.models.x + 1, p.models.y + 2 + i)].fg)
+        .map(|i| buf[(models.x + 2, models.y + 2 + i)].fg)
         .collect();
     for (i, model) in ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5"]
         .iter()
         .enumerate()
     {
         assert_eq!(
-            buf[(p.models.x + 1, p.models.y + 2 + i as u16)].symbol(),
+            buf[(models.x + 2, models.y + 2 + i as u16)].symbol(),
             "\u{25a0}"
         );
         assert_eq!(
@@ -280,8 +281,8 @@ fn a_model_wears_the_same_color_in_the_table_and_the_stacked_bars() {
             "{model}"
         );
     }
-    let bars: std::collections::BTreeSet<String> = (p.spend.y + 1..p.spend.y + p.spend.height - 1)
-        .flat_map(|y| (p.spend.x + 1..p.spend.x + p.spend.width - 1).map(move |x| (x, y)))
+    let bars: std::collections::BTreeSet<String> = (spend.y + 1..spend.y + spend.height - 1)
+        .flat_map(|y| (spend.x + 1..spend.x + spend.width - 1).map(move |x| (x, y)))
         .filter(|(x, y)| {
             ('\u{2581}'..='\u{2588}')
                 .contains(&buf[(*x, *y)].symbol().chars().next().unwrap_or(' '))
@@ -300,9 +301,9 @@ fn a_model_wears_the_same_color_in_the_table_and_the_stacked_bars() {
             "{color:?} not in {bars:?}"
         );
     }
-    // The legend in the bottom border names them with the same swatches.
-    let legend_row = p.spend.y + p.spend.height - 1;
-    let legend: String = (p.spend.x..p.spend.x + p.spend.width)
+    // The legend at the foot names them with the same swatches.
+    let legend_row = spend.y + spend.height - 2;
+    let legend: String = (spend.x..spend.x + spend.width)
         .map(|x| buf[(x, legend_row)].symbol())
         .collect();
     assert!(
@@ -316,26 +317,25 @@ fn the_daily_table_marks_today_and_the_peak_day() {
     use crate::tui::app::SpendView;
     let mut a = with_spend_view(Theme::Standard, SpendView::Daily);
     let buf = buffer(&a, 100, 30);
-    let p = panels();
+    let spend = panel(PanelId::Spend);
+    let pal = Theme::Standard.palette(ColorDepth::True);
     // Newest first, so today is the first row.
-    let today = &buf[(p.spend.x + 2, p.spend.y + 2)];
-    let hi = rgb(0x56, 0xb4, 0xe9);
+    let today = &buf[(spend.x + 2, spend.y + 2)];
+    let hi = pal.color(pal.hi);
     assert_eq!(today.fg, hi);
-    assert!(today
-        .modifier
-        .contains(ratatui::style::Modifier::UNDERLINED));
+    assert!(today.modifier.contains(ratatui::style::Modifier::BOLD));
     // By cost, the peak day ($6.01) is the first row.
     a.sorts[Panel::Spend.index()] = crate::tui::sort::Sort::new(3, true);
     let buf = buffer(&a, 100, 30);
-    let peak_row = (p.spend.y + 2..p.spend.y + p.spend.height - 1)
+    let peak_row = (spend.y + 2..spend.y + spend.height - 1)
         .find(|y| {
-            let row: String = (p.spend.x..p.spend.x + p.spend.width)
+            let row: String = (spend.x..spend.x + spend.width)
                 .map(|x| buf[(x, *y)].symbol())
                 .collect();
             row.contains("$6.01")
         })
         .expect("the peak day is in the table");
-    assert_eq!(buf[(p.spend.x + 2, peak_row)].fg, rgb(0xe6, 0x9f, 0x00));
+    assert_eq!(buf[(spend.x + 2, peak_row)].fg, pal.color(pal.warn));
 }
 
 fn with_limits(a: App, readings: &[LimitRow], budgets: &[(LimitPeriod, f64)], range: Range) -> App {
@@ -376,7 +376,7 @@ fn plan_readings() -> Vec<LimitRow> {
 }
 
 #[test]
-fn the_header_shows_the_plan_windows_and_their_source() {
+fn the_boxes_show_the_plan_windows() {
     let a = with_limits(
         app(Theme::Standard),
         &plan_readings(),
@@ -384,9 +384,8 @@ fn the_header_shows_the_plan_windows_and_their_source() {
         Range::ThisWeek(WeekStart::Monday),
     );
     let text = draw(&a, 100, 36);
-    assert!(text.contains("5 hour"));
-    assert!(text.contains("hits it in 2h 0m"));
-    assert!(text.contains("7 day"));
+    assert!(text.contains("5 hour limit") && text.contains("Weekly limit"));
+    assert!(text.contains("pace 125%"));
     check("budget_measured_100x36", &text);
 }
 
@@ -399,7 +398,7 @@ fn the_header_shows_a_manual_limit_and_says_so() {
         Range::CurrentMonth,
     );
     let text = draw(&a, 160, 50);
-    assert!(text.contains("manual, local"));
+    assert!(text.contains("Monthly budget") && text.contains("Weekly budget"));
     assert!(text.contains("Spend"));
     check("budget_manual_160x50", &text);
 }
@@ -408,7 +407,7 @@ fn the_header_shows_a_manual_limit_and_says_so() {
 fn the_header_says_how_to_set_a_limit_when_none_is_known() {
     let text = draw(&app(Theme::Standard), 100, 36);
     check("budget_unknown_100x36", &text);
-    assert!(text.contains("No limit"));
+    assert!(text.contains("No plan limit is known"));
     assert!(text.contains("press b to set a monthly budget"));
 }
 
@@ -433,12 +432,12 @@ fn the_state_wears_the_error_color_when_the_limit_will_be_exceeded() {
     let buf = buffer(&a, 100, 36);
     let row = draw(&a, 100, 36)
         .lines()
-        .position(|l| l.contains("hits"))
-        .expect("the first limit row says when it is hit") as u16;
+        .position(|l| l.contains("pace 125%"))
+        .expect("the first limit row says where the pace ends") as u16;
     let cells: Vec<&str> = (0..100).map(|x| buf[(x, row)].symbol()).collect();
     let at = cells
         .windows(4)
-        .position(|w| w.concat() == "hits")
+        .position(|w| w.concat() == "pace")
         .expect("the state is on the first limit row");
     let pal = Theme::Standard.palette(ColorDepth::True);
     assert_eq!(buf[(at as u16, row)].fg, pal.color(pal.error));
@@ -460,17 +459,19 @@ fn the_theme_changes_color_not_text() {
     let dark = draw(&app(Theme::Dark), 100, 30);
     let light = draw(&app(Theme::Light), 100, 30);
     let mono = draw(&app(Theme::Mono), 100, 30);
-    // Only the footer differs: it names the theme.
     // Only the footer, which names the theme, and the legend, which the mono
     // theme leaves out, differ.
-    let legend_row = usize::from(panels().spend.bottom() - 1);
+    let legend_row = usize::from(panel(PanelId::Spend).bottom() - 2);
     let body = |s: &str| {
         s.lines()
             .enumerate()
             .take(29)
             .filter(|(i, _)| *i != legend_row)
-            // The models wear patterns, not colors, in mono.
-            .map(|(_, l)| l.replace(crate::tui::chart::PATTERNS, "\u{25a0}"))
+            // Without color the models wear patterns and an empty meter is thin.
+            .map(|(_, l)| {
+                l.replace(crate::tui::chart::PATTERNS, "\u{25a0}")
+                    .replace(crate::tui::panels::METER_THIN, crate::tui::panels::METER)
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -485,144 +486,74 @@ fn buffer(app: &App, width: u16, height: u16) -> Buffer {
     terminal.backend().buffer().clone()
 }
 
-fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::Rgb(r, g, b)
+#[test]
+fn the_default_theme_paints_its_own_ground_everywhere() {
+    let pal = Theme::Standard.palette(ColorDepth::True);
+    let buf = buffer(&app(Theme::Standard), 100, 30);
+    let grounds = [pal.bg, pal.sel_bg, pal.hi].map(|ink| pal.color(ink));
+    assert!(buf.content().iter().all(|c| grounds.contains(&c.bg)));
 }
 
-/// The first cell on `row` whose symbol is `symbol`.
-fn find(buf: &Buffer, symbol: &str, row: u16) -> (u16, u16) {
-    let x = (0..buf.area.width)
-        .find(|x| buf[(*x, row)].symbol() == symbol)
-        .unwrap_or_else(|| panic!("no {symbol} on row {row}"));
-    (x, row)
+/// The place of a panel of the sample screen.
+fn panel(id: PanelId) -> ratatui::layout::Rect {
+    let a = app(Theme::Standard);
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), id).unwrap()
 }
 
 #[test]
-fn the_default_theme_paints_a_black_ground_and_gray_text() {
-    let buf = buffer(&app(Theme::Standard), 100, 30);
-    // Every cell has the black ground.
-    assert!(buf.content().iter().all(|c| c.bg == rgb(0, 0, 0)
-        || c.bg == rgb(0x1f, 0x4e, 0x79)
-        || c.bg == rgb(0x56, 0xb4, 0xe9)));
-    // The header's totals use the main text color.
-    let (x, y) = find(&buf, "$", 2);
-    assert_eq!(buf[(x, y)].fg, rgb(0xcc, 0xcc, 0xcc));
-}
-
-#[test]
-fn footer_and_header_text_use_the_main_text_color_not_the_dim_graph_color() {
-    let buf = buffer(&app(Theme::Standard), 100, 30);
-    let area = buf.area;
-    for y in [area.bottom() - 1, 1] {
-        for x in area.left()..area.right() {
-            let cell = &buf[(x, y)];
-            if cell.symbol().trim().is_empty() {
-                continue;
-            }
-            assert_ne!(cell.fg, rgb(0x60, 0x60, 0x60), "dim text at {x},{y}");
+fn every_panel_wears_the_same_quiet_edge_and_only_the_focused_one_the_accent() {
+    let a = app(Theme::Standard);
+    let pal = Theme::Standard.palette(ColorDepth::True);
+    let buf = buffer(&a, 100, 30);
+    for id in a.tab_ids() {
+        let r = panel(*id);
+        let ink = if a.focus_slot() == Some(*id) {
+            pal.hi
+        } else {
+            pal.border
+        };
+        for (x, y, corner) in [
+            (r.x, r.y, "\u{256d}"),
+            (r.right() - 1, r.y, "\u{256e}"),
+            (r.x, r.bottom() - 1, "\u{2570}"),
+            (r.right() - 1, r.bottom() - 1, "\u{256f}"),
+        ] {
+            assert_eq!(buf[(x, y)].symbol(), corner, "{id:?}");
+            assert_eq!(buf[(x, y)].fg, pal.color(ink), "{id:?}");
         }
     }
-}
-
-fn panels() -> crate::tui::view::Panels {
-    panels_at(30)
-}
-
-fn panels_at(height: u16) -> crate::tui::view::Panels {
-    let header = crate::tui::view::header_height(&app(Theme::Standard), 100);
-    crate::tui::view::layout(ratatui::layout::Rect::new(0, 0, 100, height), header)
-}
-
-#[test]
-fn each_box_has_its_own_outline_color() {
-    let buf = buffer(&app(Theme::Standard), 100, 30);
-    let p = panels();
-    let corner = |r: ratatui::layout::Rect| {
-        assert_eq!(
-            buf[(r.x, r.y)].symbol(),
-            "\u{256d}",
-            "rounded corner at {r:?}"
-        );
-        buf[(r.x, r.y)].fg
-    };
-    assert_eq!(corner(p.header), rgb(0x3f, 0x89, 0xb8)); // header: cpu
-    assert_eq!(corner(p.spend), rgb(0x3f, 0x89, 0xb8)); // spend: cpu
-    assert_eq!(corner(p.tokens), rgb(0xa0, 0x67, 0x8a)); // tokens: net
-    assert_eq!(corner(p.models), rgb(0xb0, 0x7d, 0x00)); // models: mem
-    assert_eq!(corner(p.projects), rgb(0xb0, 0x7d, 0x00)); // projects: mem
-    assert_eq!(corner(p.live), rgb(0x8a, 0x8a, 0x8a)); // live: proc
-    assert_eq!(corner(p.sessions), rgb(0x8a, 0x8a, 0x8a)); // sessions: proc
-}
-
-#[test]
-fn titles_carry_a_hint_in_the_accent_color() {
-    let buf = buffer(&app(Theme::Standard), 100, 30);
-    let p = panels();
-    // The hint follows the corner, a dash and the `┤`.
-    let (x, y) = find(&buf, "\u{b9}", p.spend.y);
-    assert_eq!(buf[(x, y)].fg, rgb(0x56, 0xb4, 0xe9));
-    assert_eq!(buf[(x - 1, y)].symbol(), "\u{2524}");
-    assert_eq!(buf[(x + 1, y)].fg, rgb(0xee, 0xee, 0xee));
-    // The focused panel (models, hint 3) wears a badge: title on accent.
-    let (x, y) = find(&buf, "\u{b3}", p.models.y);
-    assert_eq!(buf[(x, y)].bg, rgb(0x56, 0xb4, 0xe9));
-}
-
-#[test]
-fn the_bars_run_the_gradient_with_their_height_on_the_scale() {
-    let buf = buffer(&app(Theme::Standard), 100, 30);
-    let p = panels();
-    // Collect the colors of bar cells inside the spend panel.
-    let mut colors: Vec<Color> = Vec::new();
-    for y in p.spend.y + 1..p.spend.y + p.spend.height - 1 {
-        for x in p.spend.x + 1..p.spend.x + p.spend.width - 1 {
-            let c = &buf[(x, y)];
-            if c.symbol()
-                .chars()
-                .next()
-                .is_some_and(|ch| ('\u{2581}'..='\u{2588}').contains(&ch))
-            {
-                colors.push(c.fg);
-            }
-        }
-    }
-    assert!(!colors.is_empty());
-    // Taller days sit further along the gradient than small ones.
-    let mut distinct = colors.clone();
-    distinct.sort_by_key(|c| format!("{c:?}"));
-    distinct.dedup();
-    assert!(distinct.len() >= 3, "{distinct:?}");
 }
 
 #[test]
 fn the_selected_row_of_the_focused_panel_is_highlighted() {
-    let a = app(Theme::Standard);
-    let buf = buffer(&a, 100, 30);
-    let p = panels();
-    let first = p.models.y + 2;
-    // Models is focused: its first data row has the selection ground.
-    assert_eq!(buf[(2, first)].bg, rgb(0x1f, 0x4e, 0x79));
-    assert_eq!(buf[(2, first)].fg, rgb(0xff, 0xff, 0xff));
-    assert_eq!(buf[(2, first + 1)].bg, rgb(0, 0, 0));
-    // The projects panel is not focused, so it shows no selection.
-    assert_eq!(buf[(p.projects.x + 2, first)].bg, rgb(0, 0, 0));
+    let pal = Theme::Standard.palette(ColorDepth::True);
+    let buf = buffer(&app(Theme::Standard), 100, 30);
+    let (models, projects) = (panel(PanelId::Models), panel(PanelId::Breakdown));
+    let first = models.y + 2;
+    // Models has the focus: its first data row has the selection ground.
+    assert_eq!(buf[(models.x + 2, first)].bg, pal.color(pal.sel_bg));
+    assert_eq!(buf[(models.x + 2, first + 1)].bg, pal.color(pal.bg));
+    assert_eq!(buf[(projects.x + 2, first)].bg, pal.color(pal.bg));
 }
 
 #[test]
-fn meters_use_the_gradient_and_the_dim_color_for_the_rest() {
-    let buf = buffer(&app(Theme::Standard), 100, 40);
-    let p = panels_at(40);
-    let first = p.models.y + 2;
-    // The haiku share is tiny: a dim dot at the end of its row.
-    let (x, y) = find(&buf, "\u{b7}", first + 2);
-    assert_eq!(buf[(x, y)].fg, rgb(0x6b, 0x6b, 0x6b));
-    // The opus share fills most of its row with colored squares.
-    let squares: Vec<Color> = (0..50)
-        .filter(|x| buf[(*x, first)].symbol() == "\u{25a0}")
-        .map(|x| buf[(x, first)].fg)
+fn a_share_meter_wears_the_color_of_its_model_over_the_track() {
+    let pal = Theme::Standard.palette(ColorDepth::True);
+    let buf = buffer(&app(Theme::Standard), 100, 30);
+    let models = panel(PanelId::Models);
+    let row = models.y + 2;
+    let model = buf[(models.x + 2, row)].fg;
+    let meter: Vec<Color> = (models.x + 1..models.right() - 1)
+        .map(|x| &buf[(x, row)])
+        .filter(|c| c.symbol() == crate::tui::panels::METER)
+        .map(|c| c.fg)
         .collect();
-    assert!(squares.len() >= 6, "{squares:?}");
-    assert_ne!(squares[0], squares[squares.len() - 1]);
+    assert!(meter.len() >= 6, "{meter:?}");
+    assert!(meter
+        .iter()
+        .all(|c| *c == model || *c == pal.color(pal.track)));
+    assert_eq!(meter[0], model);
 }
 
 #[test]
@@ -663,8 +594,8 @@ fn mono_draws_no_color_at_all_but_still_marks_the_selection() {
         .content()
         .iter()
         .all(|c| c.fg == Color::Reset && c.bg == Color::Reset));
-    let first = panels().models.y + 2;
-    assert!(buf[(2, first)]
+    let models = panel(PanelId::Models);
+    assert!(buf[(models.x + 2, models.y + 2)]
         .modifier
         .contains(ratatui::style::Modifier::REVERSED));
 }
@@ -728,7 +659,7 @@ fn the_agents_view_falls_back_to_transcript_counts_with_a_label() {
         ..Default::default()
     }];
 
-    let text = draw(&a, 100, 30);
+    let text = draw(&a, 160, 30);
 
     assert!(text.contains("from transcripts"), "{text}");
     assert!(text.contains("Explore"), "{text}");
@@ -867,13 +798,13 @@ fn health_app(with_telemetry: bool, view: crate::tui::app::ProjectsView) -> App 
 #[test]
 fn the_tools_view_shows_latency_and_error_rate_against_the_previous_period() {
     use crate::tui::app::ProjectsView;
-    let text = draw(&health_app(true, ProjectsView::Tools), 100, 30);
+    let text = draw(&health_app(true, ProjectsView::Tools), 160, 30);
     assert!(text.contains("Tools") && text.contains("Bash"), "{text}");
     assert!(
         text.contains("vs yesterday") && text.contains("source telemetry"),
         "{text}"
     );
-    check("tools_100x30", &text);
+    check("tools_160x30", &text);
 }
 
 #[test]
@@ -900,7 +831,7 @@ fn transcript_counts_carry_a_marker_and_show_a_dash_for_what_they_cannot_know() 
             ..ToolStat::default()
         },
     ];
-    let text = draw(&a, 100, 40);
+    let text = draw(&a, 160, 40);
     let row = |name: &str| text.lines().find(|l| l.contains(name)).unwrap().to_string();
     assert!(!text.contains("telemetry is off"), "{text}");
     assert!(text.contains("source telemetry + transcripts"), "{text}");
@@ -926,10 +857,10 @@ fn a_transcript_only_tool_has_no_previous_average_to_compare() {
     let data = a.data.as_mut().unwrap();
     data.health.tools = vec![agent.clone()];
     data.health.tools_before = vec![agent];
-    let text = draw(&a, 100, 30);
+    let text = draw(&a, 160, 30);
     assert!(text.contains("source transcripts"), "{text}");
     let line = text.lines().find(|l| l.contains("Agent        ")).unwrap();
-    let row = line.rsplit("││").next().unwrap();
+    let row = line.rsplit("│ │").next().unwrap();
     let dashes = row
         .split_whitespace()
         .filter(|c| c.trim_end_matches('│') == "-")
@@ -978,10 +909,11 @@ fn the_tools_view_tells_a_stopped_collector_from_telemetry_off_and_from_no_rows(
 
     assert!(down.contains("collector is not running"), "{down}");
     assert!(!down.contains("telemetry is off"), "{down}");
-    // The command sits alone on its line, inside the panel border.
+    // The command sits alone on its line of the panel, ready to copy.
     let alone = |text: &str, command: &str| {
         text.lines()
-            .any(|l| l.trim_matches(|c: char| c == '│' || c.is_whitespace()) == command)
+            .flat_map(|l| l.split('\u{2502}'))
+            .any(|part| part.trim() == command)
     };
     assert!(alone(&down, crate::daemon::START_HINT), "{down}");
     assert!(quiet.contains("collector runs"), "{quiet}");
@@ -1005,40 +937,10 @@ fn the_tools_view_is_readable_at_the_minimum_size_and_without_a_comparison() {
     );
 }
 
-fn top_row(icon: Icon) -> String {
-    let mut a = app(Theme::Dark);
-    a.icon = icon;
-    draw(&a, 100, 30)
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_string()
-}
-
 #[test]
-fn the_header_title_starts_with_the_tv_in_both_width_modes() {
-    let wide = top_row(Icon::Wide);
-    // The buffer keeps a blank cell behind a two-cell emoji, so the wide row
-    // reads emoji, blank, one pad. The narrow row has two pads after the blank.
-    assert!(
-        wide.contains("\u{2524}\u{1F4FA}  AE Agent Budget Dashboard"),
-        "{wide}"
-    );
-    let narrow = top_row(Icon::Narrow);
-    assert!(
-        narrow.contains("\u{2524}\u{1F4FA}   AE Agent Budget Dashboard"),
-        "{narrow}"
-    );
-}
-
-#[test]
-fn the_header_has_no_icon_in_plain_text_mode() {
-    let plain = top_row(Icon::Off);
-    assert!(
-        plain.contains("\u{2500}\u{2524}AE Agent Budget Dashboard"),
-        "{plain}"
-    );
-    assert!(!plain.contains('\u{1F4FA}'));
+fn the_title_starts_with_the_brand() {
+    let text = draw(&app(Theme::Standard), 140, 30);
+    assert!(text.starts_with(" AE  Agent Budget Dashboard"), "{text}");
 }
 
 fn tabbed(tab: usize) -> App {
@@ -1049,7 +951,7 @@ fn tabbed(tab: usize) -> App {
 }
 
 #[test]
-fn the_charts_tab_arranges_two_panels_per_row_at_100x30() {
+fn the_charts_tab_at_100x30() {
     let a = with_limits(
         tabbed(0),
         &[],
@@ -1061,7 +963,7 @@ fn the_charts_tab_arranges_two_panels_per_row_at_100x30() {
 }
 
 #[test]
-fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_is_bold() {
+fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_has_the_accent() {
     // Arrange
     let mut a = app(Theme::Standard);
     a.layout = crate::tui::layout::Layout::parse("A=spend.total,spend.model|tokens").unwrap();
@@ -1077,22 +979,17 @@ fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_is_bold() {
 
     // Assert
     let title = text.lines().find(|l| l.contains("Spend per")).unwrap_or("");
-    assert!(title.contains("Spend per day, USD"), "{text}");
-    assert!(title.contains("Spend per day by model, USD"), "{text}");
-    assert!(!text.contains("view:"), "{text}");
-    let at = |needle: &str| {
-        let (y, line) = text
-            .lines()
-            .enumerate()
-            .find(|(_, l)| l.contains(needle))
-            .unwrap_or((0, ""));
-        let x = line[..line.find(needle).unwrap_or(0)].chars().count();
-        buf[(x as u16, y as u16)]
-            .modifier
-            .contains(ratatui::style::Modifier::BOLD)
+    assert_eq!(title.matches("Spend per day").count(), 2, "{text}");
+    assert!(title.contains("by model"), "{text}");
+    assert!(!text.contains("v total"), "{text}");
+    let pal = Theme::Standard.palette(ColorDepth::True);
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let edge = |id| {
+        let r = crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), id).unwrap();
+        buf[(r.x, r.y)].fg
     };
-    assert!(!at("Spend per day, USD"));
-    assert!(at("Spend per day by model"));
+    assert_eq!(edge(PanelId::SpendTotal), pal.color(pal.border));
+    assert_eq!(edge(PanelId::SpendModel), pal.color(pal.hi));
     check("split_spend_100x30", &text);
 }
 
@@ -1206,8 +1103,8 @@ fn the_header_says_when_each_limit_is_reached_at_the_current_pace() {
     let text = draw(&a, 140, 40);
 
     assert!(!text.contains("Projection"), "{text}");
-    assert!(text.contains("hits it in 2h 0m"), "{text}");
-    assert!(text.contains("safe"), "{text}");
+    assert!(text.contains("on pace for 125%, resets in 3h 0m"), "{text}");
+    assert!(text.contains("on pace for 70%"), "{text}");
     check("budget_reach_140x40", &text);
 }
 
@@ -1237,6 +1134,7 @@ fn an_enterprise_account_shows_the_cached_spend_limit_and_says_the_windows_are_n
     let mut a = with_sources(tabbed(1), &enterprise_sources(600), Range::LastDays(30));
     a.layout = crate::tui::layout::Layout::default();
     a.go_tab(1);
+    a.details = true;
 
     let text = draw(&a, 140, 40);
 
@@ -1251,12 +1149,13 @@ fn an_enterprise_account_shows_the_cached_spend_limit_and_says_the_windows_are_n
 
 #[test]
 fn a_stale_cached_limit_is_labeled_with_its_age_and_says_this_machine_is_added() {
-    let a = with_sources(
+    let mut a = with_sources(
         tabbed(1),
         &enterprise_sources(46 * 3600),
         Range::LastDays(30),
     );
 
+    a.details = true;
     let text = draw(&a, 140, 40);
 
     assert!(
@@ -1276,8 +1175,9 @@ fn a_stale_cache_without_an_amount_still_says_used_is_this_machine_only() {
             used_usd: None,
         });
     }
-    let a = with_sources(tabbed(1), &s, Range::LastDays(30));
+    let mut a = with_sources(tabbed(1), &s, Range::LastDays(30));
 
+    a.details = true;
     let text = draw(&a, 140, 40);
 
     assert!(
@@ -1299,15 +1199,10 @@ fn with_reported(mut s: Sources, used: f64) -> Sources {
 fn a_stale_reported_figure_is_shown_with_its_age_beside_this_machines_estimate() {
     let s = with_reported(enterprise_sources(46 * 3600), 120.0);
     let mut a = with_sources(tabbed(1), &s, Range::LastDays(30));
-    let short = draw(&a, 140, 40);
-    a.budget_detail = true;
+    a.details = true;
 
     let text = draw(&a, 140, 40);
 
-    assert!(
-        short.contains("Claude read $120 used 1d 22h ago (stale)"),
-        "{short}"
-    );
     assert!(
         text.contains("Claude reported $120.00 used this month, read 1d 22h ago (stale)"),
         "{text}"
@@ -1323,7 +1218,7 @@ fn a_manual_bar_gets_the_reported_figure_line_without_stale_when_it_is_fresh() {
     }
     s.budgets = vec![(LimitPeriod::Monthly, 40.0)];
     let mut a = with_sources(tabbed(1), &s, Range::LastDays(30));
-    a.budget_detail = true;
+    a.details = true;
 
     let text = draw(&a, 140, 40);
 
@@ -1346,11 +1241,12 @@ fn a_fresh_reported_figure_is_the_bar_itself_and_adds_no_line() {
 
 #[test]
 fn with_no_limit_and_no_windows_the_header_says_what_is_missing() {
-    let a = with_sources(tabbed(1), &Sources::default(), Range::LastDays(30));
+    let mut a = with_sources(tabbed(1), &Sources::default(), Range::LastDays(30));
+    assert!(draw(&a, 140, 40).contains("No plan limit is known"));
+    a.details = true;
 
     let text = draw(&a, 140, 40);
 
-    assert!(text.contains("No limit"), "{text}");
     assert_eq!(
         text.matches("5 hour and weekly windows: no recent reading")
             .count(),
@@ -1376,7 +1272,7 @@ fn burn_events() -> Vec<UsageEvent> {
 }
 
 /// The burn-up of the fixed fortnight, for one kind of data.
-fn burn_case(kind: &str) -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
+fn burn_case(kind: &str) -> crate::burnup::Burnup {
     use crate::burnup::{burnup, spend_only, Inputs};
     use crate::limits::{Limit, Origin, Unit};
     let end = BURN_START + 30 * DAY;
@@ -1413,7 +1309,7 @@ fn burn_case(kind: &str) -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
         limits.push(window(LimitPeriod::SevenDay, 30.0));
     }
     let billed = (kind == "limit").then_some((BURN_NOW - 600, BURN_BILLED));
-    let b = match limits.first() {
+    match limits.first() {
         Some(l) => burnup(
             l,
             crate::tz::Zone::Utc,
@@ -1426,12 +1322,11 @@ fn burn_case(kind: &str) -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
         )
         .unwrap(),
         None => spend_only(&events, (BURN_START, end), crate::tz::Zone::Utc, BURN_NOW).unwrap(),
-    };
-    (b, limits)
+    }
 }
 
 /// A five hour window at 50 percent, read twice, for the percent chart.
-fn window_case() -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
+fn window_case() -> crate::burnup::Burnup {
     use crate::burnup::{burnup, Inputs};
     use crate::limits::{Limit, Origin, Unit};
     let l = Limit {
@@ -1444,7 +1339,7 @@ fn window_case() -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
         end: BURN_NOW + 2 * 3_600,
     };
     let readings = [(BURN_NOW - 2 * 3_600, 10.0), (BURN_NOW - 3_600, 30.0)];
-    let b = burnup(
+    burnup(
         &l,
         crate::tz::Zone::Utc,
         Inputs {
@@ -1454,8 +1349,7 @@ fn window_case() -> (crate::burnup::Burnup, Vec<crate::limits::Limit>) {
             now: BURN_NOW,
         },
     )
-    .unwrap();
-    (b, vec![l])
+    .unwrap()
 }
 
 fn draw_burnup(kind: &str, theme: Theme, w: u16, h: u16) -> (String, Buffer) {
@@ -1469,10 +1363,10 @@ fn draw_burnup(kind: &str, theme: Theme, w: u16, h: u16) -> (String, Buffer) {
 
 fn draw_burnup_dots(kind: &str, theme: Theme, w: u16, h: u16, dots: bool) -> (String, Buffer) {
     crate::tz::set(crate::tz::Zone::Utc);
-    let (b, limits) = burn_case(kind);
+    let b = burn_case(kind);
     let pal = theme.palette(ColorDepth::True);
     draw_with(w, h, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, dots);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, dots);
     })
 }
 
@@ -1493,13 +1387,12 @@ fn the_burnup_panel_at_three_sizes_in_both_themes_for_each_kind_of_data() {
 }
 
 #[test]
-fn the_burnup_panel_shows_the_windows_and_the_exceeded_limit() {
+fn the_burnup_panel_names_the_limit_and_when_it_was_exceeded() {
     let (windows, _) = draw_burnup("windows", Theme::Standard, 140, 40);
     let (exceeded, _) = draw_burnup("exceeded", Theme::Standard, 100, 30);
 
-    assert!(windows.contains("5 hour window 50%"), "{windows}");
-    assert!(windows.contains("weekly window 30%"), "{windows}");
-    assert!(exceeded.contains("50% 09-"), "{exceeded}");
+    assert!(windows.contains("monthly budget"), "{windows}");
+    assert!(exceeded.contains("50% Sep "), "{exceeded}");
     check("burnup_windows_standard_140x40", &windows);
     check("burnup_exceeded_standard_100x30", &exceeded);
 }
@@ -1536,7 +1429,7 @@ fn the_solid_burnup_chart_names_every_line_and_marks_the_crossings() {
         );
     }
     assert!(
-        text.contains("100% beyond") || text.contains("100% ~"),
+        text.contains("100% about") || text.contains("100% not reached"),
         "{text}"
     );
 }
@@ -1577,12 +1470,12 @@ fn the_dot_chart_draws_braille_and_keeps_the_point_glyphs_whole() {
 fn the_used_area_is_solid_below_the_danger_zone_too() {
     // Arrange
     let pal = Theme::Standard.palette(ColorDepth::True);
-    let (b, limits) = burn_case("exceeded");
+    let b = burn_case("exceeded");
     crate::tz::set(crate::tz::Zone::Utc);
 
     // Act
     let (_, buf) = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, true);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, true);
     });
     let dots_in = |ink| -> Vec<u32> {
         buf.content()
@@ -1608,12 +1501,12 @@ fn the_used_area_is_solid_below_the_danger_zone_too() {
 fn the_dot_chart_colors_the_used_area_from_calm_to_alarm_by_height() {
     // Arrange
     let pal = Theme::Standard.palette(ColorDepth::True);
-    let (b, limits) = burn_case("exceeded");
+    let b = burn_case("exceeded");
     crate::tz::set(crate::tz::Zone::Utc);
 
     // Act
     let (_, buf) = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, true);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, true);
     });
     let colors: std::collections::HashSet<_> = buf
         .content()
@@ -1627,7 +1520,7 @@ fn the_dot_chart_colors_the_used_area_from_calm_to_alarm_by_height() {
         .collect();
 
     // Assert
-    for ink in [pal.usage_ink(0.0), pal.usage_ink(100.0), pal.hi] {
+    for ink in [pal.usage_ink(0.0), pal.usage_ink(100.0)] {
         assert!(colors.contains(&pal.color(ink)), "{ink:?} not drawn");
     }
     let used = colors
@@ -1684,13 +1577,13 @@ fn a_narrow_panel_is_a_chart_too() {
 #[test]
 fn the_burnup_draws_at_every_size_with_and_without_data() {
     crate::tz::set(crate::tz::Zone::Utc);
-    let (limited, _) = burn_case("limit");
+    let limited = burn_case("limit");
     let pal = Theme::Mono.palette(ColorDepth::True);
     for (width, height) in [(1, 1), (3, 3), (4, 4), (12, 5), (23, 6), (38, 5), (100, 12)] {
         for b in [Some(&limited), None] {
             for dots in [true, false] {
                 let (text, _) = draw_with(width, height, |f| {
-                    crate::tui::burnup::render_burnup(f, f.area(), b, &[], &pal, dots);
+                    crate::tui::burnup::render_burnup(f, f.area(), b, &pal, dots);
                 });
 
                 if width > 2 && height > 2 {
@@ -1711,7 +1604,7 @@ fn with_no_burnup_known_the_panel_is_an_empty_chart() {
     let pal = Theme::Mono.palette(ColorDepth::True);
 
     let (text, _) = draw_with(80, 12, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), None, &[], &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), None, &pal, false);
     });
 
     assert!(!text.contains("no burn-up"), "{text}");
@@ -1731,7 +1624,7 @@ fn before_the_period_starts_the_panel_is_an_empty_chart() {
     let pal = Theme::Mono.palette(ColorDepth::True);
 
     let (text, _) = draw_with(80, 12, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &[], &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, false);
     });
 
     assert!(!text.contains("has not started"), "{text}");
@@ -1739,7 +1632,7 @@ fn before_the_period_starts_the_panel_is_an_empty_chart() {
 }
 
 #[test]
-fn the_charts_tab_draws_the_burnup_on_its_own_row_at_140x40() {
+fn the_charts_tab_draws_the_burnup_of_a_limit_at_140x40() {
     let a = with_limits(
         tabbed(0),
         &plan_readings(),
@@ -1750,7 +1643,7 @@ fn the_charts_tab_draws_the_burnup_on_its_own_row_at_140x40() {
     let text = draw(&a, 140, 40);
 
     assert!(text.contains("Burn-up"), "{text}");
-    assert!(text.contains("5 hour window"), "{text}");
+    assert!(text.contains("5 hour limit ─╮"), "{text}");
 }
 
 #[test]
@@ -1772,7 +1665,7 @@ fn the_charts_tab_at_the_smallest_screen_shows_the_budget_and_every_panel() {
 #[test]
 fn the_burnup_dates_follow_the_zone_of_its_days_not_the_global_zone() {
     crate::tz::set(crate::tz::Zone::Fixed(-3 * 3_600));
-    let (b, limits) = burn_case("limit");
+    let b = burn_case("limit");
     let b = crate::burnup::Burnup {
         zone: crate::tz::Zone::Utc,
         ..b
@@ -1780,29 +1673,29 @@ fn the_burnup_dates_follow_the_zone_of_its_days_not_the_global_zone() {
     let pal = Theme::Mono.palette(ColorDepth::True);
 
     let (text, _) = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, false);
     });
 
-    assert!(text.contains("09-01"), "{text}");
-    assert!(!text.contains("08-31"), "{text}");
-    assert!(text.contains("spend this period, UTC"), "{text}");
+    assert!(text.contains("Sep 1"), "{text}");
+    assert!(!text.contains("Aug 31"), "{text}");
+    assert!(text.contains("monthly budget, UTC"), "{text}");
 }
 
 #[test]
 fn a_percent_window_is_charted_from_its_readings_with_percent_labels() {
     crate::tz::set(crate::tz::Zone::Utc);
-    let (b, limits) = window_case();
+    let b = window_case();
     let pal = Theme::Standard.palette(ColorDepth::True);
 
     let (text, _) = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, false);
     });
 
-    assert!(text.contains("5 hour window used, UTC"), "{text}");
+    assert!(text.contains("5 hour limit"), "{text}");
     assert!(text.contains("\u{2588} used"), "{text}");
-    assert!(text.contains("50% 03:00 \u{25b2}  80% ~04:48"), "{text}");
+    assert!(text.contains("50% 03:00  80% about 04:48"), "{text}");
     assert!(
-        text.lines().nth(1).is_some_and(|l| l.contains("105% ")),
+        text.lines().nth(2).is_some_and(|l| l.contains("100% ")),
         "{text}"
     );
     assert!(
@@ -1815,10 +1708,10 @@ fn a_percent_window_is_charted_from_its_readings_with_percent_labels() {
 #[test]
 fn a_rate_limit_is_marked_on_the_chart_with_its_line_and_legend_entry() {
     crate::tz::set(crate::tz::Zone::Utc);
-    let (b, limits) = window_case();
+    let b = window_case();
     let pal = Theme::Mono.palette(ColorDepth::True);
     let plain = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, false);
     })
     .0;
     let end = b.end;
@@ -1830,7 +1723,7 @@ fn a_rate_limit_is_marked_on_the_chart_with_its_line_and_legend_entry() {
     ]);
 
     let (text, _) = draw_with(100, 30, |f| {
-        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &limits, &pal, false);
+        crate::tui::burnup::render_burnup(f, f.area(), Some(&b), &pal, false);
     });
 
     assert!(!plain.contains('\u{00d7}'), "{plain}");
@@ -1848,9 +1741,9 @@ fn a_rate_limit_is_marked_on_the_chart_with_its_line_and_legend_entry() {
 
 #[test]
 fn the_charted_burnup_is_the_most_used_limit_else_the_spend_alone() {
-    let (low, _) = burn_case("limit");
-    let (high, _) = burn_case("exceeded");
-    let (spend, _) = burn_case("nolimit");
+    let low = burn_case("limit");
+    let high = burn_case("exceeded");
+    let spend = burn_case("nolimit");
     let view = crate::tui::data::LimitsView {
         burnups: vec![Some(low), Some(high.clone())],
         spend_only: Some(spend.clone()),
@@ -1865,25 +1758,22 @@ fn the_charted_burnup_is_the_most_used_limit_else_the_spend_alone() {
     assert_eq!(none.charted(), Some(&spend));
 }
 
-/// The rows of the header alone, from its top border to its bottom one.
+/// The title and the boxes under it.
 fn header_rows(a: &App, width: u16, height: u16) -> String {
-    let text = draw(a, width, height);
-    let rows = usize::from(crate::tui::view::header_height(a, width));
-    assert!(
-        text.lines()
-            .nth(rows - 1)
-            .unwrap_or("")
-            .starts_with('\u{2570}'),
-        "the header is {rows} rows at {width}x{height}:\n{text}"
-    );
-    text.lines().take(rows).map(|l| format!("{l}\n")).collect()
+    let area = ratatui::layout::Rect::new(0, 0, width, height);
+    let boxes = crate::tui::view::place(area, a.tab_ids(), a.tab_rows()).boxes;
+    draw(a, width, height)
+        .lines()
+        .take(usize::from(boxes.bottom()))
+        .map(|l| format!("{l}\n"))
+        .collect()
 }
 
 /// The numbers tab with the sources of one budget scenario.
 fn numbers_with(sources: &Sources, icon: Icon, detail: bool) -> App {
     let mut a = with_sources(tabbed(1), sources, Range::LastDays(30));
     a.icon = icon;
-    a.budget_detail = detail;
+    a.details = detail;
     a
 }
 
@@ -1929,18 +1819,15 @@ fn the_header_in_each_scenario_at_80x24_and_150x44() {
 }
 
 #[test]
-fn the_detail_key_shows_the_figures_of_both_limits_and_the_full_notes() {
+fn the_details_window_shows_the_figures_of_every_limit_and_the_full_notes() {
     let mut sources = two_limits();
     sources.account.plan = crate::plan::Plan::Unknown;
-    let normal = numbers_with(&sources, Icon::Off, false);
-    let detail = numbers_with(&sources, Icon::Off, true);
-
-    let (short, long) = (header_rows(&normal, 150, 44), header_rows(&detail, 150, 44));
-
-    assert_eq!(short.matches("left ").count(), 1, "{short}");
-    assert_eq!(long.matches("left ").count(), 2, "{long}");
-    assert!(long.contains("7 day      left"), "{long}");
-    check("header_detail_two_limits_150x44", &long);
+    for (w, h) in [(80, 24), (150, 44)] {
+        let text = draw(&numbers_with(&sources, Icon::Off, true), w, h);
+        assert!(text.contains("Details"), "{text}");
+        assert!(text.matches("left ").count() >= 2, "{text}");
+        check(&format!("details_two_limits_{w}x{h}"), &text);
+    }
 }
 
 #[test]
@@ -1966,47 +1853,32 @@ fn header_app() -> App {
 }
 
 #[test]
-fn the_header_holds_the_budget_beside_the_comparison_on_a_wide_screen() {
+fn today_gets_its_box_from_100_columns() {
     let a = header_app();
-
-    let text = header_rows(&a, 150, 40);
-
-    let rows: Vec<&str> = text.lines().collect();
-    assert_eq!(rows.len(), 7, "{text}");
-    assert!(
-        rows[2].contains("cost") && rows[2].contains("5 hour"),
-        "{text}"
-    );
-    assert!(rows[2..6].iter().all(|r| r.contains('\u{2502}')), "{text}");
-    check("header_wide_150x40", &text);
+    assert!(!header_rows(&a, 99, 30).contains(" Today "));
+    assert!(header_rows(&a, 100, 30).contains(" Today "));
 }
 
 #[test]
-fn the_header_stacks_the_budget_under_the_comparison_on_a_narrow_screen() {
+fn the_title_gives_up_the_dates_before_the_range() {
     let a = header_app();
-
-    let text = header_rows(&a, 80, 24);
-
-    let at = |word: &str| text.lines().position(|l| l.contains(word)).unwrap();
-    assert!(at("msgs") < at("5 hour"), "{text}");
-    assert!(
-        !text
-            .lines()
-            .any(|l| l.contains("cost") && l.contains("5 hour")),
-        "{text}"
-    );
-    check("header_stacked_80x24", &text);
+    let title = |w: u16| draw(&a, w, 30).lines().next().unwrap().to_string();
+    assert!(title(160).contains("Sep 1 to 3"), "{}", title(160));
+    for w in 80..=160 {
+        let t = title(w);
+        assert!(t.contains("this month"), "{w}: {t}");
+        assert!(t.trim_end().chars().count() <= usize::from(w), "{w}: {t}");
+    }
 }
 
 #[test]
-fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_stacked_width() {
-    use crate::tui::view::{header_height, place};
+fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_narrow_width() {
+    use crate::tui::view::place;
     let week = Range::ThisWeek(WeekStart::Monday);
     let none = with_limits(tabbed(0), &[], &[], week);
     let one = with_sources(tabbed(0), &over_pace(), week);
     let two = with_sources(tabbed(0), &two_limits(), week);
 
-    // 80 is the least width; the header stacks up to 105.
     for width in [80u16, 91, 92, 100, 105] {
         let area = ratatui::layout::Rect::new(0, 0, width, 24);
         for (name, a) in [
@@ -2015,13 +1887,7 @@ fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_stacked
             ("two limits", &two),
         ] {
             assert!(a.data.as_ref().unwrap().comparison.is_some(), "{name}");
-            let placed = place(
-                area,
-                header_height(a, width),
-                a.tab_ids(),
-                a.tab_rows(),
-                a.layout.tabs.len() > 1,
-            );
+            let placed = place(area, a.tab_ids(), a.tab_rows());
             assert_eq!(
                 placed.hidden,
                 None,
@@ -2033,33 +1899,7 @@ fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_stacked
 }
 
 #[test]
-fn a_stacked_header_folds_the_comparison_into_one_row_and_keeps_every_figure() {
-    let a = with_sources(tabbed(0), &two_limits(), Range::ThisWeek(WeekStart::Monday));
-
-    let text = header_rows(&a, 80, 24);
-
-    let row = text.lines().find(|l| l.contains("cost")).unwrap();
-    // The estimate mark takes the room of the previous values at 80 columns,
-    // so the row keeps the changes.
-    for word in ["cost", "(estimated)", "tokens", "msgs", "%"] {
-        assert!(row.contains(word), "{word}: {text}");
-    }
-    assert_eq!(
-        text.lines().filter(|l| l.contains("tokens")).count(),
-        1,
-        "{text}"
-    );
-    // The spend line keeps its row; the figures of the first limit wait behind
-    // i, which shows them.
-    assert!(text.contains("Spend"), "{text}");
-    assert!(!text.contains("left 50%"), "{text}");
-    let mut a = a;
-    a.budget_detail = true;
-    assert!(header_rows(&a, 80, 24).contains("left 50%"));
-}
-
-#[test]
-fn the_notes_hint_shows_when_pressing_i_reveals_the_note() {
+fn a_box_says_when_the_details_window_holds_a_note() {
     let mut a = with_sources(
         tabbed(0),
         &enterprise_sources(600),
@@ -2067,66 +1907,11 @@ fn the_notes_hint_shows_when_pressing_i_reveals_the_note() {
     );
 
     let short = header_rows(&a, 80, 24);
-    a.budget_detail = true;
-    let long = header_rows(&a, 80, 24);
+    a.details = true;
+    let long = draw(&a, 80, 24);
 
-    assert!(short.contains("1 note, i"), "{short}");
-    assert!(long.contains("run `aetop doctor`"), "{long}");
-    assert!(!long.contains("note, i"), "{long}");
-}
-
-#[test]
-fn the_notes_hint_is_dropped_when_pressing_i_would_not_show_the_notes() {
-    let mut a = numbers_with(&two_limits(), Icon::Off, false);
-    a.data.as_mut().unwrap().limits.windows_note = Some("windows are not on this plan");
-
-    for detail in [false, true] {
-        a.budget_detail = detail;
-        let text = header_rows(&a, 150, 44);
-        assert!(!text.contains("note"), "detail {detail}: {text}");
-        assert!(!text.contains(", i"), "detail {detail}: {text}");
-    }
-}
-
-#[test]
-fn the_header_splits_into_two_columns_exactly_when_the_budget_column_fits() {
-    let a = header_app();
-    let split = |w: u16| {
-        let text = header_rows(&a, w, 40);
-        text.lines()
-            .any(|l| l.contains("cost") && l.contains("5 hour"))
-    };
-
-    // The widest metric row is 69 cells (57 and the 12 of ` (estimated)`), the
-    // gap 3 and the budget 44, plus the two borders.
-    assert!(!split(117));
-    assert!(split(118));
-}
-
-#[test]
-fn the_header_keeps_no_row_for_budget_data_that_does_not_exist() {
-    let wide = |a: &App| crate::tui::view::header_height(a, 150);
-    let stacked = |a: &App| crate::tui::view::header_height(a, 80);
-    let none = with_limits(tabbed(0), &[], &[], Range::CurrentMonth);
-    let two = header_app();
-
-    // Side by side the three metric rows set the height while the budget has
-    // up to three lines, and only a fourth line adds a row.
-    assert_eq!(wide(&none), 2 + 1 + 3);
-    assert_eq!(wide(&two), 2 + 1 + 4);
-    // Stacked at 80 columns the comparison is one row and the budget has at
-    // most three lines: no limit, the note on the missing windows and the
-    // spend, or the two limits with the figures of the first.
-    assert_eq!(stacked(&none), 2 + 1 + 1 + 3);
-    assert_eq!(
-        stacked(&two),
-        2 + 1 + 1 + crate::tui::budget::STACKED_ROWS as u16
-    );
-    // No data yet: the border and one line.
-    assert_eq!(
-        crate::tui::view::header_height(&App::new(Range::All), 150),
-        3
-    );
+    assert!(short.contains("i 1 note"), "{short}");
+    assert!(long.contains("aetop doctor"), "{long}");
 }
 
 /// A scratch home holding only aetop's own store, with the given sessions in it.
@@ -2202,7 +1987,7 @@ fn the_burnup_is_a_chart_in_the_charts_tab_of_a_small_screen() {
 
         let text = draw(&a, width, height);
 
-        assert!(text.contains("$105 "), "{width}x{height}: {text}");
-        assert!(!text.contains("of limit"), "{width}x{height}: {text}");
+        assert!(text.contains("Burn-up"), "{width}x{height}: {text}");
+        assert!(text.contains("$100 "), "{width}x{height}: {text}");
     }
 }

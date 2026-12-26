@@ -5,16 +5,16 @@
 //! bars, a y axis with round values, an x axis with dates and weekdays, a
 //! cursor that reads one bar out, and a line of totals.
 //!
-//! From the top, inside the box: a totals line, the cursor readout, the plot,
-//! a row of weekday letters, a row of dates. Rows are dropped from the least
-//! useful when the panel is short, and the y axis when it is narrow, so the
-//! chart still draws at any size. `Plot` is the geometry and the data; drawing
+//! From the top, inside the box: the plot over its grid lines, weekday names
+//! when the bars are wide, dates, and one line for the totals or the legend.
+//! Rows are dropped from the least useful when the panel is short, and the y
+//! axis when it is narrow, so the chart still draws at any size. `Plot` is the geometry and the data; drawing
 //! uses it, so the cursor lands on the bar it points at.
 
 use super::data::{DayPoint, Slots};
 use super::fmt::{axis_money_for_step, axis_tokens, compact, fit, money, WEEKDAYS};
 use super::scale::{Axis, ROW_EIGHTHS};
-use super::theme::{Fill, Ink, Palette, SERIES};
+use super::theme::{Ink, Palette, SERIES};
 use crate::aggregate::date_key;
 use crate::query::weekday;
 use ratatui::buffer::Buffer;
@@ -29,6 +29,10 @@ const EIGHTHS: [char; 8] = [
 
 /// The shortest plot worth drawing, in rows.
 const MIN_PLOT: u16 = 3;
+/// The shortest plot that shares its panel with a row of weekday names.
+const MIN_WEEKDAY_PLOT: u16 = 5;
+/// The narrowest cell that holds a three letter weekday and a gap.
+const WEEKDAY_CELL: usize = 4;
 /// A bar is never drawn wider than this, so a few days do not become slabs.
 const MAX_BAR: usize = 15;
 /// The gap between two bars, in columns, when the bars are wider than one.
@@ -36,8 +40,6 @@ const MAX_BAR: usize = 15;
 const MIN_GAP: usize = 1;
 /// The narrowest inner width that keeps a y axis.
 const MIN_AXIS_WIDTH: u16 = 16;
-/// Seconds in the hour one bar of an hour chart spans.
-const HOUR_SECONDS: i64 = 3600;
 
 /// What a chart plots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,40 +134,33 @@ pub fn bars(series: &[DayPoint], per: usize) -> Vec<Bar> {
 /// Which rows the chart shows, for an inner height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rows {
-    pub stats: bool,
-    pub readout: bool,
     pub weekdays: bool,
     pub dates: bool,
+    pub foot: bool,
     pub plot: u16,
 }
 
 impl Rows {
     /// Keeps as many rows as fit while the plot stays at least `MIN_PLOT`
     /// tall. The weekday row needs room for a plot of five. Rows go in this
-    /// order: weekdays, totals, readout, dates.
+    /// order: weekdays, foot, dates.
     pub fn for_height(height: u16, weekdays: bool) -> Rows {
-        let (mut stats, mut readout, mut dates, mut weekdays) = (true, true, true, weekdays);
-        let used = |s: bool, r: bool, d: bool, w: bool| {
-            u16::from(s) + u16::from(r) + u16::from(d) + u16::from(w)
-        };
-        if weekdays && height < used(stats, readout, dates, true) + 5 {
+        let (mut weekdays, mut dates, mut foot) = (weekdays, true, true);
+        let used = |w: bool, d: bool, f: bool| u16::from(w) + u16::from(d) + u16::from(f);
+        if weekdays && height < used(true, dates, foot) + MIN_WEEKDAY_PLOT {
             weekdays = false;
         }
-        if height < used(stats, readout, dates, weekdays) + MIN_PLOT {
-            stats = false;
+        if height < used(weekdays, dates, foot) + MIN_PLOT {
+            foot = false;
         }
-        if height < used(stats, readout, dates, weekdays) + MIN_PLOT {
-            readout = false;
-        }
-        if height < used(stats, readout, dates, weekdays) + MIN_PLOT {
+        if height < used(weekdays, dates, foot) + MIN_PLOT {
             dates = false;
         }
         Rows {
-            stats,
-            readout,
             weekdays,
             dates,
-            plot: height.saturating_sub(used(stats, readout, dates, weekdays)),
+            foot,
+            plot: height.saturating_sub(used(weekdays, dates, foot)),
         }
     }
 }
@@ -173,12 +168,12 @@ impl Rows {
 /// Where everything goes inside a chart panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Geometry {
-    pub stats_y: Option<u16>,
-    pub readout_y: Option<u16>,
     pub plot: Rect,
     pub weekdays_y: Option<u16>,
     pub dates_y: Option<u16>,
-    /// Columns of the y axis: its labels and the axis line.
+    /// The line of totals, or of the legend, under everything else.
+    pub foot_y: Option<u16>,
+    /// Columns of the y axis: its labels and a blank one on each side.
     pub gutter: u16,
     pub inner: Rect,
     /// Days added up into one bar.
@@ -235,10 +230,9 @@ impl Geometry {
             panel.height.saturating_sub(2),
         );
         let wide = inner.width >= MIN_AXIS_WIDTH;
-        // The labels, a blank column before them so they do not touch the box,
-        // and the axis line.
         let gutter = if wide { label_width + 2 } else { 0 };
-        let plot_width = usize::from(inner.width.saturating_sub(gutter));
+        // The blank column at the right mirrors the one before the labels.
+        let plot_width = usize::from(inner.width.saturating_sub(gutter + u16::from(wide)));
         let (per, bars) = if days == 0 || plot_width == 0 {
             (1, 0)
         } else if days > plot_width {
@@ -260,26 +254,23 @@ impl Geometry {
         let cells: Vec<(u16, u16)> = (0..bars)
             .map(|i| ((margin + i * (bar + gap)) as u16, (bar + gap) as u16))
             .collect();
-        // A weekday label needs its own column and a gap, so crowded bars
-        // (a month in a narrow panel) go without the row.
-        let roomy = bar + gap >= 2;
+        // A month has its dates; only the wide bars of a week get names.
+        let roomy = bar + gap >= WEEKDAY_CELL;
         let rows = Rows::for_height(inner.height, weekdays && per == 1 && bars > 0 && roomy);
         let mut y = inner.y;
         let mut take = |rows: u16| {
             y += rows;
             y - rows
         };
-        let stats_y = rows.stats.then(|| take(1));
-        let readout_y = rows.readout.then(|| take(1));
         let plot_y = take(rows.plot);
         let weekdays_y = rows.weekdays.then(|| take(1));
         let dates_y = rows.dates.then(|| take(1));
+        let foot_y = rows.foot.then(|| take(1));
         Geometry {
-            stats_y,
-            readout_y,
             plot: Rect::new(inner.x + gutter, plot_y, plot_width as u16, rows.plot),
             weekdays_y,
             dates_y,
+            foot_y,
             gutter,
             inner,
             per,
@@ -292,6 +283,19 @@ impl Geometry {
 
     pub fn bars(&self) -> usize {
         self.cells.len()
+    }
+
+    /// Where the line under the dates goes: as wide as the plot and its labels.
+    pub fn foot(&self) -> Option<Rect> {
+        let pad = u16::from(self.gutter > 0);
+        self.foot_y.map(|y| {
+            Rect::new(
+                self.inner.x + pad,
+                y,
+                self.inner.width.saturating_sub(2 * pad),
+                1,
+            )
+        })
     }
 
     /// The first column of bar `i` on screen.
@@ -414,9 +418,8 @@ fn unreachable_plot(panel: Rect, metric: Metric, scale: Scale) -> Plot {
 /// What the chart shows besides the bars.
 #[derive(Debug, Clone, Copy)]
 pub struct View<'a> {
-    pub fill: Fill,
-    /// Stack each bar by model, in the colors of these slots, instead of one
-    /// color along the fill.
+    /// Stack each bar by model, in the colors of these slots, instead of
+    /// drawing it in the accent.
     pub stack: Option<&'a Slots>,
     /// The bar the cursor is on, if it was moved or hovered.
     pub cursor: Option<usize>,
@@ -425,16 +428,12 @@ pub struct View<'a> {
 }
 
 fn dim(pal: &Palette) -> Style {
-    Style::default().fg(pal.color(pal.graph_text))
+    Style::default().fg(pal.color(pal.inactive))
 }
 
-fn text(pal: &Palette) -> Style {
-    Style::default().fg(pal.color(pal.fg))
-}
-
-/// The weekday label style: the cursor, today and the peak stand out, with
+/// The style of a label under a bar: the cursor and today stand out, with
 /// modifiers as well as colors so the mono theme shows them too.
-fn mark_style(pal: &Palette, cursor: bool, today: bool, peak: bool) -> Style {
+fn mark_style(pal: &Palette, cursor: bool, today: bool) -> Style {
     if cursor {
         return if pal.mono {
             Style::default().add_modifier(Modifier::REVERSED)
@@ -446,14 +445,7 @@ fn mark_style(pal: &Palette, cursor: bool, today: bool, peak: bool) -> Style {
         };
     }
     if today {
-        return Style::default()
-            .fg(pal.color(pal.hi))
-            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
-    }
-    if peak {
-        return Style::default()
-            .fg(pal.color(pal.warn))
-            .add_modifier(Modifier::BOLD);
+        return super::panels::today_style(pal);
     }
     dim(pal)
 }
@@ -466,6 +458,15 @@ pub fn day_label(day: i64) -> String {
 /// `09-03`, the date without its year.
 fn short_date(day: i64) -> String {
     date_key(day)[5..].to_string()
+}
+
+/// The readout of bar `i`, for the cursor.
+pub fn readout_at(plot: &Plot, i: usize, today: i64, width: usize) -> String {
+    let Some(bar) = plot.bars.get(i) else {
+        return String::new();
+    };
+    let peak = plot.peak_index() == Some(i);
+    readout(plot, bar, bar.contains(today), peak, width)
 }
 
 /// The readout line for a bar: its date and tags, then its numbers, each part
@@ -516,6 +517,9 @@ pub fn readout(plot: &Plot, bar: &Bar, today: bool, peak: bool, width: usize) ->
     }
     out
 }
+
+/// What parts the total from the figures about it in a line of totals.
+const STATS_GAP: &str = "  ";
 
 /// The totals line, the longest form that fits.
 pub fn stats(plot: &Plot, series: &[DayPoint], today: i64, width: usize) -> String {
@@ -645,48 +649,6 @@ fn tick_label(plot: &Plot, i: usize) -> String {
     }
 }
 
-/// The readout line for an hour bar: the hour, then its numbers, each added
-/// only while it fits.
-fn hour_readout(bar: &Bar, now_hour: bool, peak: bool, width: usize) -> String {
-    let mut head = format!(
-        "{} to {}",
-        hour_label(bar.first),
-        hour_label(bar.last + HOUR_SECONDS)
-    );
-    if now_hour {
-        head.push_str(" now");
-    }
-    if peak {
-        head.push_str(" peak");
-    }
-    let mut parts = vec![
-        head,
-        money(bar.cost),
-        format!("{} msgs", bar.messages),
-        format!("{} tok", compact(bar.tokens)),
-    ];
-    if let Some((model, share)) = bar.top_model() {
-        let name = model.strip_prefix("claude-").unwrap_or(model);
-        parts.push(format!("{name} {:.0}%", share * 100.0));
-    }
-    let mut out = String::new();
-    for part in parts {
-        let next = if out.is_empty() {
-            part
-        } else {
-            format!("{out}  {part}")
-        };
-        if next.chars().count() > width {
-            if out.is_empty() {
-                return fit(&next, width);
-            }
-            break;
-        }
-        out = next;
-    }
-    out
-}
-
 /// The totals line of an hour chart, the longest form that fits.
 fn hour_stats(series: &[DayPoint], width: usize) -> String {
     let total: f64 = series.iter().map(|d| d.cost_usd).sum();
@@ -757,42 +719,17 @@ fn weekday_letters(geo: &Geometry) -> usize {
     usize::from(narrowest.saturating_sub(1)).clamp(1, 3)
 }
 
-/// Draws the chart inside `plot.geo.inner`. The caller draws the box.
+/// Draws the chart inside `plot.geo.inner`. The caller draws the box, and the
+/// legend on `plot.geo.foot()` when the bars are stacked.
 pub fn render(buf: &mut Buffer, plot: &Plot, series: &[DayPoint], view: &View, pal: &Palette) {
     let geo = &plot.geo;
     if geo.inner.width == 0 || geo.inner.height == 0 {
         return;
     }
-    let width = usize::from(geo.inner.width);
     let view = &View {
         cursor: view.cursor.filter(|i| *i < plot.bars.len()),
         ..*view
     };
-    let peak = plot.peak_index();
-    if let Some(y) = geo.stats_y {
-        let line = match plot.scale {
-            Scale::Days => stats(plot, series, view.today, width),
-            Scale::Hours => hour_stats(series, width),
-        };
-        buf.set_stringn(geo.inner.x, y, line, width, text(pal));
-    }
-    if let Some(y) = geo.readout_y {
-        // With no cursor yet the readout shows the newest bar.
-        let shown = view.cursor.or_else(|| plot.default_index(view.today));
-        if let Some(i) = shown {
-            let bar = &plot.bars[i];
-            let line = match plot.scale {
-                Scale::Days => readout(plot, bar, bar.contains(view.today), peak == Some(i), width),
-                Scale::Hours => hour_readout(bar, i + 1 == plot.bars.len(), peak == Some(i), width),
-            };
-            let style = if view.cursor.is_some() {
-                text(pal).add_modifier(Modifier::BOLD)
-            } else {
-                text(pal)
-            };
-            buf.set_stringn(geo.inner.x, y, line, width, style);
-        }
-    }
     draw_axis(buf, plot, pal);
     match view.stack {
         Some(slots) if plot.metric == Metric::Cost => draw_stacked(buf, plot, slots, pal),
@@ -802,12 +739,7 @@ pub fn render(buf: &mut Buffer, plot: &Plot, series: &[DayPoint], view: &View, p
         let letters = weekday_letters(geo);
         for (i, bar) in plot.bars.iter().enumerate() {
             let label = weekday_label(letters, bar.first);
-            let style = mark_style(
-                pal,
-                view.cursor == Some(i),
-                bar.contains(view.today),
-                peak == Some(i),
-            );
+            let style = mark_style(pal, view.cursor == Some(i), bar.contains(view.today));
             let x = geo.x_of(i);
             // The last bar has no gap after it, so its label stops at the
             // plot edge.
@@ -816,24 +748,41 @@ pub fn render(buf: &mut Buffer, plot: &Plot, series: &[DayPoint], view: &View, p
             buf.set_stringn(x, y, label, room, style);
         }
     }
-    if let (Some(y), 1) = (geo.dates_y, geo.per) {
+    draw_dates(buf, plot, view, pal);
+    if let (None, Some(foot)) = (view.stack, geo.foot()) {
+        let width = usize::from(foot.width);
+        let line = match plot.scale {
+            Scale::Days => stats(plot, series, view.today, width),
+            Scale::Hours => hour_stats(series, width),
+        };
+        // The total at the left, what is said about it at the right.
+        let (total, rest) = line.split_once(STATS_GAP).unwrap_or((line.as_str(), ""));
+        buf.set_stringn(foot.x, foot.y, total, width, dim(pal));
+        let rest_width = rest.chars().count().min(width);
+        let x = foot.right().saturating_sub(rest_width as u16);
+        buf.set_stringn(x, foot.y, rest, rest_width, dim(pal));
+    }
+}
+
+fn draw_dates(buf: &mut Buffer, plot: &Plot, view: &View, pal: &Palette) {
+    let geo = &plot.geo;
+    let Some(y) = geo.dates_y else { return };
+    if geo.per == 1 {
         let step = number_step(plot);
         let last = plot.bars.len().saturating_sub(1);
         for (i, bar) in plot.bars.iter().enumerate() {
             if !shows_number(i, last, step) || !number_fits(plot, i, last, step) {
                 continue;
             }
-            let style = mark_style(
-                pal,
-                view.cursor == Some(i),
-                bar.contains(view.today),
-                peak == Some(i),
-            );
-            let x = geo.x_of(i);
-            let room = usize::from(geo.plot.right().saturating_sub(x));
-            buf.set_stringn(x, y, tick_label(plot, i), room, style);
+            let style = mark_style(pal, view.cursor == Some(i), bar.contains(view.today));
+            let label = tick_label(plot, i);
+            // The last label can be wider than its bar, so it ends at the edge.
+            let x = geo
+                .x_of(i)
+                .min(geo.plot.right().saturating_sub(label.len() as u16));
+            buf.set_stringn(x, y, &label, label.len(), style);
         }
-    } else if let (Some(y), Scale::Days) = (geo.dates_y, plot.scale) {
+    } else if plot.scale == Scale::Days {
         for (at, label) in date_labels(plot, usize::from(geo.plot.width)) {
             buf.set_stringn(
                 geo.plot.x + at as u16,
@@ -847,14 +796,14 @@ pub fn render(buf: &mut Buffer, plot: &Plot, series: &[DayPoint], view: &View, p
 }
 
 /// The y axis: a label and a faint guide line across the plot at every grid
-/// value above zero, and an axis line.
+/// value.
 fn draw_axis(buf: &mut Buffer, plot: &Plot, pal: &Palette) {
     let geo = &plot.geo;
     let p = geo.plot;
     if p.height == 0 || p.width == 0 {
         return;
     }
-    let guide = Style::default().fg(pal.color(pal.div_line));
+    let guide = Style::default().fg(pal.color(pal.track));
     // Each label sits on the row where a bar of its value ends, so a bar
     // that equals a label reaches that label.
     let rows: Vec<(u16, f64)> = match p.height {
@@ -869,7 +818,7 @@ fn draw_axis(buf: &mut Buffer, plot: &Plot, pal: &Palette) {
             .collect(),
     };
     if p.height >= MIN_PLOT {
-        for (row, _) in rows.iter().filter(|(_, v)| *v > 0.0) {
+        for (row, _) in &rows {
             for x in p.x..p.x + p.width {
                 buf[(x, p.y + row)].set_char('\u{2504}').set_style(guide);
             }
@@ -879,15 +828,7 @@ fn draw_axis(buf: &mut Buffer, plot: &Plot, pal: &Palette) {
         return;
     }
     let axis_x = p.x - 1;
-    for row in 0..p.height {
-        buf[(axis_x, p.y + row)]
-            .set_char('\u{2502}')
-            .set_style(dim(pal));
-    }
     for (row, value) in rows {
-        buf[(axis_x, p.y + row)]
-            .set_char('\u{2524}')
-            .set_style(dim(pal));
         let label = fit(
             &plot.metric.axis_label(value, plot.axis.step),
             usize::from(geo.gutter - 2),
@@ -897,19 +838,17 @@ fn draw_axis(buf: &mut Buffer, plot: &Plot, pal: &Palette) {
     }
 }
 
-/// The bars, colored along the fill by their height on the axis, with the
-/// cursor bar in the bright title color.
+/// The bars in the accent, with the cursor bar in the title color.
 fn draw_bars(buf: &mut Buffer, plot: &Plot, view: &View, pal: &Palette) {
     let geo = &plot.geo;
     let p = geo.plot;
     for (i, bar) in plot.bars.iter().enumerate() {
         let value = bar.value(plot.metric);
         let levels = plot.axis.levels(value, p.height);
-        let pct = value / plot.axis.max * 100.0;
         let color = if view.cursor == Some(i) && !pal.mono {
             pal.color(pal.title)
         } else {
-            pal.graded(view.fill, pct)
+            pal.color(pal.hi)
         };
         let x0 = geo.x_of(i);
         for col in 0..geo.bar_width() {
@@ -1067,7 +1006,6 @@ mod tests {
         let plot = Plot::new(panel, series, Metric::Cost);
         let mut buf = Buffer::empty(panel);
         let view = View {
-            fill: pal.cpu,
             stack,
             cursor,
             today: series.last().map_or(0, |d| d.day),
@@ -1091,70 +1029,25 @@ mod tests {
 
     #[test]
     fn rows_keep_the_plot_at_least_three_tall_and_drop_rows_in_order() {
-        let r = |h, w| Rows::for_height(h, w);
-        assert_eq!(
-            r(9, true),
-            Rows {
-                stats: true,
-                readout: true,
-                weekdays: true,
-                dates: true,
-                plot: 5
-            }
-        );
-        assert_eq!(
-            r(8, true),
-            Rows {
-                stats: true,
-                readout: true,
-                weekdays: false,
-                dates: true,
-                plot: 5
-            }
-        );
-        assert_eq!(r(7, true).plot, 4);
-        assert_eq!(
-            r(6, false),
-            Rows {
-                stats: true,
-                readout: true,
-                weekdays: false,
-                dates: true,
-                plot: 3
-            }
-        );
-        assert_eq!(
-            r(5, false),
-            Rows {
-                stats: false,
-                readout: true,
-                weekdays: false,
-                dates: true,
-                plot: 3
-            }
-        );
-        assert_eq!(
-            r(4, false),
-            Rows {
-                stats: false,
-                readout: false,
-                weekdays: false,
-                dates: true,
-                plot: 3
-            }
-        );
-        assert_eq!(
-            r(3, false),
-            Rows {
-                stats: false,
-                readout: false,
-                weekdays: false,
-                dates: false,
-                plot: 3
-            }
-        );
-        assert_eq!(r(1, false).plot, 1);
-        assert_eq!(r(0, true).plot, 0);
+        // (height, weekdays wanted, [weekdays, foot, dates], plot rows)
+        for (height, wanted, [weekdays, foot, dates], plot) in [
+            (9, true, [true, true, true], 6),
+            (8, true, [true, true, true], 5),
+            (7, true, [false, true, true], 5),
+            (5, false, [false, true, true], 3),
+            (4, false, [false, false, true], 3),
+            (3, false, [false, false, false], 3),
+            (1, false, [false, false, false], 1),
+            (0, true, [false, false, false], 0),
+        ] {
+            let want = Rows {
+                weekdays,
+                dates,
+                foot,
+                plot,
+            };
+            assert_eq!(Rows::for_height(height, wanted), want, "{height}");
+        }
     }
 
     #[test]
@@ -1247,7 +1140,7 @@ mod tests {
 
     #[test]
     fn a_month_in_a_hundred_columns_has_equal_bars_and_an_even_margin() {
-        let g = Geometry::new(Rect::new(0, 0, 108, 10), 30, 4);
+        let g = Geometry::new(Rect::new(0, 0, 109, 10), 30, 4);
         assert_eq!(g.plot.width, 100);
         assert_eq!((g.bar_width(), g.gap), (2, 1));
         assert_eq!(g.margin, 5);
@@ -1263,8 +1156,8 @@ mod tests {
                 let series = series(&[value, 400.0]);
                 let (plot, buf) = draw(panel, &series, None);
                 let p = plot.geo.plot;
-                if p.height < 4 && value < 400.0 {
-                    continue; // a plot under four rows carries no middle line
+                if p.height < 6 && value < 400.0 {
+                    continue; // a plot under six rows carries no middle line
                 }
                 let label_row = (p.y..p.y + p.height)
                     .find(|y| row(&buf, *y).contains(label))
@@ -1346,7 +1239,7 @@ mod tests {
         let s = series(&[1.0, 4.1, 0.5]);
         let (plot, buf) = draw(Rect::new(0, 0, 40, 18), &s, None);
         let p = plot.geo.plot;
-        assert_eq!(plot.axis.max, 5.0);
+        assert_eq!(plot.axis.max, 6.0);
         let label = |y: u16| {
             row(&buf, y)
                 .chars()
@@ -1355,7 +1248,7 @@ mod tests {
                 .collect::<String>()
         };
         let ticks = plot.axis.ticks();
-        assert!(ticks.len() >= 6, "{ticks:?}");
+        assert!(ticks.len() >= 4, "{ticks:?}");
         let mut rows = Vec::new();
         for value in &ticks {
             let y = p.y + plot.axis.row_of(*value, p.height);
@@ -1364,13 +1257,13 @@ mod tests {
                 plot.metric.axis_label(*value, plot.axis.step),
                 "{value}"
             );
-            // The axis line has a tick at each label.
-            assert_eq!(buf[(p.x - 1, y)].symbol(), "\u{2524}");
+            // The label sits on its grid line.
+            assert!(row(&buf, y).contains('\u{2504}'), "{value}");
             rows.push(y);
         }
         rows.dedup();
         assert_eq!(rows.len(), ticks.len(), "no two lines share a row");
-        assert_eq!(label(p.y).trim(), "$5");
+        assert_eq!(label(p.y).trim(), "$6");
         assert_eq!(label(p.y + p.height - 1).trim(), "$0");
     }
 
@@ -1409,7 +1302,6 @@ mod tests {
         let mut buf = Buffer::empty(panel);
         let pal = pal();
         let view = View {
-            fill: pal.cpu,
             stack: None,
             cursor: None,
             today: s[2].day,
@@ -1417,7 +1309,7 @@ mod tests {
         render(&mut buf, &plot, &s, &view, &pal);
         assert_eq!(plot.axis.max, 400e6);
         let text = screen(&buf);
-        for label in ["50M", "100M", "150M", "200M", "400M"] {
+        for label in ["100M", "200M", "300M", "400M"] {
             assert!(text.contains(label), "{label} missing:\n{text}");
         }
     }
@@ -1528,18 +1420,8 @@ mod tests {
     }
 
     #[test]
-    fn weekday_ticks_follow_the_day_and_widen_with_the_room() {
+    fn a_week_gets_weekday_names_and_a_month_does_not() {
         // 2026-08-05 is a Wednesday.
-        let s = series(&[1.0; 16]);
-        let (plot, buf) = draw(Rect::new(0, 0, 40, 14), &s, None);
-        let y = plot.geo.weekdays_y.expect("a tall panel has a weekday row");
-        let letters: String = row(&buf, y)
-            .chars()
-            .skip(usize::from(plot.geo.plot.x))
-            .filter(|c| !c.is_whitespace())
-            .take(7)
-            .collect();
-        assert_eq!(letters, "WTFSSMT");
         // A month in the same panel is too crowded for any weekday row.
         let month = series(&[1.0; 30]);
         let (plot, _) = draw(Rect::new(0, 0, 40, 14), &month, None);
@@ -1559,8 +1441,9 @@ mod tests {
 
     #[test]
     fn a_week_of_bars_fills_the_plot_of_a_wide_panel() {
-        // 118 inner columns less a 6 column gutter leaves 112 for seven bars.
-        let g = Geometry::new(Rect::new(0, 0, 120, 12), 7, 4);
+        // 119 inner columns less a 6 column gutter and the blank one at the
+        // right leave 112 for seven bars.
+        let g = Geometry::new(Rect::new(0, 0, 121, 12), 7, 4);
         assert_eq!(g.plot.width, 112);
         assert_eq!((g.bar_width(), g.gap, g.margin), (10, 7, 0));
         assert_eq!(g.span(), 112, "the last bar reaches the plot edge");
@@ -1580,7 +1463,7 @@ mod tests {
     }
 
     #[test]
-    fn today_and_the_peak_day_are_marked_in_the_weekday_row() {
+    fn today_is_marked_in_the_weekday_row() {
         let mut costs = vec![1.0; 7];
         costs[2] = 9.0;
         let s = series(&costs);
@@ -1589,9 +1472,8 @@ mod tests {
         let at = |i: usize| &buf[(plot.geo.x_of(i), y)];
         let pal = pal();
         assert_eq!(at(6).fg, pal.color(pal.hi), "today");
-        assert!(at(6).modifier.contains(Modifier::UNDERLINED));
-        assert_eq!(at(2).fg, pal.color(pal.warn), "peak");
-        assert_ne!(at(3).fg, pal.color(pal.warn));
+        assert!(at(6).modifier.contains(Modifier::BOLD));
+        assert_eq!(at(3).fg, pal.color(pal.inactive));
     }
 
     #[test]
@@ -1603,14 +1485,27 @@ mod tests {
         let bottom = p.y + p.height - 1;
         assert_eq!(buf[(plot.geo.x_of(1), bottom)].fg, pal.color(pal.title));
         assert_ne!(buf[(p.x, bottom)].fg, pal.color(pal.title));
-        let readout = row(&buf, plot.geo.readout_y.unwrap());
+        let readout = readout_at(&plot, 1, s[2].day, 60);
         assert!(readout.contains("Thu 2026-08-06"), "{readout}");
         assert!(readout.contains("$2.00"), "{readout}");
         assert!(readout.contains("1 msgs"), "{readout}");
-        // Without a cursor the readout shows the newest day, today.
-        let (plot, buf) = draw(Rect::new(0, 0, 40, 12), &s, None);
-        let readout = row(&buf, plot.geo.readout_y.unwrap());
+        let readout = readout_at(&plot, 2, s[2].day, 60);
         assert!(readout.contains("Fri 2026-08-07 today"), "{readout}");
+        assert_eq!(readout_at(&plot, 9, s[2].day, 60), "");
+    }
+
+    #[test]
+    fn the_foot_line_holds_the_totals_and_stays_free_for_a_legend_when_stacked() {
+        let area = Rect::new(0, 0, 60, 12);
+        let (plot, buf) = draw(area, &series(&[1.0, 2.0]), None);
+        let foot = plot.geo.foot().unwrap();
+        assert_eq!(foot.y, plot.geo.inner.bottom() - 1);
+        let line = row(&buf, foot.y);
+        assert!(line.trim_start().starts_with("total $3.00  "), "{line}");
+        assert!(line.trim_end().ends_with("avg $1.50/day"), "{line}");
+
+        let (plot, buf) = draw_with(area, &two_models(2.0, 1.0), None, Some(&slots()), &pal());
+        assert_eq!(row(&buf, plot.geo.foot().unwrap().y).trim(), "");
     }
 
     #[test]
@@ -1702,8 +1597,8 @@ mod tests {
         let plot = Plot::new(Rect::new(0, 0, 40, 12), &s, Metric::Cost);
         assert_eq!(plot.geo.per, 3);
         assert_eq!(plot.bars.len(), 30);
-        // Each bar holds three $1 days, so the scale tops out at $3.
-        assert_eq!(plot.axis.max, 3.0);
+        // Each bar holds three $1 days, so the scale reaches past $3.
+        assert_eq!(plot.axis.max, 4.0);
         assert_eq!(plot.index_of(FIRST + 7), Some(2));
         assert_eq!(plot.index_of(FIRST + 900), None);
     }
@@ -1858,6 +1753,7 @@ mod tests {
 
     fn hours(costs: &[f64]) -> Vec<DayPoint> {
         const START: i64 = 1_788_393_600;
+        const HOUR_SECONDS: i64 = 3_600;
         costs
             .iter()
             .enumerate()
@@ -1899,28 +1795,20 @@ mod tests {
     }
 
     #[test]
-    fn the_hour_readout_and_totals_name_the_hour_and_the_peak() {
+    fn the_hour_totals_name_the_hour_of_the_peak() {
         // Arrange
         crate::tz::set(crate::tz::Zone::Utc);
         let mut costs = [0.0; 24];
         costs[14] = 3.0;
         costs[23] = 1.0;
         let series = hours(&costs);
-        let plot = Plot::hourly(Rect::new(0, 0, 100, 14), &series);
 
         // Act
         let stats = hour_stats(&series, 80);
-        let readout = hour_readout(&plot.bars[14], false, true, 80);
-        let last = hour_readout(&plot.bars[23], true, false, 80);
         let narrow = hour_stats(&series, 10);
 
         // Assert
         assert_eq!(stats, "total $4.00  peak $3.00 at 14:00");
-        assert!(
-            readout.starts_with("14:00 to 15:00 peak  $3.00"),
-            "{readout}"
-        );
-        assert!(last.starts_with("23:00 to 00:00 now  $1.00"), "{last}");
         assert_eq!(narrow.chars().count(), 10);
     }
 
@@ -1936,7 +1824,6 @@ mod tests {
         let mut buf = Buffer::empty(area);
         let pal = Theme::Standard.palette(ColorDepth::True);
         let view = View {
-            fill: pal.cpu,
             stack: None,
             cursor: None,
             today: -1,

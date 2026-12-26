@@ -15,13 +15,15 @@ use super::sort::{
     day_rows, group_rows, pair_rows, session_day_rows, session_rows, Panel, Sort, PANELS,
 };
 use super::theme::{ColorDepth, Theme};
-use super::view::{self, help_height};
+use super::view;
 use super::worker::REFRESH_SECONDS;
 
 use crate::period::pair_groups;
 use crate::query::{Range, WeekStart};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
 use std::time::Duration;
 
 /// Every range the view can show: the calendar ranges from the shortest to
@@ -194,7 +196,7 @@ pub struct App {
     /// The budget window, when it is open.
     pub budget_popup: Option<super::budget_popup::BudgetPopup>,
     /// The header's budget lines show the figures of every limit and the full notes.
-    pub budget_detail: bool,
+    pub details: bool,
     /// True while the window that asks before deleting the usage history is open.
     pub reset_popup: bool,
     /// Files read and files to read while a first read runs.
@@ -238,6 +240,18 @@ pub enum Effect {
 /// What `v` says on a panel pinned to one view.
 const PINNED_NOTE: &str = "This panel shows one view. Press e to add an unpinned one";
 
+/// The editor key for an arrow with Shift, which moves a panel. The letters do
+/// the same on a terminal that does not send Shift with an arrow.
+fn editor_code(code: KeyCode, shift: bool) -> KeyCode {
+    match code {
+        KeyCode::Left if shift => KeyCode::Char('H'),
+        KeyCode::Right if shift => KeyCode::Char('L'),
+        KeyCode::Up if shift => KeyCode::Char('K'),
+        KeyCode::Down if shift => KeyCode::Char('J'),
+        _ => code,
+    }
+}
+
 impl App {
     pub fn new(range: Range) -> App {
         App {
@@ -267,7 +281,7 @@ impl App {
             area: Rect::new(0, 0, 100, 30),
             help: None,
             budget_popup: None,
-            budget_detail: false,
+            details: false,
             reset_popup: false,
             indexing: None,
             sources: String::new(),
@@ -640,14 +654,7 @@ impl App {
             return None;
         }
         let id = self.chart_slot(panel)?;
-        let area = view::panel_rect(
-            self.area,
-            view::header_height(self, self.area.width),
-            self.tab_ids(),
-            self.tab_rows(),
-            self.layout.tabs.len() > 1,
-            id,
-        )?;
+        let area = view::panel_rect(self.area, self.tab_ids(), self.tab_rows(), id)?;
         Some(panels::chart_plot(area, data, panel))
     }
 
@@ -727,8 +734,15 @@ impl App {
         if self.help.is_some() {
             return self.help_key(key.code, ctrl);
         }
-        if self.editor.is_some() {
-            return self.editor_key(key.code, ctrl);
+        if self.details {
+            self.details = false;
+            self.quit = ctrl && key.code == KeyCode::Char('c');
+            return Effect::None;
+        }
+        if let Some(editor) = &self.editor {
+            // A name being typed takes no arrows.
+            let shift = key.modifiers.contains(KeyModifiers::SHIFT) && editor.rename.is_none();
+            return self.editor_key(editor_code(key.code, shift), ctrl);
         }
         match keys::lookup(key.code, ctrl) {
             Some(binding) => self.run(binding.cmd, key.code),
@@ -767,26 +781,54 @@ impl App {
                 Effect::None
             }
             super::editor::Outcome::ResetAll => Effect::ResetPrefs,
-            super::editor::Outcome::Stay if editor.layout == self.layout => Effect::None,
-            super::editor::Outcome::Stay => {
-                let (edited, tab) = (editor.layout.clone(), editor.tab);
-                self.apply_edit(edited, tab)
-            }
+            super::editor::Outcome::Stay => self.show_edit(),
         }
     }
 
-    /// Shows the edited layout behind the editor at once and asks for it to be
-    /// stored. A layout the text form cannot hold is refused in the editor.
-    fn apply_edit(&mut self, edited: super::layout::Layout, tab: usize) -> Effect {
-        let text = edited.to_text();
+    /// A mouse event while the layout editor is open, the one time the mouse is
+    /// read: a press on a tab opens it, the rest goes to the panels.
+    pub fn mouse(&mut self, event: MouseEvent) -> Effect {
+        let at = Position::new(event.column, event.row);
+        let placed = super::view::place(self.area, self.tab_ids(), self.tab_rows());
+        let pressed = event.kind == MouseEventKind::Down(MouseButton::Left);
+        let tab = (pressed && placed.title.contains(at))
+            .then(|| super::summary::tab_at(self, placed.title, at.x))
+            .flatten();
+        let Some(editor) = self.editor.as_mut() else {
+            return Effect::None;
+        };
+        match tab {
+            Some(tab) => editor.pick_tab(tab),
+            None => editor.mouse(event.kind, at, &placed.panels),
+        }
+        self.show_edit()
+    }
+
+    /// Shows the edited tab on the screen, and asks for a changed layout to be
+    /// stored unless the picker is only showing what a panel would look like.
+    /// A layout the text form cannot hold is refused in the editor.
+    fn show_edit(&mut self) -> Effect {
+        let Some(editor) = self.editor.as_mut() else {
+            return Effect::None;
+        };
+        let text = editor.layout.to_text();
         if let Err(why) = super::layout::Layout::parse(&text) {
-            if let Some(editor) = self.editor.as_mut() {
-                editor.message = Some(why);
-            }
+            editor.message = Some(why);
             return Effect::None;
         }
-        self.use_layout(edited, tab);
-        Effect::SaveLayout(text)
+        let (edited, tab) = (editor.layout.clone(), editor.tab);
+        let store = editor.picker().is_none() && editor.stored != edited;
+        if store {
+            editor.stored = edited.clone();
+        }
+        if edited != self.layout || tab != self.tab {
+            self.use_layout(edited, tab);
+        }
+        if store {
+            Effect::SaveLayout(text)
+        } else {
+            Effect::None
+        }
     }
 
     /// Finishes a reset once the stored layout and setup were cleared. On
@@ -845,11 +887,13 @@ impl App {
 
     /// Help lines that fit in the window.
     pub fn help_page(&self) -> usize {
-        usize::from(help_height(self.area.height).saturating_sub(2)).max(1)
+        view::help_rows(self.area).0.max(1)
     }
 
     fn help_scroll_max(&self) -> usize {
-        keys::help_lines().len().saturating_sub(self.help_page())
+        view::help_rows(self.area)
+            .1
+            .saturating_sub(self.help_page())
     }
 
     /// Runs one command.
@@ -895,29 +939,16 @@ impl App {
                 return Effect::Requery;
             }
             Cmd::ClearFilter => {}
-            Cmd::FocusPanel => {
-                if let KeyCode::Char(c @ '1'..='6') = code {
-                    let panel = PANELS[usize::from(c as u8 - b'1')];
-                    if let Some(slot) = self
-                        .tab_slots()
-                        .into_iter()
-                        .find(|id| id.panel() == Some(panel))
-                    {
-                        self.focus_on(slot);
-                    }
-                }
-            }
-            // With one tab there is nothing to switch to, so the key moves the
-            // panel focus as it did before tabs.
-            Cmd::NextTab if self.layout.tabs.len() < 2 => self.focus_next(1),
-            Cmd::PrevTab if self.layout.tabs.len() < 2 => self.focus_next(-1),
             Cmd::NextTab => self.go_tab(self.tab as isize + 1),
             Cmd::PrevTab => self.go_tab(self.tab as isize - 1),
             Cmd::GoTab => {
-                if let KeyCode::F(n @ 1..=12) = code {
-                    if usize::from(n) <= self.layout.tabs.len() {
-                        self.go_tab(isize::from(n) - 1);
-                    }
+                let number = match code {
+                    KeyCode::F(n) => usize::from(n),
+                    KeyCode::Char(c) => c.to_digit(10).map_or(0, |n| n as usize),
+                    _ => 0,
+                };
+                if (1..=self.layout.tabs.len()).contains(&number) {
+                    self.go_tab(number as isize - 1);
                 }
             }
             Cmd::NextPanel => self.focus_next(1),
@@ -979,7 +1010,7 @@ impl App {
             }
             Cmd::Help => self.help = Some(0),
             Cmd::Budget => self.budget_popup = Some(super::budget_popup::BudgetPopup::default()),
-            Cmd::BudgetDetail => self.budget_detail = !self.budget_detail,
+            Cmd::Details => self.details = true,
             Cmd::Zone => {
                 let to = match crate::tz::current() {
                     crate::tz::Zone::Utc => crate::tz::Zone::Local,
@@ -1211,7 +1242,7 @@ mod tests {
         app.key(press(KeyCode::Char('t')));
         assert_eq!(app.theme, Theme::Spectrum);
         app.key(press(KeyCode::Char('t')));
-        assert_eq!(app.theme, Theme::Dark);
+        assert_eq!(app.theme, Theme::Safe);
     }
 
     #[test]
@@ -1363,14 +1394,14 @@ mod tests {
     }
 
     #[test]
-    fn i_toggles_the_budget_detail_and_changes_nothing_else() {
+    fn i_toggles_the_details_and_changes_nothing_else() {
         let mut app = loaded();
-        assert!(!app.budget_detail);
+        assert!(!app.details);
 
         assert_eq!(app.key(press(KeyCode::Char('i'))), Effect::None);
-        assert!(app.budget_detail);
+        assert!(app.details);
         assert_eq!(app.key(press(KeyCode::Char('i'))), Effect::None);
-        assert!(!app.budget_detail);
+        assert!(!app.details);
     }
 
     #[test]
@@ -1496,7 +1527,7 @@ mod tests {
     #[test]
     fn a_refresh_keeps_the_selected_row_when_the_rows_reorder() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::Down));
         // Models by cost: opus 5, haiku 3, sonnet 1, so haiku is selected.
         assert_eq!(app.selected_key().as_deref(), Some("haiku"));
@@ -1538,7 +1569,7 @@ mod tests {
     #[test]
     fn a_refresh_whose_selected_row_is_gone_keeps_the_index_inside_the_rows() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::End));
         assert_eq!(app.selection(Panel::Models), 2);
         // A snapshot with no models at all.
@@ -1583,7 +1614,7 @@ mod tests {
         assert_eq!(app.rows(Panel::Models), 2);
         assert_eq!(app.row_ids(Panel::Models), ["opus", "haiku"]);
         // `s` reaches the previous cost and the change.
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::Char('s')));
         assert_eq!(app.sort(Panel::Models).col, 4);
         app.key(press(KeyCode::Char('s')));
@@ -1608,24 +1639,21 @@ mod tests {
     }
 
     #[test]
-    fn number_keys_and_the_bracket_keys_move_the_focus() {
+    fn the_tab_key_moves_the_focus_through_the_panels_and_back() {
         let mut app = App::new(Range::All);
-        app.key(press(KeyCode::Char('5')));
-        assert_eq!(app.focus, Panel::Live);
-        app.key(press(KeyCode::Char(']')));
+        app.focus = Panel::Live;
+        app.key(press(KeyCode::Tab));
         assert_eq!(app.focus, Panel::Sessions);
-        app.key(press(KeyCode::Char(']')));
+        app.key(press(KeyCode::Tab));
         assert_eq!(app.focus, Panel::Spend);
-        app.key(press(KeyCode::Char('[')));
-        assert_eq!(app.focus, Panel::Sessions);
-        app.key(press(KeyCode::Char('7')));
+        app.key(press(KeyCode::BackTab));
         assert_eq!(app.focus, Panel::Sessions);
     }
 
     #[test]
     fn arrows_move_the_selection_and_stay_inside_the_rows() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::Down));
         app.key(press(KeyCode::Char('j')));
         assert_eq!(app.selection(Panel::Models), 2);
@@ -1642,7 +1670,7 @@ mod tests {
     #[test]
     fn s_sorts_the_focused_table_and_capital_s_reverses_it() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         assert_eq!(app.sort(Panel::Models), Sort::new(3, true));
         app.key(press(KeyCode::Char('s')));
         assert_eq!(app.sort(Panel::Models), Sort::new(0, false));
@@ -1651,7 +1679,7 @@ mod tests {
         // Other panels keep their own sort.
         assert_eq!(app.sort(Panel::Projects), Sort::new(3, true));
         // A graph has nothing to sort.
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         app.key(press(KeyCode::Char('S')));
         assert_eq!(app.sort(Panel::Spend), Panel::Spend.default_sort());
     }
@@ -1659,7 +1687,7 @@ mod tests {
     #[test]
     fn enter_filters_to_the_selected_row_and_again_lifts_it() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::Down));
         // Models by cost: opus 5, haiku 3, sonnet 1.
         assert_eq!(app.key(press(KeyCode::Enter)), Effect::Requery);
@@ -1671,12 +1699,12 @@ mod tests {
     #[test]
     fn enter_on_a_session_filters_by_its_id() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('5')));
+        app.focus = Panel::Live;
         assert_eq!(app.key(press(KeyCode::Enter)), Effect::Requery);
         assert!(app.filter.starts_with("sess-"), "{}", app.filter);
         // A graph has no row to pick.
         app.filter.clear();
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         assert_eq!(app.key(press(KeyCode::Enter)), Effect::None);
     }
 
@@ -1792,22 +1820,6 @@ mod tests {
     }
 
     #[test]
-    fn the_number_key_focuses_the_first_slot_of_its_panel() {
-        // Arrange
-        let mut app = two_spend_slots();
-        app.key(press(KeyCode::Tab));
-
-        // Act
-        app.key(press(KeyCode::Char('1')));
-
-        // Assert
-        assert_eq!(
-            app.focus_slot(),
-            Some(crate::tui::layout::PanelId::SpendTotal)
-        );
-    }
-
-    #[test]
     fn the_chart_cursor_moves_on_a_tab_that_draws_spend_only_as_a_pinned_word() {
         let mut app = charted(Range::LastDays(30), 30);
         app.layout = crate::tui::layout::Layout::parse("A=spend.total,tokens").unwrap();
@@ -1866,14 +1878,14 @@ mod tests {
     #[test]
     fn home_and_end_jump_the_cursor_when_a_chart_has_the_focus() {
         let mut app = charted(Range::LastDays(30), 30);
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         app.key(press(KeyCode::Home));
         assert_eq!(app.cursor, Some(today() - 29));
         app.key(press(KeyCode::End));
         assert_eq!(app.cursor, Some(today()));
         // On a table they still move the row, not the cursor.
         app.cursor = None;
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::End));
         assert_eq!(app.cursor, None);
     }
@@ -1916,7 +1928,7 @@ mod tests {
     #[test]
     fn v_steps_the_spend_panel_through_total_by_model_and_daily() {
         let mut app = App::new(Range::All);
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         assert_eq!(app.spend_view, SpendView::Total);
         let mut seen = Vec::new();
         for _ in 0..3 {
@@ -1932,7 +1944,7 @@ mod tests {
     fn daily() -> App {
         let mut app = charted(Range::LastDays(30), 30);
         app.spend_view = SpendView::Daily;
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         app
     }
 
@@ -1975,7 +1987,7 @@ mod tests {
     #[test]
     fn enter_on_a_day_row_applies_no_filter() {
         let mut app = daily();
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         for _ in 0..3 {
             app.key(press(KeyCode::Down));
         }
@@ -1994,17 +2006,17 @@ mod tests {
     fn v_changes_only_the_view_of_the_focused_panel() {
         let mut app = loaded();
         // Models, Tokens, Live and Sessions have no view: v does nothing.
-        for key in ['2', '3', '5', '6'] {
-            app.key(press(KeyCode::Char(key)));
+        for panel in [Panel::Tokens, Panel::Models, Panel::Live, Panel::Sessions] {
+            app.focus = panel;
             app.key(press(KeyCode::Char('v')));
-            assert_eq!(app.spend_view, SpendView::Total, "{key}");
-            assert_eq!(app.projects_view, ProjectsView::Projects, "{key}");
+            assert_eq!(app.spend_view, SpendView::Total, "{panel:?}");
+            assert_eq!(app.projects_view, ProjectsView::Projects, "{panel:?}");
         }
-        app.key(press(KeyCode::Char('4')));
+        app.focus = Panel::Projects;
         app.key(press(KeyCode::Char('v')));
         assert_eq!(app.projects_view, ProjectsView::Agents);
         assert_eq!(app.spend_view, SpendView::Total);
-        app.key(press(KeyCode::Char('1')));
+        app.focus = Panel::Spend;
         app.key(press(KeyCode::Char('v')));
         assert_eq!(app.spend_view, SpendView::ByModel);
         assert_eq!(app.projects_view, ProjectsView::Agents);
@@ -2059,7 +2071,7 @@ mod tests {
     #[test]
     fn a_refresh_while_the_help_is_open_keeps_it_and_the_selection() {
         let mut app = loaded();
-        app.key(press(KeyCode::Char('3')));
+        app.focus = Panel::Models;
         app.key(press(KeyCode::Down));
         app.key(press(KeyCode::Char('?')));
         app.key(press(KeyCode::Down));
@@ -2142,7 +2154,7 @@ mod tests {
             CycleRange,
             Filter,
             ClearFilter,
-            FocusPanel,
+            Details,
             NextPanel,
             PrevPanel,
             CursorLeft,
@@ -2235,7 +2247,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_start_on_the_default_layout_focuses_a_panel_that_draws_a_chart() {
+    fn a_fresh_start_focuses_a_panel_of_the_first_tab_and_the_cursor_moves_its_chart() {
         let home = crate::util::scratch_dir("fresh-focus");
         let mut app = App::new(Range::All);
         let (layout, warning) = super::super::ui_state::load_layout(&home);
@@ -2245,9 +2257,8 @@ mod tests {
 
         assert_eq!(warning, None);
         assert_eq!(app.tab, 0);
-        assert_eq!(app.focus, Panel::Tokens);
-        assert_eq!(app.focus_slot(), Some(PanelId::Tokens));
-        assert!(app.draws_chart(PanelId::Tokens));
+        assert_eq!(app.focus_slot(), Some(PanelId::Models));
+        assert!(app.draws_chart(PanelId::SpendModel));
         assert!(!app.draws_chart(PanelId::SpendDaily));
     }
 

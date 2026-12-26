@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The layout editor: a small window to add, remove, rename and reorder tabs
-//! and to arrange the panels each tab shows. It works on a copy of the
-//! layout, and the app applies and stores it after every change. The cursor
-//! sits on a panel slot, a picker adds the panels the tab does not show, and
-//! the last changes can be undone.
+//! The layout editor: adds, removes, renames and reorders tabs and arranges the
+//! panels of each, on the dashboard itself. It works on a copy of the layout,
+//! and the app shows and stores it after every change. The cursor sits on a
+//! panel, the picker puts each panel it offers on the tab until one is kept,
+//! and the last changes can be undone.
 
-use super::arrange;
+use super::arrange::{self, Zone};
 use super::layout::{Layout, PanelId, Tab, ALL, MAX_NAME, MAX_TABS};
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use ratatui::layout::{Position, Rect};
 use std::collections::VecDeque;
 
 /// How many changes `u` can take back.
@@ -26,13 +27,27 @@ pub enum Outcome {
     ResetAll,
 }
 
+/// The open picker. The panel it is on already shows on the tab.
+#[derive(Debug, Clone)]
+struct Picker {
+    /// The line it is on, in the list of panels the tab lacked.
+    at: usize,
+    /// The layout and the cursor to go back to.
+    before: Layout,
+    slot: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Editor {
     pub layout: Layout,
+    /// The last layout the app was asked to store.
+    pub stored: Layout,
     /// The tab being edited.
     pub tab: usize,
-    /// The line of the picker while it is open: the panels the tab does not show.
-    pub picker: Option<usize>,
+    picker: Option<Picker>,
+    /// The panel and the part of it under the pointer during a drag of `slot`:
+    /// `Some(None)` while the pointer is on no other panel.
+    drag: Option<Option<(usize, Zone)>>,
     /// The panel slot the arranging keys act on, in screen order.
     pub slot: usize,
     /// The layouts, each with the tab being edited, before the latest changes,
@@ -50,8 +65,10 @@ impl Editor {
     pub fn new(layout: &Layout, tab: usize) -> Editor {
         Editor {
             layout: layout.clone(),
+            stored: layout.clone(),
             tab: tab.min(layout.tabs.len().saturating_sub(1)),
             picker: None,
+            drag: None,
             slot: 0,
             undo: VecDeque::new(),
             rename: None,
@@ -76,17 +93,96 @@ impl Editor {
             self.clamp_slot();
             return Outcome::Stay;
         }
-        let before = self.layout.clone();
+        // A preview is no change yet: undo goes back to before the picker.
+        let before = match &self.picker {
+            Some(p) => p.before.clone(),
+            None => self.layout.clone(),
+        };
         let tab = self.tab;
+        self.drag = None;
         let outcome = self.dispatch(code);
-        if self.layout != before {
+        self.remember(before, tab);
+        outcome
+    }
+
+    /// Runs one mouse event on the panels as `panels` places them: a press
+    /// selects, and a drag moves the panel to where the button is let go. The
+    /// wheel steps through the picker.
+    pub fn mouse(&mut self, kind: MouseEventKind, at: Position, panels: &[(PanelId, Rect)]) {
+        if self.picker.is_some() {
+            match kind {
+                MouseEventKind::ScrollDown => drop(self.key(KeyCode::Down)),
+                MouseEventKind::ScrollUp => drop(self.key(KeyCode::Up)),
+                _ => {}
+            }
+            return;
+        }
+        if self.rename.is_some() || self.confirm_reset {
+            return;
+        }
+        let under = panels
+            .iter()
+            .find(|(_, rect)| rect.contains(at))
+            .and_then(|(id, rect)| {
+                let tab = self.layout.tabs.get(self.tab)?;
+                let slot = tab.panels.iter().position(|p| p == id)?;
+                Some((slot, Zone::at(*rect, at)))
+            });
+        match kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.message = None;
+                self.drag = under.map(|(slot, _)| {
+                    self.slot = slot;
+                    None
+                });
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.drag.is_some() => {
+                self.drag = Some(under.filter(|(slot, _)| *slot != self.slot));
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                if let Some(Some((to, zone))) = self.drag.take() {
+                    let (before, tab) = (self.layout.clone(), self.tab);
+                    self.arrange(|t, from| arrange::drop_on(t, from, to, zone));
+                    self.remember(before, tab);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps `before` for undo when the layout changed for good.
+    fn remember(&mut self, before: Layout, tab: usize) {
+        if self.picker.is_none() && self.layout != before {
             if self.undo.len() == UNDO_DEPTH {
                 self.undo.pop_front();
             }
             self.undo.push_back((before, tab));
         }
         self.clamp_slot();
-        outcome
+    }
+
+    /// The line of the picker while it is open.
+    pub fn picker(&self) -> Option<usize> {
+        self.picker.as_ref().map(|p| p.at)
+    }
+
+    /// The panel the pointer drags `slot` over, and the part of it.
+    pub fn drop_target(&self) -> Option<(usize, Zone)> {
+        self.drag.flatten()
+    }
+
+    /// The panel at `slot` of the edited tab.
+    pub fn panel(&self, slot: usize) -> Option<PanelId> {
+        let tab = self.layout.tabs.get(self.tab)?;
+        tab.panels.get(slot).copied()
+    }
+
+    /// Edits tab `to`, when there is one.
+    pub fn pick_tab(&mut self, to: usize) {
+        if self.picker.is_none() && self.rename.is_none() && to < self.layout.tabs.len() {
+            self.tab = to;
+            self.slot = 0;
+        }
     }
 
     /// Keeps the cursor on a panel of the edited tab.
@@ -127,10 +223,11 @@ impl Editor {
             KeyCode::Esc | KeyCode::Char('q') => return Outcome::Close,
             KeyCode::Down | KeyCode::Char('j') => self.look(1),
             KeyCode::Up | KeyCode::Char('k') => self.look(-1),
-            KeyCode::Right => self.go(1),
-            KeyCode::Left => self.go(-1),
-            KeyCode::Char('h') => self.slot = self.slot.saturating_sub(1),
-            KeyCode::Char('l') => self.slot += 1,
+            KeyCode::Tab => self.go(1),
+            KeyCode::BackTab => self.go(-1),
+            KeyCode::Char(c @ '1'..='9') => self.pick_tab(c as usize - '1' as usize),
+            KeyCode::Left | KeyCode::Char('h') => self.slot = self.slot.saturating_sub(1),
+            KeyCode::Right | KeyCode::Char('l') => self.slot += 1,
             KeyCode::Char('H') => self.arrange(|t, s| arrange::move_sideways(t, s, -1)),
             KeyCode::Char('L') => self.arrange(|t, s| arrange::move_sideways(t, s, 1)),
             KeyCode::Char('K') => self.arrange(|t, s| arrange::move_vertically(t, s, -1)),
@@ -179,13 +276,11 @@ impl Editor {
         }
     }
 
-    /// The panels the edited tab does not show, in the order of the list.
+    /// The panels the edited tab does not show, or did not before the picker
+    /// opened, in the order of the list.
     pub fn available(&self) -> Vec<PanelId> {
-        let shown = self
-            .layout
-            .tabs
-            .get(self.tab)
-            .map_or(&[][..], |t| &t.panels);
+        let layout = self.picker.as_ref().map_or(&self.layout, |p| &p.before);
+        let shown = layout.tabs.get(self.tab).map_or(&[][..], |t| &t.panels);
         ALL.iter()
             .copied()
             .filter(|p| !p.is_retired() && !shown.contains(p))
@@ -195,29 +290,47 @@ impl Editor {
     fn open_picker(&mut self) {
         if self.available().is_empty() {
             self.message = Some("Every panel is already on the tab".to_string());
-        } else {
-            self.picker = Some(0);
+            return;
+        }
+        self.picker = Some(Picker {
+            at: 0,
+            before: self.layout.clone(),
+            slot: self.slot,
+        });
+        self.preview(0);
+        // A full tab takes no panel, so there is nothing to choose.
+        if self.message.is_some() {
+            self.picker = None;
+        }
+    }
+
+    /// Puts panel `at` of the picker on the tab in place of the one before it.
+    fn preview(&mut self, at: usize) {
+        let choices = self.available();
+        let Some(picker) = self.picker.as_mut() else {
+            return;
+        };
+        picker.at = at.min(choices.len().saturating_sub(1));
+        self.layout = picker.before.clone();
+        if let Some(panel) = choices.get(picker.at).copied() {
+            self.arrange(|t, _| arrange::add(t, panel));
         }
     }
 
     fn picker_key(&mut self, code: KeyCode) {
-        let choices = self.available();
-        let at = self
-            .picker
-            .unwrap_or(0)
-            .min(choices.len().saturating_sub(1));
+        let Some(at) = self.picker() else { return };
         match code {
-            KeyCode::Esc | KeyCode::Char('q') => self.picker = None,
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.picker = Some((at + 1).min(choices.len().saturating_sub(1)));
-            }
-            KeyCode::Up | KeyCode::Char('k') => self.picker = Some(at.saturating_sub(1)),
-            KeyCode::Enter => {
-                self.picker = None;
-                if let Some(panel) = choices.get(at).copied() {
-                    self.arrange(|t, _| arrange::add(t, panel));
+            KeyCode::Esc | KeyCode::Char('q') => {
+                if let Some(p) = self.picker.take() {
+                    self.layout = p.before;
+                    self.slot = p.slot;
                 }
             }
+            KeyCode::Down | KeyCode::Right | KeyCode::Char('j' | 'l') => self.preview(at + 1),
+            KeyCode::Up | KeyCode::Left | KeyCode::Char('k' | 'h') => {
+                self.preview(at.saturating_sub(1));
+            }
+            KeyCode::Enter => self.picker = None,
             _ => {}
         }
     }
@@ -341,7 +454,7 @@ mod tests {
 
         // Assert
         let choices = e.available();
-        assert_eq!(e.picker, Some(0));
+        assert_eq!(e.picker(), Some(0));
         assert!(!choices.contains(&PanelId::Spend) && !choices.contains(&PanelId::Tokens));
         assert!(!choices.contains(&PanelId::Projection));
         assert!(choices.contains(&PanelId::Hourly));
@@ -364,7 +477,7 @@ mod tests {
             e.layout.tabs[0].panels,
             [PanelId::Spend, PanelId::Tokens, second]
         );
-        assert_eq!(e.picker, None);
+        assert_eq!(e.picker(), None);
         assert_eq!(e.slot, 2);
     }
 
@@ -379,7 +492,7 @@ mod tests {
 
         // Assert
         assert_eq!(outcome, Outcome::Stay);
-        assert_eq!(e.picker, None);
+        assert_eq!(e.picker(), None);
         assert_eq!(e.layout.tabs[0].panels, [PanelId::Spend, PanelId::Tokens]);
         assert!(e.undo.is_empty());
     }
@@ -390,19 +503,20 @@ mod tests {
         let mut e = editor();
         e.key(KeyCode::Char('a'));
         e.key(KeyCode::Enter);
-        e.key(KeyCode::Char('a'));
         let panels = e.layout.tabs[0].panels.clone();
+        e.key(KeyCode::Char('a'));
+        let previewed = e.layout.tabs[0].panels.clone();
 
         // Act
         let undo = e.key(KeyCode::Char('u'));
-        let after_u = (e.picker, e.layout.tabs[0].panels.clone());
+        let after_u = (e.picker(), e.layout.tabs[0].panels.clone());
         let quit = e.key(KeyCode::Char('q'));
 
         // Assert
         assert_eq!(undo, Outcome::Stay);
-        assert_eq!(after_u, (Some(0), panels.clone()));
+        assert_eq!(after_u, (Some(0), previewed));
         assert_eq!(quit, Outcome::Stay);
-        assert_eq!(e.picker, None);
+        assert_eq!(e.picker(), None);
         assert_eq!(e.layout.tabs[0].panels, panels);
     }
 
@@ -419,7 +533,7 @@ mod tests {
         e.key(KeyCode::Char('a'));
 
         // Assert
-        assert_eq!(e.picker, None);
+        assert_eq!(e.picker(), None);
         assert_eq!(
             e.message.as_deref(),
             Some("Every panel is already on the tab")
@@ -437,14 +551,14 @@ mod tests {
         for _ in 0..=ALL.len() {
             e.key(KeyCode::Char('j'));
         }
-        let bottom = e.picker;
+        let bottom = e.picker();
         for _ in 0..=ALL.len() {
             e.key(KeyCode::Char('k'));
         }
 
         // Assert
         assert_eq!(bottom, Some(last));
-        assert_eq!(e.picker, Some(0));
+        assert_eq!(e.picker(), Some(0));
     }
 
     #[test]
@@ -790,15 +904,120 @@ mod tests {
     }
 
     #[test]
-    fn left_and_right_wrap_around_the_tabs() {
+    fn tab_and_the_numbers_pick_the_tab_to_edit() {
         let mut e = editor();
 
-        e.key(KeyCode::Left);
-        let last = e.tab;
-        e.key(KeyCode::Right);
+        e.key(KeyCode::BackTab);
+        let wrapped = e.tab;
+        e.key(KeyCode::Tab);
+        let first = e.tab;
+        e.key(KeyCode::Char('2'));
+        let second = e.tab;
+        e.key(KeyCode::Char('9'));
 
-        assert_eq!(last, 2);
-        assert_eq!(e.tab, 0);
+        assert_eq!((wrapped, first, second, e.tab), (2, 0, 1, 1));
+    }
+
+    #[test]
+    fn the_picker_shows_each_panel_on_the_tab_and_leaves_one_step_to_undo() {
+        // Arrange
+        let mut e = editor();
+        let start = e.layout.clone();
+        let choices = e.available();
+
+        // Act
+        e.key(KeyCode::Char('a'));
+        let first = e.panel(e.slot);
+        e.key(KeyCode::Right);
+        let second = e.panel(e.slot);
+        let steps = e.undo.len();
+        e.key(KeyCode::Enter);
+        e.key(KeyCode::Char('u'));
+
+        // Assert
+        assert_eq!((first, second), (Some(choices[0]), Some(choices[1])));
+        assert_eq!(steps, 0);
+        assert_eq!(e.layout, start);
+    }
+
+    /// Two panels side by side, 40 columns by 12 rows each.
+    fn placed() -> [(PanelId, Rect); 2] {
+        [
+            (PanelId::Spend, Rect::new(0, 0, 40, 12)),
+            (PanelId::Tokens, Rect::new(40, 0, 40, 12)),
+        ]
+    }
+
+    const PRESS: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+    const DRAG: MouseEventKind = MouseEventKind::Drag(MouseButton::Left);
+    const RELEASE: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
+
+    #[test]
+    fn a_drag_drops_the_panel_where_the_pointer_says() {
+        // (pointer, zone, the text of the tab afterwards)
+        for (x, y, zone, want) in [
+            (60, 6, Zone::Swap, "tokens,spend"),
+            (42, 6, Zone::Left, "spend,tokens|"),
+            (78, 6, Zone::Right, "tokens,spend|"),
+            (60, 0, Zone::Above, "spend|tokens"),
+            (60, 11, Zone::Below, "tokens|spend"),
+        ] {
+            // Arrange
+            let mut e = Editor::new(&Layout::parse("A=spend,tokens").unwrap(), 0);
+
+            // Act
+            e.mouse(PRESS, Position::new(5, 5), &placed());
+            e.mouse(DRAG, Position::new(x, y), &placed());
+            let target = e.drop_target();
+            e.mouse(RELEASE, Position::new(x, y), &placed());
+
+            // Assert
+            assert_eq!(target, Some((1, zone)));
+            assert_eq!(e.layout.to_text(), format!("A={want}"), "{zone:?}");
+            assert_eq!(e.panel(e.slot), Some(PanelId::Spend), "{zone:?}");
+            assert_eq!(e.drop_target(), None);
+            e.key(KeyCode::Char('u'));
+            assert_eq!(e.layout.to_text(), "A=spend,tokens");
+        }
+    }
+
+    #[test]
+    fn a_drag_that_ends_on_its_own_panel_or_on_none_changes_nothing() {
+        for end in [Position::new(9, 2), Position::new(10, 30)] {
+            let mut e = Editor::new(&Layout::parse("A=spend,tokens").unwrap(), 0);
+
+            e.mouse(PRESS, Position::new(5, 5), &placed());
+            e.mouse(DRAG, Position::new(60, 6), &placed());
+            e.mouse(DRAG, end, &placed());
+            e.mouse(RELEASE, end, &placed());
+
+            assert_eq!(e.layout.to_text(), "A=spend,tokens");
+            assert!(e.undo.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_press_selects_and_the_mouse_does_nothing_while_a_name_is_typed() {
+        let mut e = editor();
+        e.mouse(PRESS, Position::new(60, 6), &placed());
+        assert_eq!(e.slot, 1);
+
+        e.key(KeyCode::Char('r'));
+        e.mouse(PRESS, Position::new(5, 5), &placed());
+
+        assert_eq!(e.slot, 1);
+    }
+
+    #[test]
+    fn the_wheel_steps_through_the_picker() {
+        let mut e = editor();
+        e.key(KeyCode::Char('a'));
+
+        e.mouse(MouseEventKind::ScrollDown, Position::new(5, 5), &placed());
+        let down = e.picker();
+        e.mouse(MouseEventKind::ScrollUp, Position::new(5, 5), &placed());
+
+        assert_eq!((down, e.picker()), (Some(1), Some(0)));
     }
 
     #[test]
@@ -884,7 +1103,9 @@ mod tests {
 
     fn add_a_grid_panel(e: &mut Editor) {
         e.key(KeyCode::Char('a'));
-        e.key(KeyCode::Enter);
+        if e.picker().is_some() {
+            e.key(KeyCode::Enter);
+        }
     }
 
     #[test]
