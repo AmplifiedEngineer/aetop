@@ -21,10 +21,15 @@ pub const KEYS: &[&str] = &[
     "usage.budget.weeklyUsd",
     "usage.ui.layout",
     "usage.ui.state",
+    HISTORY_DAYS_KEY,
     IDLE_MINUTES_KEY,
     CLAUDE_COMMAND_KEY,
     CLAUDE_INTERVAL_KEY,
 ];
+
+/// Days a copy of each conversation is kept. 0 keeps none.
+const HISTORY_DAYS_KEY: &str = "history.days";
+const DEFAULT_HISTORY_DAYS: u64 = 30;
 
 /// Minutes of silence after which the collector stops. 0 means never.
 const IDLE_MINUTES_KEY: &str = "collector.idleMinutes";
@@ -49,6 +54,7 @@ pub fn default_value(key: &str) -> Option<Value> {
         "usage.telemetry" | "usage.priceRefresh" => Value::from("auto"),
         "usage.budget.monthlyUsd" | "usage.budget.weeklyUsd" => Value::from(0),
         "usage.ui.layout" | "usage.ui.state" => Value::from(""),
+        HISTORY_DAYS_KEY => Value::from(DEFAULT_HISTORY_DAYS),
         IDLE_MINUTES_KEY => Value::from(DEFAULT_IDLE_MINUTES),
         CLAUDE_COMMAND_KEY => Value::from(""),
         CLAUDE_INTERVAL_KEY => Value::from(DEFAULT_CLAUDE_INTERVAL_MINUTES),
@@ -99,6 +105,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
         },
         CLAUDE_COMMAND_KEY if value.is_string() => Ok(()),
         CLAUDE_COMMAND_KEY => Err("expected the path of the claude program, or empty".into()),
+        HISTORY_DAYS_KEY if value.as_u64().is_some() => Ok(()),
+        HISTORY_DAYS_KEY => Err("expected a whole number of days, 0 or more".into()),
         IDLE_MINUTES_KEY if value.as_u64().is_some() => Ok(()),
         IDLE_MINUTES_KEY => Err("expected a whole number of minutes, 0 or more".into()),
         _ => match value.as_f64() {
@@ -115,6 +123,14 @@ pub fn collector_idle_seconds(home: &Path) -> u64 {
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_IDLE_MINUTES);
     minutes.saturating_mul(SECS_PER_MINUTE)
+}
+
+/// The days a copy of each conversation is kept, from `history.days`, and 0
+/// for none.
+pub fn history_days(home: &Path) -> u64 {
+    resolve(home, HISTORY_DAYS_KEY)
+        .and_then(|v| v.as_u64())
+        .unwrap_or(DEFAULT_HISTORY_DAYS)
 }
 
 /// Seconds between two reads of Claude Code's limits, from

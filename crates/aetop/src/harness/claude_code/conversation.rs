@@ -3,12 +3,9 @@
 
 //! The conversation in a Claude Code transcript, `<project>/<session>.jsonl`.
 
-use super::source::{parse_iso8601_utc, read_lines, str_field};
-use crate::conversation::{
-    block, call_line, text_of, without_blocks, Conversation, Entry, Speaker,
-};
+use super::source::{parse_iso8601_utc, str_field};
+use crate::conversation::{block, call_line, text_of, without_blocks, Entry, Speaker};
 use serde_json::Value;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Blocks Claude Code adds to a prompt, which nobody typed.
@@ -19,38 +16,41 @@ const NOT_TYPED: [&str; 3] = ["<task-notification>", "<local-command-", "<bash-"
 /// parsing, since they are the bulk of a transcript.
 const TOOL_RESULT: &str = "\"type\":\"tool_result\"";
 
-fn transcript(projects: &Path, id: &str) -> Option<PathBuf> {
-    let name = format!("{id}.jsonl");
-    std::fs::read_dir(projects)
-        .ok()?
-        .flatten()
-        .map(|project| project.path().join(&name))
-        .find(|path| path.is_file())
+/// The transcripts right under each project. The folders below them hold the
+/// sidechains of subagents.
+pub(super) fn files(projects: &Path) -> Vec<(String, PathBuf)> {
+    let children = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+    };
+    children(projects)
+        .flat_map(|project| children(&project))
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .filter_map(|path| Some((path.file_stem()?.to_str()?.to_string(), path)))
+        .collect()
 }
 
-pub(super) fn read(projects: &Path, id: &str) -> Option<Conversation> {
-    let path = transcript(projects, id)?;
+pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
+    if line.contains(TOOL_RESULT) {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let uuid = str_field(&value, "uuid");
+    if uuid.is_empty() {
+        return Vec::new();
+    }
     let mut entries = Vec::new();
-    // A resumed session repeats the lines it started from.
-    let mut seen = HashSet::new();
-    read_lines(&path, &mut |line| {
-        if line.contains(TOOL_RESULT) {
-            return;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
-            return;
-        };
-        let uuid = str_field(&value, "uuid");
-        if uuid.is_empty() || !seen.insert(uuid.to_string()) {
-            return;
-        }
-        line_entries(&value, &mut entries);
-    });
-    entries.sort_by_key(|e| e.at);
-    Some(Conversation {
-        agent: "Claude",
-        entries,
-    })
+    line_entries(&value, &mut entries);
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, entry)| (format!("{uuid}:{i}"), entry))
+        .collect()
 }
 
 fn line_entries(line: &Value, out: &mut Vec<Entry>) {
@@ -132,16 +132,17 @@ mod tests {
         // Arrange
         let dir = crate::util::scratch_dir("claude-conversation");
         let project = dir.join("-work-alpha");
-        std::fs::create_dir_all(&project).unwrap();
-        let said = |text: &str| json!({ "message": { "content": text } });
+        std::fs::create_dir_all(project.join("abc")).unwrap();
+        std::fs::write(project.join("abc").join("sidechain.jsonl"), "").unwrap();
+        std::fs::write(project.join("abc.jsonl"), "").unwrap();
+        let content = |text: &str| json!({ "message": { "content": text } });
         let first = line(
             "user",
             "1",
             1,
-            said("fix it<system-reminder>x</system-reminder>"),
+            content("fix it<system-reminder>x</system-reminder>"),
         );
         let lines = [
-            first.clone(),
             first,
             line(
                 "user",
@@ -153,13 +154,13 @@ mod tests {
                 "user",
                 "3",
                 3,
-                said("<task-notification>done</task-notification>"),
+                content("<task-notification>done</task-notification>"),
             ),
             line(
                 "user",
                 "4",
                 4,
-                said("<command-name>/ship</command-name><command-args>now</command-args>"),
+                content("<command-name>/ship</command-name><command-args>now</command-args>"),
             ),
             line(
                 "assistant",
@@ -189,18 +190,18 @@ mod tests {
             ),
             "not json".to_string(),
         ];
-        std::fs::write(project.join("abc.jsonl"), lines.join("\n")).unwrap();
-
         // Act
-        let read_back = read(&dir, "abc").unwrap();
-        let missing = read(&dir, "other");
+        let found = files(&dir);
+        let entries: Vec<(String, Entry)> = lines.iter().flat_map(|l| said(l)).collect();
         let _ = std::fs::remove_dir_all(&dir);
 
         // Assert
-        let got: Vec<(Speaker, &str)> = read_back
-            .entries
+        assert_eq!(found, [("abc".to_string(), project.join("abc.jsonl"))]);
+        let keys: Vec<&str> = entries.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, ["1:0", "4:0", "5:0", "5:1", "7:0"]);
+        let got: Vec<(Speaker, &str)> = entries
             .iter()
-            .map(|e| (e.speaker, e.text.as_str()))
+            .map(|(_, e)| (e.speaker, e.text.as_str()))
             .collect();
         let want = [
             (Speaker::You, "fix it"),
@@ -210,6 +211,5 @@ mod tests {
             (Speaker::You, "wait"),
         ];
         assert_eq!(got, want);
-        assert_eq!(missing, None);
     }
 }

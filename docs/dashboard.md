@@ -48,7 +48,7 @@ Press `Enter` on a session to open its conversation in a large window over the d
 | `r` | read the session again, for one that still runs |
 | `Esc` | close the window |
 
-aetop reads the conversation from the transcript that Claude Code or Codex keeps, and stores no copy. When the transcript is gone, the usage stays but the text cannot be shown. Claude Code deletes transcripts after 30 days unless you change `cleanupPeriodDays` in its settings.
+aetop reads the conversation from the transcript that Claude Code or Codex keeps. It also keeps its own copy of the last 30 days, so you can still read a session after its transcript is gone. The copy leaves out the output of the tools, and stays on this machine: sync does not send it. Change the number of days with `aetop config set history.days 90`. With `0`, aetop keeps no copy and deletes the one it has.
 
 ## Keys
 

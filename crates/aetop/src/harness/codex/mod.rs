@@ -12,7 +12,7 @@ pub mod telemetry;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::UNKNOWN_ACCOUNT;
-use crate::conversation::Conversation;
+use crate::conversation::Entry;
 use crate::ingest::{ingest_new, IngestStats};
 use crate::limits::poller::store_first_fresh;
 use crate::limits::source::LimitsSource;
@@ -21,6 +21,7 @@ use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::store::Connection;
 use crate::UsageSource;
+use std::path::PathBuf;
 
 pub const ID: &str = "codex";
 
@@ -49,8 +50,16 @@ impl Harness for Codex {
         ))]
     }
 
-    fn conversation(&self, paths: &Paths, id: &str) -> Option<Conversation> {
-        conversation::read(&paths.codex_sessions, id)
+    fn speaker(&self) -> &'static str {
+        "Codex"
+    }
+
+    fn conversation_files(&self, paths: &Paths) -> Vec<(String, PathBuf)> {
+        conversation::files(&paths.codex_sessions)
+    }
+
+    fn said(&self, line: &str) -> Vec<(String, Entry)> {
+        conversation::said(line)
     }
 
     fn telemetry(&self) -> Box<dyn TelemetryDecoder> {

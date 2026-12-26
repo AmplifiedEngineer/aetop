@@ -243,7 +243,7 @@ impl Reader {
         if let (true, Some(Ok(c))) = (self.cut_for != Some(cut), &self.loaded) {
             // The row at the top stays when the rows are cut again.
             let at = self.rows.get(self.top).map(|r| r.at);
-            self.rows = rows(&c.entries, c.agent, self.tools, width);
+            self.rows = rows(&c.entries, &c.agent, self.tools, width);
             self.top = at
                 .and_then(|at| self.rows.iter().position(|r| r.at >= at))
                 .unwrap_or(0);
@@ -386,7 +386,7 @@ mod tests {
             id: "251a279c-5628".into(),
             reply: None,
             loaded: Some(Ok(Conversation {
-                agent: "Claude",
+                agent: "Claude".into(),
                 entries,
             })),
             rows: Vec::new(),
@@ -520,7 +520,7 @@ mod tests {
         }
         r.fit_to(Rect::new(0, 0, 120, 10));
 
-        assert!(draw(&r, 120, 10).contains("not on this machine"));
+        assert!(draw(&r, 120, 10).contains("no copy of it was kept"));
         press(&mut r, KeyCode::Char('n'));
         press(&mut r, KeyCode::Char('N'));
         assert_eq!(r.top, 0);
