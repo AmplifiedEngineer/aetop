@@ -37,14 +37,14 @@ pub const HALF_ROW: usize = ROW_EIGHTHS / 2;
 
 /// The fewest rows between two grid lines, to within the half row the axis
 /// loses at the top.
-const MIN_LINE_ROWS: usize = 2;
+const MIN_LINE_ROWS: usize = 3;
 /// The mantissas of a grid step, times a power of ten.
 const GRID_MANTISSAS: [f64; 3] = [1.0, 2.0, 5.0];
 /// How far a ratio may be above a whole number and still count as it.
 const WHOLE_TOLERANCE: f64 = 1e-9;
 /// The least gap between two lines in eighths that the rule above allows.
 #[cfg(test)]
-const MIN_LINE_EIGHTHS: usize = 14;
+const MIN_LINE_EIGHTHS: usize = 20;
 /// The peak of an empty chart, so it still has a scale.
 const EMPTY_PEAK: f64 = 1.0;
 
@@ -58,7 +58,7 @@ pub struct Axis {
 
 impl Axis {
     /// An axis for a plot `rows` high: the smallest step of 1, 2 or 5 times a
-    /// power of ten that keeps the lines at least two rows apart, and a top
+    /// power of ten that keeps the lines at least three rows apart, and a top
     /// that is the next multiple of it above `peak`. A plot too short for a
     /// middle line has only zero and the round top.
     pub fn of(peak: f64, rows: u16) -> Axis {
@@ -67,9 +67,9 @@ impl Axis {
         } else {
             EMPTY_PEAK
         };
-        // A plot of 14 rows holds seven intervals. The axis is half a row
-        // short of the full height, so lines can be a little under two rows
-        // apart, never in the same row.
+        // A plot of 14 rows holds four intervals. The axis is half a row
+        // short of the full height, so lines can be a little under three rows
+        // apart.
         let intervals = usize::from(rows) / MIN_LINE_ROWS;
         if intervals < 2 {
             let max = nice_ceiling(peak);
@@ -192,35 +192,25 @@ mod tests {
                 );
             }
         };
-        want(47.6, 12, &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0]);
-        want(
-            47.6,
-            20,
-            &[
-                0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0,
-            ],
-        );
-        want(
-            400.0,
-            20,
-            &[0.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0],
-        );
+        want(47.6, 12, &[0.0, 20.0, 40.0, 60.0]);
+        want(47.6, 20, &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0]);
+        want(400.0, 20, &[0.0, 100.0, 200.0, 300.0, 400.0]);
         want(400.0, 12, &[0.0, 100.0, 200.0, 300.0, 400.0]);
-        want(100.0, 12, &[0.0, 20.0, 40.0, 60.0, 80.0, 100.0]);
-        want(0.0, 12, &[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]);
+        want(100.0, 12, &[0.0, 50.0, 100.0]);
+        want(0.0, 12, &[0.0, 0.5, 1.0]);
     }
 
     #[test]
-    fn a_plot_under_four_rows_keeps_only_zero_and_the_top() {
+    fn a_plot_under_six_rows_keeps_only_zero_and_the_top() {
         assert_eq!(Axis::of(100.0, 1).ticks(), vec![0.0, 100.0]);
         assert_eq!(Axis::of(100.0, 3).ticks(), vec![0.0, 100.0]);
         assert_eq!(Axis::of(2.2, 3).ticks(), vec![0.0, 2.5]);
-        assert_eq!(Axis::of(100.0, 4).ticks(), vec![0.0, 50.0, 100.0]);
-        assert_eq!(Axis::of(100.0, 5).ticks(), vec![0.0, 50.0, 100.0]);
+        assert_eq!(Axis::of(100.0, 5).ticks(), vec![0.0, 100.0]);
+        assert_eq!(Axis::of(100.0, 6).ticks(), vec![0.0, 50.0, 100.0]);
     }
 
     #[test]
-    fn real_charts_get_dense_round_lines() {
+    fn real_charts_get_round_lines() {
         let close = |got: Vec<f64>, want: &[f64]| {
             assert_eq!(got.len(), want.len(), "{got:?}");
             for (g, w) in got.iter().zip(want) {
@@ -230,12 +220,12 @@ mod tests {
                 );
             }
         };
-        // About $350 on 14 rows: a line every $50.
+        // About $350 on 14 rows: a line every $100.
         let spend = Axis::of(347.0, 14);
-        assert_eq!(spend.step, 50.0);
-        assert_eq!(spend.max, 350.0);
-        // About 800M tokens on 11 rows: a line every 200M.
-        let tokens = Axis::of(790e6, 11);
+        assert_eq!(spend.step, 100.0);
+        assert_eq!(spend.max, 400.0);
+        // About 800M tokens on 12 rows: a line every 200M.
+        let tokens = Axis::of(790e6, 12);
         assert_eq!(tokens.step, 200e6);
         close(tokens.ticks(), &[0.0, 200e6, 400e6, 600e6, 800e6]);
         // 1.4B tokens on 11 rows needs 500M: 250M and 800M are not round.

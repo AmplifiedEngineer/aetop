@@ -4,15 +4,13 @@
 //! Colors for the terminal view. `t` cycles the themes. `Mono` uses no color
 //! at all, for terminals and pipes that cannot show it.
 //!
-//! The `default` theme is the default. It uses the Okabe and Ito (2008)
-//! color universal design palette on black, so it stays readable with common
-//! color vision differences. Severity is not a green to red gradient: value
-//! ramps run one hue from dark to light, and state is also shown by glyphs.
-//! The opt-in `spectrum` theme is the exception: its usage color runs the
-//! full HSV hue wheel from green to red, on the same black ground.
-//! A two digit hex is a gray (`#cc` is 204, 204, 204), and a graph or meter
-//! colors a value from a start, mid and end color. The palette is a public
-//! scientific one, cited here and not copied from other software.
+//! The `default` theme is quiet: a near black ground, one neutral border for
+//! every panel, and one accent that marks the focused panel and the charts.
+//! Color beyond that means something: a model, or how full a limit is. State
+//! is also shown by words and glyphs. The `safe` theme puts the Okabe and Ito
+//! (2008) color universal design palette on the same ground, for common color
+//! vision differences. The `spectrum` theme blends the usage color along the
+//! HSV hue wheel from green to red.
 
 use ratatui::style::Color;
 
@@ -130,8 +128,10 @@ impl Usage {
 pub enum Theme {
     #[default]
     Standard,
-    /// The default palette with a green to red usage gradient. Opt-in.
+    /// The default palette with a usage color that blends. Opt-in.
     Spectrum,
+    /// Colors that stay apart with common color vision differences. Opt-in.
+    Safe,
     Dark,
     Light,
     Mono,
@@ -172,64 +172,29 @@ pub enum Ink {
     Rgb(Rgb),
 }
 
-/// What a graph or meter paints with: one color, or a three point
-/// gradient (start at 0%, mid at 50%, end at 100%).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fill {
-    Flat(Ink),
-    Gradient(Rgb, Rgb, Rgb),
-}
-
-fn lerp(a: u8, b: u8, t: f64) -> u8 {
-    (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8
-}
-
-impl Fill {
-    /// The color at `pct` percent (clamped to 0 to 100).
-    pub fn at(self, pct: f64) -> Ink {
-        match self {
-            Fill::Flat(ink) => ink,
-            Fill::Gradient(start, mid, end) => {
-                let pct = pct.clamp(0.0, 100.0);
-                let (a, b, t) = if pct <= 50.0 {
-                    (start, mid, pct / 50.0)
-                } else {
-                    (mid, end, (pct - 50.0) / 50.0)
-                };
-                Ink::Rgb(Rgb(lerp(a.0, b.0, t), lerp(a.1, b.1, t), lerp(a.2, b.2, t)))
-            }
-        }
-    }
-}
-
 /// Every color the view uses, by role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub depth: ColorDepth,
     pub mono: bool,
     pub bg: Ink,
+    /// The ground of a window over the screen, a step above `bg`.
+    pub surface: Ink,
     pub fg: Ink,
     pub title: Ink,
-    /// Panel number hints and the accent.
+    /// The accent: the focused panel, the keys and the plain chart bars.
     pub hi: Ink,
+    /// Text on a ground of `hi`.
+    pub on_hi: Ink,
     pub sel_bg: Ink,
     pub sel_fg: Ink,
+    /// Secondary text: notes, axis labels, table heads.
     pub inactive: Ink,
-    pub graph_text: Ink,
-    pub meter_bg: Ink,
-    pub div_line: Ink,
-    pub box_cpu: Ink,
-    pub box_mem: Ink,
-    pub box_net: Ink,
-    pub box_proc: Ink,
-    pub cpu: Fill,
-    pub down: Fill,
-    pub cached: Fill,
-    pub avail: Fill,
-    pub process: Fill,
+    /// The outline of a panel without the focus.
+    pub border: Ink,
+    /// The unfilled part of a meter and the grid lines of a chart.
+    pub track: Ink,
     pub live: Ink,
-    /// The middle stop of a green, yellow, red ramp; `warn` is orange here.
-    pub caution: Ink,
     pub warn: Ink,
     pub error: Ink,
     /// The burn-up line and fill by percent of the limit.
@@ -238,9 +203,13 @@ pub struct Palette {
     pub series: [Ink; SERIES],
 }
 
+/// How far the screen behind a window fades into the ground, from 0 to 1.
+const FADE: f64 = 0.7;
+
 /// How many series colors a palette has. More series share them.
 pub const SERIES: usize = 8;
 
+#[cfg(test)]
 const fn gray(v: u8) -> Rgb {
     Rgb(v, v, v)
 }
@@ -249,9 +218,17 @@ const fn hex(rgb: u32) -> Rgb {
     Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-/// Okabe and Ito (2008) sky blue and orange, the two hues of the value ramps.
+/// Okabe and Ito (2008) sky blue and orange, for the `safe` theme.
 const SKY: Rgb = hex(0x56b4e9);
 const ORANGE: Rgb = hex(0xe69f00);
+
+/// The colors of the default theme that more than one role wears.
+const TEXT: Rgb = hex(0xd5d9e0);
+const ACCENT: Rgb = hex(0x5cc8ff);
+const GREEN: Rgb = hex(0x4fd18b);
+const YELLOW: Rgb = hex(0xd8dc5a);
+const AMBER: Rgb = hex(0xffb547);
+const RED: Rgb = hex(0xff6b5e);
 
 const fn ink(rgb: Rgb) -> Ink {
     Ink::Rgb(rgb)
@@ -259,9 +236,10 @@ const fn ink(rgb: Rgb) -> Ink {
 
 impl Theme {
     /// Every theme, in the order `next` visits them.
-    pub const ALL: [Theme; 5] = [
+    pub const ALL: [Theme; 6] = [
         Theme::Standard,
         Theme::Spectrum,
+        Theme::Safe,
         Theme::Dark,
         Theme::Light,
         Theme::Mono,
@@ -270,7 +248,8 @@ impl Theme {
     pub fn next(self) -> Theme {
         match self {
             Theme::Standard => Theme::Spectrum,
-            Theme::Spectrum => Theme::Dark,
+            Theme::Spectrum => Theme::Safe,
+            Theme::Safe => Theme::Dark,
             Theme::Dark => Theme::Light,
             Theme::Light => Theme::Mono,
             Theme::Mono => Theme::Standard,
@@ -281,6 +260,7 @@ impl Theme {
         match self {
             Theme::Standard => "default",
             Theme::Spectrum => "spectrum",
+            Theme::Safe => "safe",
             Theme::Dark => "dark",
             Theme::Light => "light",
             Theme::Mono => "mono",
@@ -293,30 +273,57 @@ impl Theme {
 
     pub fn palette(self, depth: ColorDepth) -> Palette {
         match self {
+            // Too few colors for the quiet ones here: the grays would reduce to
+            // black and the greens and reds to gray.
+            Theme::Standard if depth == ColorDepth::Ansi16 => Theme::Dark.palette(depth),
             Theme::Standard => Palette {
                 depth,
                 mono: false,
-                bg: ink(gray(0x00)),
-                fg: ink(gray(0xcc)),
-                title: ink(gray(0xee)),
+                bg: ink(hex(0x101216)),
+                surface: ink(hex(0x1a1e26)),
+                fg: ink(TEXT),
+                title: ink(TEXT),
+                hi: ink(ACCENT),
+                on_hi: ink(hex(0x101216)),
+                sel_bg: ink(hex(0x232936)),
+                sel_fg: ink(TEXT),
+                inactive: ink(hex(0x808896)),
+                border: ink(hex(0x363c47)),
+                track: ink(hex(0x2a303b)),
+                live: ink(GREEN),
+                warn: ink(AMBER),
+                error: ink(RED),
+                usage: Usage::Steps([ink(GREEN), ink(YELLOW), ink(AMBER), ink(RED)]),
+                series: [
+                    ink(ACCENT),
+                    ink(hex(0xf58fb7)),
+                    ink(AMBER),
+                    ink(GREEN),
+                    ink(hex(0xc3a6ff)),
+                    ink(hex(0x3f7fd0)),
+                    ink(hex(0xb5792c)),
+                    ink(hex(0xa9b0bb)),
+                ],
+            },
+            // The default palette with the full hue wheel for severity: green,
+            // yellow, orange, then red. Each stop is bright enough for black.
+            Theme::Spectrum => Palette {
+                live: ink(Hsv::new(130, 85, 75).rgb()),
+                warn: ink(Hsv::new(30, 90, 95).rgb()),
+                error: ink(Hsv::new(0, 65, 100).rgb()),
+                usage: Usage::Smooth([
+                    Hsv::new(130, 85, 75),
+                    Hsv::new(55, 85, 95),
+                    Hsv::new(30, 90, 95),
+                    Hsv::new(0, 65, 100),
+                ]),
+                ..Theme::Standard.palette(depth)
+            },
+            Theme::Safe => Palette {
+                // Dark enough for the vermillion below to read on it.
+                surface: ink(hex(0x15181f)),
                 hi: ink(SKY),
-                sel_bg: ink(hex(0x1f4e79)),
-                sel_fg: ink(gray(0xff)),
-                inactive: ink(gray(0x76)),
-                graph_text: ink(gray(0x90)),
-                meter_bg: ink(gray(0x6b)),
-                div_line: ink(gray(0x6b)),
-                box_cpu: ink(hex(0x3f89b8)),
-                box_mem: ink(hex(0xb07d00)),
-                box_net: ink(hex(0xa0678a)),
-                box_proc: ink(gray(0x8a)),
-                cpu: Fill::Gradient(hex(0x1b6fb5), SKY, hex(0xb8e2f8)),
-                down: Fill::Gradient(hex(0x1b6fb5), hex(0x3f89b8), hex(0xb8e2f8)),
-                cached: Fill::Gradient(hex(0x1b6fb5), SKY, hex(0xb8e2f8)),
-                avail: Fill::Gradient(hex(0xb07d00), ORANGE, hex(0xffd27a)),
-                process: Fill::Gradient(hex(0xb07d00), ORANGE, hex(0xffd27a)),
                 live: ink(hex(0x009e73)),
-                caution: ink(hex(0xf0e442)),
                 warn: ink(ORANGE),
                 error: ink(hex(0xd55e00)),
                 // Okabe and Ito bluish green, yellow, orange and vermillion
@@ -335,48 +342,25 @@ impl Theme {
                     ink(hex(0xf0e442)),
                     ink(hex(0x1b6fb5)),
                     ink(hex(0xd55e00)),
-                    ink(gray(0xbb)),
+                    ink(hex(0xbbbbbb)),
                 ],
-            },
-            // The default palette with the full hue wheel for severity: green,
-            // yellow, orange, then red. Each stop is bright enough for black.
-            Theme::Spectrum => Palette {
-                live: ink(Hsv::new(130, 85, 75).rgb()),
-                caution: ink(Hsv::new(55, 85, 95).rgb()),
-                warn: ink(Hsv::new(30, 90, 95).rgb()),
-                error: ink(Hsv::new(0, 80, 95).rgb()),
-                usage: Usage::Smooth([
-                    Hsv::new(130, 85, 75),
-                    Hsv::new(55, 85, 95),
-                    Hsv::new(30, 90, 95),
-                    Hsv::new(0, 80, 95),
-                ]),
                 ..Theme::Standard.palette(depth)
             },
             Theme::Dark => Palette {
                 depth,
                 mono: false,
                 bg: Ink::Default,
+                surface: Ink::Default,
                 fg: Ink::Default,
                 title: Ink::Default,
                 hi: Ink::Named(Color::Cyan),
+                on_hi: Ink::Named(Color::Black),
                 sel_bg: Ink::Named(Color::Blue),
                 sel_fg: Ink::Named(Color::White),
                 inactive: Ink::Named(Color::DarkGray),
-                graph_text: Ink::Named(Color::DarkGray),
-                meter_bg: Ink::Named(Color::DarkGray),
-                div_line: Ink::Named(Color::DarkGray),
-                box_cpu: Ink::Default,
-                box_mem: Ink::Default,
-                box_net: Ink::Default,
-                box_proc: Ink::Default,
-                cpu: Fill::Flat(Ink::Named(Color::Cyan)),
-                down: Fill::Flat(Ink::Named(Color::Magenta)),
-                cached: Fill::Flat(Ink::Named(Color::Cyan)),
-                avail: Fill::Flat(Ink::Named(Color::Cyan)),
-                process: Fill::Flat(Ink::Default),
+                border: Ink::Named(Color::DarkGray),
+                track: Ink::Named(Color::DarkGray),
                 live: Ink::Named(Color::Green),
-                caution: Ink::Named(Color::Yellow),
                 warn: Ink::Named(Color::Yellow),
                 error: Ink::Named(Color::Red),
                 usage: Usage::Steps([
@@ -399,14 +383,10 @@ impl Theme {
             // Bright colors vanish on a white ground, so use the dark ones.
             Theme::Light => Palette {
                 hi: Ink::Named(Color::Blue),
+                on_hi: Ink::Named(Color::White),
                 inactive: Ink::Named(Color::Gray),
-                graph_text: Ink::Named(Color::Gray),
-                meter_bg: Ink::Named(Color::Gray),
-                div_line: Ink::Named(Color::Gray),
-                cpu: Fill::Flat(Ink::Named(Color::Blue)),
-                cached: Fill::Flat(Ink::Named(Color::Blue)),
-                avail: Fill::Flat(Ink::Named(Color::Blue)),
-                caution: ink(Rgb(160, 100, 0)),
+                border: Ink::Named(Color::Gray),
+                track: Ink::Named(Color::Gray),
                 warn: ink(Rgb(160, 100, 0)),
                 usage: Usage::Steps([
                     Ink::Named(Color::Green),
@@ -429,18 +409,13 @@ impl Theme {
             Theme::Mono => Palette {
                 mono: true,
                 hi: Ink::Default,
+                on_hi: Ink::Default,
                 sel_bg: Ink::Default,
                 sel_fg: Ink::Default,
                 inactive: Ink::Default,
-                graph_text: Ink::Default,
-                meter_bg: Ink::Default,
-                div_line: Ink::Default,
-                cpu: Fill::Flat(Ink::Default),
-                down: Fill::Flat(Ink::Default),
-                cached: Fill::Flat(Ink::Default),
-                avail: Fill::Flat(Ink::Default),
+                border: Ink::Default,
+                track: Ink::Default,
                 live: Ink::Default,
-                caution: Ink::Default,
                 warn: Ink::Default,
                 error: Ink::Default,
                 usage: Usage::Steps([Ink::Default; 4]),
@@ -518,16 +493,27 @@ impl Rgb {
 }
 
 impl Palette {
+    /// `color` faded most of the way into the ground, for what lies behind a
+    /// window. A color the terminal picks itself has no value to blend, so it
+    /// becomes the secondary color.
+    pub fn behind(&self, color: Color) -> Color {
+        match (color, self.color(self.bg)) {
+            (Color::Rgb(r, g, b), Color::Rgb(br, bg, bb)) => {
+                let mix = |from: u8, to: u8| {
+                    (f64::from(from) + (f64::from(to) - f64::from(from)) * FADE).round() as u8
+                };
+                Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb))
+            }
+            _ => self.color(self.inactive),
+        }
+    }
+
     pub fn color(&self, ink: Ink) -> Color {
         match ink {
             Ink::Default => Color::Reset,
             Ink::Named(c) => c,
             Ink::Rgb(rgb) => rgb.at(self.depth),
         }
-    }
-
-    pub fn graded(&self, fill: Fill, pct: f64) -> Color {
-        self.color(fill.at(pct))
     }
 
     /// The usage ink at `pct` percent of the limit.
@@ -544,7 +530,7 @@ mod tests {
     fn next_visits_every_theme_and_wraps() {
         let mut t = Theme::Standard;
         let mut seen = vec![t];
-        for _ in 0..5 {
+        for _ in 0..Theme::ALL.len() {
             t = t.next();
             seen.push(t);
         }
@@ -553,6 +539,7 @@ mod tests {
             [
                 Theme::Standard,
                 Theme::Spectrum,
+                Theme::Safe,
                 Theme::Dark,
                 Theme::Light,
                 Theme::Mono,
@@ -573,36 +560,45 @@ mod tests {
     #[test]
     fn the_default_theme_uses_its_documented_values() {
         let p = Theme::Standard.palette(ColorDepth::True);
-        let rgb = |ink| p.color(ink);
-        assert_eq!(rgb(p.bg), Color::Rgb(0, 0, 0));
-        assert_eq!(rgb(p.fg), Color::Rgb(0xcc, 0xcc, 0xcc));
-        assert_eq!(rgb(p.title), Color::Rgb(0xee, 0xee, 0xee));
-        assert_eq!(rgb(p.hi), Color::Rgb(0x56, 0xb4, 0xe9));
-        assert_eq!(rgb(p.sel_bg), Color::Rgb(0x1f, 0x4e, 0x79));
-        assert_eq!(rgb(p.sel_fg), Color::Rgb(0xff, 0xff, 0xff));
-        assert_eq!(rgb(p.inactive), Color::Rgb(0x76, 0x76, 0x76));
-        assert_eq!(rgb(p.graph_text), Color::Rgb(0x90, 0x90, 0x90));
-        assert_eq!(rgb(p.warn), Color::Rgb(0xe6, 0x9f, 0x00));
-        assert_eq!(rgb(p.error), Color::Rgb(0xd5, 0x5e, 0x00));
-        assert_eq!(rgb(p.live), Color::Rgb(0x00, 0x9e, 0x73));
-        assert_eq!(rgb(p.div_line), Color::Rgb(0x6b, 0x6b, 0x6b));
-        assert_eq!(rgb(p.meter_bg), Color::Rgb(0x6b, 0x6b, 0x6b));
-        let g = |a, b, c| Fill::Gradient(hex(a), hex(b), hex(c));
-        assert_eq!(p.cpu, g(0x1b6fb5, 0x56b4e9, 0xb8e2f8));
-        assert_eq!(p.down, g(0x1b6fb5, 0x3f89b8, 0xb8e2f8));
-        assert_eq!(p.cached, g(0x1b6fb5, 0x56b4e9, 0xb8e2f8));
-        assert_eq!(p.avail, g(0xb07d00, 0xe69f00, 0xffd27a));
-        assert_eq!(p.process, g(0xb07d00, 0xe69f00, 0xffd27a));
+        for (name, ink, value) in [
+            ("bg", p.bg, 0x101216),
+            ("surface", p.surface, 0x1a1e26),
+            ("fg", p.fg, 0xd5d9e0),
+            ("title", p.title, 0xd5d9e0),
+            ("hi", p.hi, 0x5cc8ff),
+            ("sel_bg", p.sel_bg, 0x232936),
+            ("inactive", p.inactive, 0x808896),
+            ("border", p.border, 0x363c47),
+            ("track", p.track, 0x2a303b),
+            ("live", p.live, 0x4fd18b),
+            ("warn", p.warn, 0xffb547),
+            ("error", p.error, 0xff6b5e),
+        ] {
+            assert_eq!(ink, Ink::Rgb(hex(value)), "{name}");
+        }
     }
 
     #[test]
-    fn a_gradient_runs_start_to_mid_to_end() {
-        let g = Fill::Gradient(Rgb(0, 0, 0), Rgb(100, 100, 100), Rgb(200, 0, 0));
-        assert_eq!(g.at(0.0), Ink::Rgb(Rgb(0, 0, 0)));
-        assert_eq!(g.at(25.0), Ink::Rgb(Rgb(50, 50, 50)));
-        assert_eq!(g.at(50.0), Ink::Rgb(Rgb(100, 100, 100)));
-        assert_eq!(g.at(100.0), Ink::Rgb(Rgb(200, 0, 0)));
-        assert_eq!(g.at(250.0), g.at(100.0));
+    fn the_screen_behind_a_window_fades_toward_the_ground() {
+        let p = Theme::Standard.palette(ColorDepth::True);
+        let ground = p.color(p.bg);
+
+        assert_eq!(p.behind(ground), ground);
+        assert_eq!(
+            p.behind(Color::Rgb(0xd5, 0xd9, 0xe0)),
+            Color::Rgb(75, 78, 83)
+        );
+        // Colors the terminal picks have no value to blend.
+        let dark = Theme::Dark.palette(ColorDepth::True);
+        assert_eq!(dark.behind(Color::Green), Color::DarkGray);
+    }
+
+    #[test]
+    fn a_line_and_the_selection_still_show_in_16_colors() {
+        let p = Theme::Standard.palette(ColorDepth::Ansi16);
+        for ink in [p.border, p.track, p.sel_bg] {
+            assert_ne!(p.color(ink), Color::Black, "{ink:?}");
+        }
     }
 
     #[test]
@@ -646,28 +642,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_usage_gradient_holds_then_moves_through_each_threshold() {
-        let p = Theme::Standard.palette(ColorDepth::True);
-        let Usage::Smooth(stops) = p.usage else {
-            panic!("the default theme blends");
-        };
-        let at = |pct| usage_rgb(&p, pct);
-        assert_eq!(at(0.0), stops[0].rgb());
-        assert_eq!(at(49.0), stops[0].rgb());
-        assert_eq!(at(50.0), stops[0].rgb());
-        assert_ne!(at(51.0), at(50.0));
-        assert_ne!(at(69.0), stops[1].rgb());
-        assert_eq!(at(70.0), stops[1].rgb());
-        assert_ne!(at(89.0), stops[2].rgb());
-        assert_eq!(at(90.0), stops[2].rgb());
-        assert_ne!(at(99.0), stops[3].rgb());
-        assert_eq!(at(100.0), stops[3].rgb());
-        assert_eq!(at(150.0), stops[3].rgb());
-    }
-
-    #[test]
     fn the_usage_gradient_has_no_jump_at_a_threshold() {
-        let p = Theme::Standard.palette(ColorDepth::True);
+        let p = Theme::Spectrum.palette(ColorDepth::True);
         for edge in [USAGE_HIGH, USAGE_CRITICAL, USAGE_LIMIT] {
             let (a, b) = (usage_rgb(&p, edge - 0.1), usage_rgb(&p, edge));
             let d = |x: u8, y: u8| i32::from(x).abs_diff(i32::from(y));
@@ -677,7 +653,7 @@ mod tests {
 
     #[test]
     fn the_stepped_usage_inks_change_at_each_threshold() {
-        for theme in [Theme::Dark, Theme::Light] {
+        for theme in [Theme::Standard, Theme::Dark, Theme::Light] {
             let p = theme.palette(ColorDepth::True);
             let at = |pct| p.usage_ink(pct);
             assert_eq!(at(49.0), at(0.0));
@@ -744,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spectrum_stays_readable_on_its_black_ground_and_in_reduced_depths() {
+    fn the_spectrum_stays_readable_on_its_ground_and_in_reduced_depths() {
         use crate::tui::a11y::{contrast, rgb_of, NON_TEXT_CONTRAST};
         let p = Theme::Spectrum.palette(ColorDepth::True);
         for pct in [0.0, 50.0, 60.0, 70.0, 80.0, 90.0, 95.0, 100.0] {
@@ -761,11 +737,10 @@ mod tests {
     }
 
     #[test]
-    fn the_default_theme_keeps_its_safe_usage_hues() {
-        let p = Theme::Standard.palette(ColorDepth::True);
-        let alarm = usage_rgb(&p, 100.0);
+    fn the_safe_theme_keeps_its_safe_usage_hues() {
+        let p = Theme::Safe.palette(ColorDepth::True);
         // The HSV stop (26, 100, 84) rounds to one step off the vermillion hex.
-        assert_eq!(alarm, Rgb(214, 93, 0));
+        assert_eq!(usage_rgb(&p, 100.0), Rgb(214, 93, 0));
         assert_eq!(p.error, ink(hex(0xd55e00)));
     }
 
@@ -773,11 +748,9 @@ mod tests {
     fn mono_sets_no_color() {
         let p = Theme::Mono.palette(ColorDepth::True);
         assert!(p.mono);
-        for i in [p.fg, p.hi, p.box_cpu, p.live, p.warn, p.error, p.bg] {
+        for i in [p.fg, p.hi, p.border, p.live, p.warn, p.error, p.bg] {
             assert_eq!(p.color(i), Color::Reset);
         }
-        assert_eq!(p.graded(p.cpu, 90.0), Color::Reset);
-        assert_eq!(p.graded(p.process, 90.0), Color::Reset);
     }
 
     /// Contrast and color-blind checks. The method is WCAG 2.x contrast from
@@ -787,75 +760,62 @@ mod tests {
         use super::*;
         use crate::tui::a11y::{confusable, contrast, rgb_of, NON_TEXT_CONTRAST, TEXT_CONTRAST};
 
-        fn standard() -> Palette {
-            Theme::Standard.palette(ColorDepth::True)
+        /// The themes that set every color themselves, on their own ground.
+        fn full_color() -> [(&'static str, Palette); 3] {
+            [Theme::Standard, Theme::Spectrum, Theme::Safe]
+                .map(|t| (t.name(), t.palette(ColorDepth::True)))
         }
 
-        fn series() -> Vec<Rgb> {
-            standard().series.iter().map(|i| rgb_of(*i)).collect()
-        }
-
-        #[test]
-        fn text_roles_meet_the_text_contrast_on_the_ground() {
-            let p = standard();
-            let bg = rgb_of(p.bg);
-            for (name, ink) in [
-                ("fg", p.fg),
-                ("title", p.title),
-                ("graph_text", p.graph_text),
-                ("inactive", p.inactive),
-                ("hi", p.hi),
-                ("warn", p.warn),
-                ("error", p.error),
-                ("live", p.live),
-            ] {
-                let ratio = contrast(rgb_of(ink), bg);
-                assert!(ratio >= TEXT_CONTRAST, "{name} is {ratio:.2}");
-            }
+        fn safe() -> Palette {
+            Theme::Safe.palette(ColorDepth::True)
         }
 
         #[test]
-        fn the_selected_row_meets_the_text_contrast() {
-            let p = standard();
-            let ratio = contrast(rgb_of(p.sel_fg), rgb_of(p.sel_bg));
-            assert!(ratio >= TEXT_CONTRAST, "selection is {ratio:.2}");
-        }
-
-        #[test]
-        fn lines_boxes_and_series_meet_the_non_text_contrast() {
-            let p = standard();
-            let bg = rgb_of(p.bg);
-            let mut shapes = vec![p.div_line, p.meter_bg, p.box_cpu, p.box_mem, p.box_net];
-            shapes.push(p.box_proc);
-            shapes.extend(p.series);
-            for ink in shapes {
-                let ratio = contrast(rgb_of(ink), bg);
-                assert!(ratio >= NON_TEXT_CONTRAST, "{ink:?} is {ratio:.2}");
-            }
-            for fill in [p.cpu, p.down, p.cached, p.avail, p.process] {
-                let Fill::Gradient(a, b, c) = fill else {
-                    panic!("the Standard theme uses gradients, got {fill:?}");
-                };
-                for stop in [a, b, c] {
-                    let ratio = contrast(stop, bg);
-                    assert!(ratio >= NON_TEXT_CONTRAST, "{stop:?} is {ratio:.2}");
+        fn text_roles_meet_the_text_contrast_on_the_screen_and_on_a_window() {
+            for (theme, p) in full_color() {
+                for ground in [p.bg, p.surface] {
+                    for (name, ink) in [
+                        ("fg", p.fg),
+                        ("title", p.title),
+                        ("inactive", p.inactive),
+                        ("hi", p.hi),
+                        ("warn", p.warn),
+                        ("error", p.error),
+                        ("live", p.live),
+                    ] {
+                        let ratio = contrast(rgb_of(ink), rgb_of(ground));
+                        assert!(
+                            ratio >= TEXT_CONTRAST,
+                            "{theme}: {name} on {ground:?} is {ratio:.2}"
+                        );
+                    }
                 }
             }
         }
 
-        /// Costs are drawn as text in the `process` color, so its start must
-        /// read as text.
         #[test]
-        fn the_cost_text_ramp_starts_readable() {
-            let Fill::Gradient(start, _, _) = standard().process else {
-                panic!("the Standard theme uses gradients");
-            };
-            assert!(contrast(start, Rgb(0, 0, 0)) >= TEXT_CONTRAST);
+        fn the_selected_row_and_the_selected_tab_meet_the_text_contrast() {
+            for (theme, p) in full_color() {
+                for (text, ground) in [(p.sel_fg, p.sel_bg), (p.on_hi, p.hi)] {
+                    let ratio = contrast(rgb_of(text), rgb_of(ground));
+                    assert!(ratio >= TEXT_CONTRAST, "{theme}: {text:?} is {ratio:.2}");
+                }
+            }
+        }
+
+        #[test]
+        fn every_series_meets_the_non_text_contrast() {
+            for (theme, p) in full_color() {
+                for ink in p.series {
+                    let ratio = contrast(rgb_of(ink), rgb_of(p.bg));
+                    assert!(ratio >= NON_TEXT_CONTRAST, "{theme}: {ink:?} is {ratio:.2}");
+                }
+            }
         }
 
         #[test]
         fn the_state_colors_stay_apart_under_each_color_vision_type() {
-            let p = standard();
+            let p = safe();
             let states = [rgb_of(p.warn), rgb_of(p.error), rgb_of(p.live)];
             assert_eq!(confusable(&states), None);
         }
@@ -863,23 +823,15 @@ mod tests {
         #[test]
         fn text_and_shape_roles_hold_up_after_reduction_to_256_colors() {
             let p = Theme::Standard.palette(ColorDepth::Ansi256);
-            let bg = Rgb(0, 0, 0);
             let back = |ink: Ink| match p.color(ink) {
                 Color::Indexed(i) => indexed_rgb(i),
                 other => panic!("expected an indexed color, got {other:?}"),
             };
-            for ink in [
-                p.fg,
-                p.graph_text,
-                p.inactive,
-                p.hi,
-                p.warn,
-                p.error,
-                p.live,
-            ] {
+            let bg = back(p.bg);
+            for ink in [p.fg, p.inactive, p.hi, p.warn, p.error, p.live] {
                 assert!(contrast(back(ink), bg) >= TEXT_CONTRAST, "{ink:?}");
             }
-            for ink in [p.div_line, p.box_cpu, p.box_mem, p.box_net, p.box_proc] {
+            for ink in p.series {
                 assert!(contrast(back(ink), bg) >= NON_TEXT_CONTRAST, "{ink:?}");
             }
         }
@@ -896,14 +848,15 @@ mod tests {
 
         #[test]
         fn every_series_pair_stays_apart_under_each_color_vision_type() {
-            assert_eq!(confusable(&series()), None);
+            let series = safe().series.map(rgb_of);
+            assert_eq!(confusable(&series), None);
         }
 
         #[test]
         fn the_usage_stops_meet_the_contrast_and_stay_apart_under_color_vision_types() {
-            let p = standard();
+            let p = safe();
             let Usage::Smooth(stops) = p.usage else {
-                panic!("the default theme blends");
+                panic!("the safe theme blends");
             };
             let rgbs: Vec<Rgb> = stops.iter().map(|s| s.rgb()).collect();
             for c in &rgbs {

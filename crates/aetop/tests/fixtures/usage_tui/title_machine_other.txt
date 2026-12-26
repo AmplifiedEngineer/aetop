@@ -1,3 +1,3 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC, work, b2c3d4e5├───────────────────────────────────────────────╮
-│last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)                                │
-│cost         ~$20.27 (estimated) │ No limit   -------------------  press b to set a monthly budget│
+ AE  Agent Budget Dashboard                                                                             work   b2c3d4e5   last 30 days   Aug 5 to Sep 3   01:46
+╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ~$20.27              │ │ $1.25            │ │ No plan limit is known                                                                                         │

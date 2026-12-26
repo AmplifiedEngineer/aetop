@@ -1,36 +1,36 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC, weeks start Mon├──────────────────────────────────────────────╮
-│this week Aug 31 to Sep 3  vs  last week Aug 24 to Aug 27  (same span 3d 1h)                      │
-│cost ~$3.05 (estimated) vs $6.21 -50.9%  tokens 95.2K vs 71.4K +33.3%  msgs 4 vs 3 +33.3%         │
-│5 hour   r ##############|###------------------   50%  ! hits it in 2h 0m  resets in 3h 0m (04:46)│
-│7 day    r ###########----|--------------------   30%  + ok  safe  resets in 4d (Mon 09-07)       │
-│Spend    h this week $3.05 #####-----  last week $6.21 ##########  -51%  avg $0.04/h $0.99/d      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─┤¹Spend per day, USD├─┤v view: total├──────────╮╭─┤²Tokens per day├──────────────────────────────╮
-│total $3.05  peak $1.80 on 09-01  avg $0.76/day ││total 95.2K  peak 47.6K on 09-01  avg 23.8K/day │
-│Thu 2026-09-03 today  $1.25  2 msgs  47.6K tok  ││Thu 2026-09-03 today  47.6K tok  $1.25  2 msgs  │
-│ $2┤┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄││ 50K┤┄┄┄┄┄┄┄▂▂▂▂▂┄┄┄┄┄┄┄▂▂▂▂▂┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│
-│   │       █████                                ││    │       █████       █████                   │
-│ $1┤┄┄┄┄┄┄┄█████┄┄┄┄┄┄┄▇▇▇▇▇┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄││    │       █████       █████                   │
-│   │       █████       █████                    ││    │       █████       █████                   │
-│ $0┤       █████       █████                    ││   0┤       █████       █████                   │
-│     Mon   Tue   Wed   Thu   Fri   Sat   Sun    ││      Mon   Tue   Wed   Thu   Fri   Sat   Sun   │
-│     31    1     2     3     4     5     6      ││      31    1     2     3     4     5     6     │
-╰──────────────────────────┤cost low ■■■■■ high├─╯╰────────────────────────┤tokens low ■■■■■ high├─╯
-╭─┤³Models├───────────────────────┤vs last week├─╮╭─┤⁴Projects├─┤v view: projects├─────────────────╮
-│name             cost▼     prev   change       %││name             msgs  tokens     cost▼ share   │
-│■sonnet-5        $1.80    $0.20   +$1.60   +800%││beta                2   47.6K     $1.80 ■■■■■···│
-│■opus-5          $1.25    $6.00   -$4.75  -79.2%││alpha               2   47.6K     $1.25 ■■■·····│
-│■haiku-5         $0.00    $0.01   -$0.01   -100%││                                                │
-│                                                ││                                                │
-╰────────────────────────────────────────────────╯╰────────────────────────────────────────────────╯
-╭─┤⁵Live sessions├─────┤hour $1.25  today $1.25├─╮╭─┤⁶Sessions per day├──────────────────────┤UTC├─╮
-│state project     model       msgs     cost ago▲││day   session  project      model          cost▼│
-│live  alpha       opus-5         2    $1.25  20s││09-03 s-live   alpha        opus-5         $1.25│
-│                                                ││09-01 s-old    beta         sonnet-5       $1.25│
-│                                                ││      s-1      beta         sonnet-5       $0.55│
-│                                                ││                                                │
-│                                                ││                                                │
-│                                                ││                                                │
-│                                                ││                                                │
-╰────────────────────────────────────────────────╯╰────────────────────────────────────────────────╯
- r range ? help q quit                                               updated 01:46:40 UTC, every 5s
+ AE  Agent Budget Dashboard                                     this week   Aug 31 to Sep 3   01:46
+
+╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ 5 hour limit ──────────╮ ╭─ Weekly limit ─────────╮
+│ ~$3.05               │ │ $1.25            │ │ 50% used       50% left │ │ 30% used      70% left │
+│ $0.76 a day          │ │ 2 messages       │ │ #########|##----------- │ │ #######--|------------ │
+│ -50.9% vs last week  │ │ 47.6K tokens     │ │ pace 125%, 3h 0m left   │ │ pace 70%, 4d 0h left   │
+╰──────────────────────╯ ╰──────────────────╯ ╰─────────────────────────╯ ╰────────────────────────╯
+
+╭─ Spend per day ────────────────────── v total ─╮ ╭─ Tokens per day ──────────────────────────────╮
+│ $2 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │ │ 50K ┄┄┄┄┄┄▂▂▂▂▂┄┄┄┄┄┄┄▂▂▂▂▂┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │
+│           █████                                │ │           █████       █████                   │
+│           █████       ▇▇▇▇▇                    │ │           █████       █████                   │
+│           █████       █████                    │ │           █████       █████                   │
+│ $0 ┄┄┄┄┄┄┄█████┄┄┄┄┄┄┄█████┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │ │   0 ┄┄┄┄┄┄█████┄┄┄┄┄┄┄█████┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │
+│     Mon   Tue   Wed   Thu   Fri   Sat   Sun    │ │     Mon   Tue   Wed   Thu   Fri   Sat   Sun   │
+│     31    1     2     3     4     5     6      │ │     31    1     2     3     4     5     6     │
+│ total $3.05          peak $1.80  avg $0.76/day │ │ total 95.2K         peak 47.6K  avg 23.8K/day │
+╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+
+╭─ Models ─────────────────────────── this week ─╮ ╭─ Projects ─────────────────────── v projects ─╮
+│ model                       cost▼ share        │ │ name                   msgs  tokens     cost▼ │
+│ ■ sonnet-5                  $1.80 ━━━━━━━━━━━━ │ │ beta                      2   47.6K     $1.80 │
+│ ■ opus-5                    $1.25 ━━━━━━━━━━━━ │ │ alpha                     2   47.6K     $1.25 │
+│ ■ haiku-5                   $0.00 ━━━━━━━━━━━━ │ │                                               │
+╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+
+╭─ Live sessions ─────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ──────────────── this week ─╮
+│   project     model        msgs idle▲     cost │ │ day   session  project    model         cost▼ │
+│                                                │ │ 09-03 s-live   alpha      opus-5        $1.25 │
+│ * alpha       opus-5          2   20s    $1.25 │ │ 09-01 s-old    beta       sonnet-5      $1.25 │
+│                                                │ │       s-1      beta       sonnet-5      $0.55 │
+│                                                │ │                                               │
+│                                                │ │                                               │
+╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+
+ Tab panel    r range    v view    t theme    e layout    ? help    q quit     updated 01:46:40 UTC

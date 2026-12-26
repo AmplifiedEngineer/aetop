@@ -1,24 +1,24 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
-│╭┤ Help: keys by group ├─────────────────────────────────────────────────────╮│
-││Navigation                                                                  ││
-││1 to 6     Focus a panel by its number              all panels              ││
-││Tab        Show the next tab                        all panels              ││
-╰│Shift-Tab  Show the previous tab                    all panels              │╯
-╭│F1 to F12  Show a tab by its number                 all panels              │╮
-││]          Focus the next panel of the tab          all panels              ││
-││[          Focus the previous panel of the tab      all panels              ││
-││Down, j    Select the next row                      tables                  ││
-││Up, k      Select the previous row                  tables                  ││
-││PgDn       Move five rows down                      tables                  ││
-╰│PgUp       Move five rows up                        tables                  │╯
-╭│Home, g    First row, or first day of a chart       tables, charts          │╮
-││End, G     Last row, or last day of a chart         tables, charts          ││
-││Left, h    Move the chart cursor one bar back       charts                  ││
-╰│Right, l   Move the chart cursor one bar forward    charts                  │╯
-╭│                                                                            │╮
-││Periods                                                                     ││
-││W          Show last week                           all panels              ││
-││M          Show last month                          all panels              ││
-││r          Cycle today, this week, this month, all  all panels              ││
-╰╰┤ ↑/↓ j/k scroll, any other key closes ├────────────────────────────────────╯╯
- r range ? help q quit                                     updated 01:46:40 UTC
+ AE  Agent Budget Dashboard               last 30 days   Aug 5 to Sep 3   01:46
+╭─ Spe╭─ Help ───────────────────────────────────────────────────────────╮─────╮
+│ ~$20│  Navigation                                                      │     │
+│ $0.6│  Tab        Focus the next panel of the tab                      │     │
+│ 618.│  Shift-Tab  Focus the previous panel of the tab                  │     │
+╰─────│  1 to 9     Show a tab by its number, or F1 to F12               │─────╯
+╭─ Spe│  ]          Show the next tab                                    │─────╮
+│ $8 ┄│  [          Show the previous tab                                │▃┄▃┄ │
+│     │  Down, j    Select the next row  tables                          │█ █  │
+│ $0 ┄│  Up, k      Select the previous row  tables                      │█┄█┄ │
+│     │  PgDn       Move five rows down  tables                          │1 3  │
+│ tota│  PgUp       Move five rows up  tables                            │0.6K │
+╰─────│  Home, g    First row, or first day of a chart  tables, charts   │─────╯
+╭─ Mod│  End, G     Last row, or last day of a chart  tables, charts     │cts ─╮
+│ mode│  Left, h    Move the chart cursor one bar back  charts           │ost▼ │
+│ ■ op│  Right, l   Move the chart cursor one bar forward  charts        │1.85 │
+╰─────│                                                                  │─────╯
+╭─ Liv│  Periods                                                         │ays ─╮
+│   pr│  W          Show last week                                       │ost▼ │
+│     │  M          Show last month                                      │1.25 │
+│ * al│  r          Cycle today, this week, this month, all              │1.25 │
+│     │  j/k scroll   any other key closes                               │0.55 │
+╰─────╰──────────────────────────────────────────────────────────────────╯─────╯
+ Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

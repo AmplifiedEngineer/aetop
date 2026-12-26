@@ -197,23 +197,22 @@ pub fn render(
     let base = Style::default().fg(pal.color(pal.fg)).bg(pal.color(pal.bg));
     frame.buffer_mut().set_style(area, base);
     let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
-    let plain = Style::default().fg(pal.color(pal.fg));
-    let box_ink = Style::default().fg(pal.color(pal.box_proc));
+    let box_ink = Style::default().fg(pal.color(pal.border));
     let title = Line::from(vec![
-        Span::styled("\u{256d}\u{2500}\u{2524}", box_ink),
+        Span::styled("\u{2500} ", box_ink),
         Span::styled(icon.prefix(), box_ink),
         Span::styled(
-            "Sessions",
+            "Sessions ",
             Style::default()
                 .fg(pal.color(pal.title))
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled("\u{251c}", box_ink),
     ]);
-    let note = Line::styled(
-        format!("order: {}  {}", view.order.label(), crate::tz::short(now)),
-        plain,
-    )
+    let text = format!(" order: {}  {} ", view.order.label(), crate::tz::short(now));
+    let note = Line::from(vec![
+        Span::styled(text, Style::default().fg(pal.color(pal.inactive))),
+        Span::styled("\u{2500}", box_ink),
+    ])
     .right_aligned();
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
@@ -531,9 +530,9 @@ mod tests {
                 .unwrap_or_default()
                 .to_string()
         };
-        assert!(first(Icon::Wide).contains("\u{2524}\u{1F4FA}  Sessions"));
-        assert!(first(Icon::Narrow).contains("\u{2524}\u{1F4FA}   Sessions"));
+        assert!(first(Icon::Wide).contains("\u{2500} \u{1F4FA}  Sessions"));
+        assert!(first(Icon::Narrow).contains("\u{2500} \u{1F4FA}   Sessions"));
         let off = first(Icon::Off);
-        assert!(off.contains("\u{2524}Sessions") && !off.contains('\u{1F4FA}'));
+        assert!(off.contains("\u{2500} Sessions") && !off.contains('\u{1F4FA}'));
     }
 }

@@ -1,24 +1,24 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
-│last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)            │
-│cost ~$20.27 (estimated)  tokens 618.8K  msgs 26                              │
-│No limit   ----------------------------------  press b to set a monthly budget│
-│Spend    h this week $0.00 ----------  last week $0.00 ----------  new        │
+ AE  Agent Budget Dashboard   1 Charts  2 Numbers  3 Breakdown     last 30 days
+╭─ Spend ──────────────╮╭─ Limits ─────────────────────────────────────────────╮
+│ ~$20.27              ││ No plan limit is known                               │
+│ $0.68 a day          ││ press b to set a monthly budget                      │
+│ 618.8K tokens        ││                                                      │
+╰──────────────────────╯╰──────────────────────────────────────────────────────╯
+╭─ Skills ─────────────────────────────────────────────────────────────────────╮
+│ No rows: telemetry is off.                                                   │
+│ Turn it on with:                                                             │
+│ aetop setup                                                                  │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- F1 Charts  F2 Numbers  F3 Breakdown
-╭─┤⁴Skills├────────────────────────────────────────────────────────────────────╮
-│No rows: telemetry is off.                                                    │
-│Turn it on with:                                                              │
-│aetop setup                                                                   │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─┤⁴Agents├────────────────────────────╮╭─┤⁴Tools├─────────────────────────────╮
-│No rows: telemetry is off.            ││No rows: telemetry is off.            │
-│Turn it on with:                      ││Turn it on with:                      │
-│aetop setup                           ││aetop setup                           │
-│                                      ││                                      │
+╭─ Agents ─────────────────────────────╮╭─ Tools ──────────────────────────────╮
+│ No rows: telemetry is off.           ││ No rows: telemetry is off.           │
+│ Turn it on with:                     ││ Turn it on with:                     │
+│ aetop setup                          ││ aetop setup                          │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
-╭─┤⁴Health├────────────────────────────╮╭─┤⁴Projects├──────────────────────────╮
-│No rows: telemetry is off.            ││name            msgs  tokens     cost▼│
-│Turn it on with:                      ││beta              10  238.0K    $11.85│
-│aetop setup                           ││alpha              9  214.2K     $8.25│
+╭─ Health ─────────────────────────────╮╭─ Projects ───────────────────────────╮
+│ No rows: telemetry is off.           ││ name          msgs  tokens     cost▼ │
+│ Turn it on with:                     ││ beta            10  238.0K    $11.85 │
+│ aetop setup                          ││ alpha            9  214.2K     $8.25 │
+│                                      ││ gamma            7  166.6K     $0.17 │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
- Tab panels r range ? help q quit                          updated 01:46:40 UTC
+ Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

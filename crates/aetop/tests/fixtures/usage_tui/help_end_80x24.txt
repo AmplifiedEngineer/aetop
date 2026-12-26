@@ -1,24 +1,24 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
-│╭┤ Help: keys by group ├─────────────────────────────────────────────────────╮│
-││S          Reverse the sort order                   tables                  ││
-││                                                                            ││
-││Filtering                                                                   ││
-╰│u, U       Next account; U shows all, or the newest all panels              │╯
-╭│x          Next machine, then all machines          all panels              │╮
-││/          Type a filter on any field               all panels              ││
-││Enter      Filter to selected row; again to undo    tables 3-6              ││
-││c          Clear the filter                         all panels              ││
-││                                                                            ││
-││Refresh                                                                     ││
-╰│R, B       Read usage and budget limits now         all panels              │╯
-╭│b          Set the manual monthly budget            all panels              │╮
-││X          Delete usage history, asks to confirm    all panels              ││
-││                                                                            ││
-╰│Quit                                                                        │╯
-╭│q, Esc     Quit                                     all panels              │╮
-││Ctrl-C     Quit, also while typing a filter         all panels              ││
-││                                                                            ││
-││Marks                                                                       ││
-││~          Tools: count only, from transcripts                              ││
-╰╰┤ ↑/↓ j/k scroll, any other key closes ├────────────────────────────────────╯╯
- r range ? help q quit                                     updated 01:46:40 UTC
+ AE  Agent Budget Dashboard               last 30 days   Aug 5 to Sep 3   01:46
+╭─ Spe╭─ Help ───────────────────────────────────────────────────────────╮─────╮
+│ ~$20│                                                                  │     │
+│ $0.6│  Filtering                                                       │     │
+│ 618.│  u, U       Next account; U shows all, or the newest             │     │
+╰─────│  x          Next machine, then all machines                      │─────╯
+╭─ Spe│  /          Type a filter on any field                           │─────╮
+│ $8 ┄│  Enter      Filter to selected row; again to undo  tables        │▃┄▃┄ │
+│     │  c          Clear the filter                                     │█ █  │
+│ $0 ┄│                                                                  │█┄█┄ │
+│     │  Refresh                                                         │1 3  │
+│ tota│  R, B       Read usage and budget limits now                     │0.6K │
+╰─────│  b          Set the manual monthly budget                        │─────╯
+╭─ Mod│  X          Delete usage history, asks to confirm                │cts ─╮
+│ mode│                                                                  │ost▼ │
+│ ■ op│  Quit                                                            │1.85 │
+╰─────│  q, Esc     Quit                                                 │─────╯
+╭─ Liv│  Ctrl-C     Quit, also while typing a filter                     │ays ─╮
+│   pr│                                                                  │ost▼ │
+│     │  Marks                                                           │1.25 │
+│ * al│  ~          Tools: count only, from transcripts                  │1.25 │
+│     │  j/k scroll   any other key closes                               │0.55 │
+╰─────╰──────────────────────────────────────────────────────────────────╯─────╯
+ Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC

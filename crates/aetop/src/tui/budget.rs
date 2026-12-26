@@ -1,31 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The budget lines of the header: each known limit as one visual row, then the
-//! burn of the period on screen against the previous one.
+//! The limits on screen. Each of the most pressing ones has a box: the percent
+//! used, a meter with a pace mark and where the current pace ends. The mark
+//! sits where the elapsed share of the period puts you by now, so a meter that
+//! runs past it is ahead of pace.
 //!
-//! A limit row reads left to right: the name, a one letter source glyph, a
-//! wide bar with a pace marker, the percent used, the amount, a verdict and
-//! the time left. The bar is colored by how full it is. The marker sits where
-//! the elapsed share of the period puts you by now, so a bar that runs past
-//! the marker is ahead of pace and one that stops short is behind.
-//!
-//! A second dim line carries the figures that need a table: what is left,
-//! what is allowed and averaged per hour and per day, the projected total,
-//! the lead over the pace, the full reset time and where the numbers come
-//! from. Only the worst limit shows that line by default. The `i` key shows it
-//! for every limit and puts the full text of the notes where the spend line
-//! was.
+//! The details panel has two lines for every limit: a row with its name, a one
+//! letter source glyph, the bar, the amount, a verdict and the time left, then
+//! the figures that need a table: what is left, what is allowed and averaged
+//! per hour and per day, the projected total, the lead over the pace, the full
+//! reset time and where the numbers come from. The notes on the sources and
+//! the burn of the period against the previous one follow.
 //!
 //! The source glyph: `c` is cached, read from the usage numbers Claude Code
-//! keeps in its
-//! config file (past six hours this machine's messages since the read are
-//! added). `u` is a manual `usage.budget.*` config value. `h` is local
-//! history, estimated from the session transcripts.
+//! keeps in its config file (past six hours this machine's messages since the
+//! read are added). `r` is reported by the agent itself. `u` is a manual
+//! `usage.budget.*` config value. `h` is local history, estimated from the
+//! session transcripts.
 
 use super::data::{Data, LimitsView};
 use super::fmt::{fit, money, WEEKDAYS};
 use super::icon::{Cue, Icon};
+use super::panels::{METER, METER_THIN};
 use super::projection::Reach;
 use super::theme::{Ink, Palette};
 use crate::aggregate::date_key;
@@ -36,19 +33,6 @@ use crate::query::{clock, day_of, weekday};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-/// The most lines drawn: a limit, its figures, a second limit and the spend
-/// line. Two limits with two lines each would need five before the spend line,
-/// which a 24 row screen cannot spare, so the figures of the second limit sit
-/// behind `i`. Only the lines that exist are drawn, so most views are shorter.
-const ROWS: usize = 4;
-/// The most lines under the metrics of a header that stacks on a short screen.
-/// With two limits the figures of the first sit behind `i`, which always draws
-/// up to `ROWS`.
-pub const STACKED_ROWS: usize = 3;
-/// The detail view draws a limit row and a figures row for each limit.
-const _: () = assert!(ROWS >= 2 * MAX_LIMITS);
-/// The most limits drawn. The rest are counted in the header's bottom border.
-const MAX_LIMITS: usize = 2;
 /// The width of the name column, so the bars of all rows start together.
 const NAME_WIDTH: usize = 8;
 /// The name column, the glyph and the two spaces around the glyph.
@@ -59,6 +43,7 @@ const BAR_FLOOR: usize = 10;
 const BAR_MAX: usize = 60;
 /// The width of each bar of the spend comparison.
 const MINI_BAR: usize = 10;
+const SECONDS_PER_MINUTE: i64 = 60;
 const SECONDS_PER_DAY: i64 = 86_400;
 /// From this many days left the countdown drops the hours.
 const DAYS_ONLY_FROM: i64 = 2;
@@ -112,9 +97,8 @@ const GLYPH_REPORTED: &str = "r";
 const GLYPH_MANUAL: &str = "u";
 const GLYPH_HISTORY: &str = "h";
 
-const BAR_FILLED: &str = "\u{2588}";
-const BAR_EMPTY: &str = "\u{2591}";
-const BAR_MARKER: &str = "\u{2502}";
+/// The pace mark of a box meter.
+const METER_MARKER: &str = "\u{2503}";
 const ASCII_FILLED: &str = "#";
 const ASCII_EMPTY: &str = "-";
 const ASCII_MARKER: &str = "|";
@@ -243,49 +227,13 @@ fn marker_cell(share: f64, width: usize) -> usize {
     cell.min(width.saturating_sub(1))
 }
 
-/// The cells of the bar. A filled cell wears the color of its place on the
-/// scale, so the bar reddens as it fills. The marker replaces the cell at the
-/// elapsed share, and is a different character, so it reads without color.
-fn bar_spans(pal: &Palette, icon: Icon, pct: f64, share: f64, width: usize) -> Vec<Span<'static>> {
-    let ascii = icon == Icon::Off;
-    let (filled_glyph, empty_glyph, marker_glyph) = if ascii {
-        (ASCII_FILLED, ASCII_EMPTY, ASCII_MARKER)
-    } else {
-        (BAR_FILLED, BAR_EMPTY, BAR_MARKER)
-    };
-    let filled = ((pct / PERCENT * width as f64).round() as usize).min(width);
-    let marker = marker_cell(share, width);
-    let mut cells = Vec::with_capacity(width);
-    for i in 0..width {
-        cells.push(if i == marker {
-            Span::styled(
-                marker_glyph,
-                fg(pal, pal.title).add_modifier(Modifier::BOLD),
-            )
-        } else if i < filled {
-            Span::styled(
-                filled_glyph,
-                Style::default()
-                    .fg(pal.graded(pal.process, (i + 1) as f64 / width as f64 * PERCENT)),
-            )
-        } else {
-            Span::styled(empty_glyph, fg(pal, pal.meter_bg))
-        });
-    }
-    cells
-}
-
 /// A bar with no marker, `filled` of `width` cells, for the spend comparison.
 fn plain_bar(pal: &Palette, icon: Icon, fraction: f64, width: usize) -> Vec<Span<'static>> {
-    let (filled_glyph, empty_glyph) = if icon == Icon::Off {
-        (ASCII_FILLED, ASCII_EMPTY)
-    } else {
-        (BAR_FILLED, BAR_EMPTY)
-    };
+    let (filled_glyph, empty_glyph, _) = meter_glyphs(pal, icon);
     let filled = ((fraction.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
     vec![
         Span::styled(filled_glyph.repeat(filled), fg(pal, pal.fg)),
-        Span::styled(empty_glyph.repeat(width - filled), fg(pal, pal.meter_bg)),
+        Span::styled(empty_glyph.repeat(width - filled), fg(pal, pal.track)),
     ]
 }
 
@@ -451,6 +399,7 @@ fn tag(origin: Origin, cache_age: Option<i64>, plus_local: bool, all_machines: b
                     elapsed_text(a)
                 )
             }
+            Some(a) if a < SECONDS_PER_MINUTE => "cached just now".to_string(),
             Some(a) => format!("cached {} ago", elapsed_text(a)),
             None => "cached".to_string(),
         },
@@ -528,7 +477,7 @@ fn limit_line(
     let own = total(&tail);
     let room = width.saturating_sub(HEAD_WIDTH + GAP);
     let bar_width = room.saturating_sub(tail_width.max(own)).clamp(1, BAR_MAX);
-    spans.extend(bar_spans(
+    spans.extend(meter_spans(
         pal,
         icon,
         used_percent(l),
@@ -623,18 +572,16 @@ fn figures_line(pal: &Palette, l: &Limit, now: i64, v: &LimitsView, width: usize
     Line::from(spans)
 }
 
-/// A note about where the numbers come from: a short form for the status
-/// line and the sentence for the detail view.
+/// A note about where the numbers come from.
 struct Note {
-    short: String,
-    full: String,
+    text: String,
     ink: Ink,
 }
 
 /// What Claude Code reported as used, with its age, when no bar above shows
 /// that figure: a bar from a manual budget or a stale cache counts only this
 /// machine. A fresh cache replaces the estimate, so it needs no note.
-fn reported_note(v: &LimitsView, now: i64) -> Option<(String, String)> {
+fn reported_note(v: &LimitsView, now: i64) -> Option<String> {
     let (read_at, used) = v.reported?;
     let monthly = v
         .limits
@@ -649,17 +596,11 @@ fn reported_note(v: &LimitsView, now: i64) -> Option<(String, String)> {
         return None;
     }
     let suffix = if stale { " (stale)" } else { "" };
-    let short = format!(
-        "Claude read {} used {} ago{suffix}",
-        dollars(used),
-        elapsed_text(age)
-    );
-    let full = format!(
+    Some(format!(
         "Claude reported {} used this month, read {} ago{suffix}; run /usage in Claude Code to refresh it",
         crate::limits_source::amount(Unit::Dollars, used),
         elapsed_text(age),
-    );
-    Some((short, full))
+    ))
 }
 
 /// Says that a manual monthly budget is set and the detected one applies.
@@ -672,51 +613,16 @@ fn both_budgets_line(v: &LimitsView) -> Option<String> {
     ))
 }
 
-/// The short form of the note on the missing 5 hour and weekly windows.
-fn windows_short(note: &str) -> &'static str {
-    if note.contains("Enterprise") {
-        "5 hour and weekly windows: not used on Enterprise"
-    } else {
-        "5 hour and weekly windows: no recent reading"
-    }
-}
-
 fn notes(pal: &Palette, v: &LimitsView, now: i64) -> Vec<Note> {
-    let mut out = Vec::new();
-    if let Some(full) = both_budgets_line(v) {
-        let (manual, detected) = v.manual_beside_detected.unwrap_or_default();
-        out.push(Note {
-            short: format!(
-                "detected {} applies, manual {}",
-                dollars(detected),
-                dollars(manual)
-            ),
-            full,
-            ink: pal.warn,
-        });
-    }
-    if let Some((short, full)) = reported_note(v, now) {
-        out.push(Note {
-            short,
-            full,
-            ink: pal.fg,
-        });
-    }
-    if let Some(note) = v.windows_note {
-        out.push(Note {
-            short: windows_short(note).to_string(),
-            full: note.to_string(),
-            ink: pal.inactive,
-        });
-    }
-    out
-}
-
-/// The one dim line for every note, with where the rest is explained.
-fn status_line(pal: &Palette, notes: &[Note], width: usize) -> Line<'static> {
-    let shorts: Vec<&str> = notes.iter().map(|n| n.short.as_str()).collect();
-    let text = format!("{}  (i: details)", shorts.join("; "));
-    Line::styled(fit(&text, width), fg(pal, pal.inactive))
+    let note = |text: String, ink: Ink| Note { text, ink };
+    [
+        both_budgets_line(v).map(|t| note(t, pal.warn)),
+        reported_note(v, now).map(|t| note(t, pal.fg)),
+        v.windows_note.map(|t| note(t.to_string(), pal.inactive)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The change of the spend against the previous period, as a signed percent.
@@ -787,107 +693,210 @@ fn no_limit_line(pal: &Palette, icon: Icon, width: usize) -> Line<'static> {
     let hint = "press b to set a monthly budget";
     let room = width.saturating_sub(HEAD_WIDTH + GAP + hint.chars().count());
     let bar = room.clamp(BAR_FLOOR.min(width), BAR_MAX);
-    let empty = if icon == Icon::Off {
-        ASCII_EMPTY
-    } else {
-        BAR_EMPTY
-    };
+    let (_, empty, _) = meter_glyphs(pal, icon);
     Line::from(vec![
         Span::styled(
             format!("{:<NAME_WIDTH$}", "No limit"),
             dim.add_modifier(Modifier::BOLD),
         ),
         Span::raw("   "),
-        Span::styled(empty.repeat(bar), fg(pal, pal.meter_bg)),
+        Span::styled(empty.repeat(bar), fg(pal, pal.track)),
         Span::raw(" ".repeat(GAP)),
         Span::styled(fit(hint, width.saturating_sub(HEAD_WIDTH + bar + GAP)), dim),
     ])
 }
 
-/// The budget lines, at most `ROWS`. `detail` shows the figures of
-/// every limit and the full notes in place of the spend line.
-fn body(
-    data: &Data,
-    pal: &Palette,
-    icon: Icon,
-    width: usize,
-    detail: bool,
-    cap: usize,
-) -> (Vec<Line<'static>>, usize) {
-    let cap = if detail { ROWS } else { cap.min(ROWS) };
+/// The lines of the details panel for a column `width` wide.
+pub fn lines(data: &Data, pal: &Palette, icon: Icon, width: usize) -> Vec<Line<'static>> {
     let v = &data.limits;
-    let all_notes = notes(pal, v, data.now);
     let mut lines: Vec<Line<'static>> = Vec::new();
     if v.limits.is_empty() {
         lines.push(no_limit_line(pal, icon, width));
     }
-    let shown = &v.limits[..v.limits.len().min(MAX_LIMITS)];
-    let tail_width = shown
+    let tail_width = v
+        .limits
         .iter()
         .map(|l| total(&limit_tail(pal, icon, l, data.now, v, width)))
         .max()
         .unwrap_or(0);
-    // The figures of the first limit and the spend line share what is left of
-    // `cap`; a short cap gives the spend line the row, and `i` shows the
-    // figures of every limit.
-    let first_figures = shown.len() + 2 <= cap;
-    for (i, l) in shown.iter().enumerate() {
+    for l in &v.limits {
         lines.push(limit_line(pal, icon, l, data.now, v, width, tail_width));
-        if detail || (i == 0 && first_figures) {
-            lines.push(figures_line(pal, l, data.now, v, width));
-        }
+        lines.push(figures_line(pal, l, data.now, v, width));
     }
-    let mut hidden_notes = all_notes.len();
-    if detail {
-        for note in &all_notes {
-            if lines.len() < cap {
-                lines.push(Line::styled(fit(&note.full, width), fg(pal, note.ink)));
-                hidden_notes -= 1;
-            }
-        }
-        if lines.len() < cap {
-            lines.push(burn_line(pal, icon, v, width));
-        }
-    } else {
-        if v.limits.is_empty() && !all_notes.is_empty() {
-            lines.push(status_line(pal, &all_notes, width));
-            hidden_notes = 0;
-        }
-        lines.push(burn_line(pal, icon, v, width));
-        if hidden_notes > 0 && lines.len() < cap {
-            lines.push(status_line(pal, &all_notes, width));
-            hidden_notes = 0;
-        }
+    for note in notes(pal, v, data.now) {
+        lines.push(Line::styled(fit(&note.text, width), fg(pal, note.ink)));
     }
-    lines.truncate(cap);
-    (lines, hidden_notes)
+    lines.push(burn_line(pal, icon, v, width));
+    lines
 }
 
-/// The budget lines of the header and what they could not show.
-pub struct Lines {
-    pub lines: Vec<Line<'static>>,
-    /// Limits past `MAX_LIMITS`, left to `--json`.
-    pub more: usize,
-    /// Notes that did not fit and wait behind `i`.
-    pub hidden_notes: usize,
+/// The most limits with a box of their own.
+pub const MAX_BOXES: usize = 2;
+
+/// What the boxes leave to the details panel: `+1 limit, 2 notes`, `None` when
+/// they say it all.
+pub fn left_out(data: &Data, pal: &Palette) -> Option<String> {
+    let counted = |n: usize, what: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {what}")),
+        _ => Some(format!("{n} {what}s")),
+    };
+    let more = data.limits.limits.len().saturating_sub(MAX_BOXES);
+    let parts: Vec<String> = [
+        counted(more, "more limit"),
+        counted(notes(pal, &data.limits, data.now).len(), "note"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// The budget lines for a column `width` wide, at most `cap` and `ROWS`. A line exists
-/// only for data that exists, so the header never keeps rows for the rest.
-pub fn lines(
+/// The title of a limit's box.
+pub fn box_title(l: &Limit) -> &'static str {
+    match (l.period, l.unit) {
+        (LimitPeriod::FiveHour, _) => "5 hour limit",
+        (LimitPeriod::SevenDay, _) => "Weekly limit",
+        (LimitPeriod::Daily, _) => "Daily budget",
+        (LimitPeriod::Weekly, Unit::Percent) => "Weekly spend limit",
+        (LimitPeriod::Monthly, Unit::Percent) => "Monthly spend limit",
+        (LimitPeriod::Weekly, _) => "Weekly budget",
+        (LimitPeriod::Monthly, _) => "Monthly budget",
+    }
+}
+
+/// The longest of `forms` that fits `width`, else the last one cut to it.
+fn longest(forms: &[String], width: usize) -> String {
+    forms
+        .iter()
+        .find(|f| f.chars().count() <= width)
+        .cloned()
+        .unwrap_or_else(|| forms.last().map_or(String::new(), |f| fit(f, width)))
+}
+
+/// Where the current pace ends and when the limit starts again, in the color
+/// of the state. A stale reading says so first, because it can mislead.
+fn pace_line(pal: &Palette, l: &Limit, now: i64, v: &LimitsView, width: usize) -> Line<'static> {
+    let left = elapsed_text((l.end - now).max(0));
+    let resets = format!("resets in {left}");
+    if let Some(stale) = stale_text(l, v) {
+        let forms = [format!("{stale}, {resets}"), stale];
+        return Line::styled(longest(&forms, width), fg(pal, pal.warn));
+    }
+    let Some(h) = l.headroom(now) else {
+        return Line::styled(longest(&[resets, left], width), fg(pal, pal.inactive));
+    };
+    let ink = match h.state {
+        State::Exceeded | State::WillExceed { .. } => pal.error,
+        State::OnTrack => pal.warn,
+        State::Under | State::Unknown => pal.inactive,
+    };
+    let end = h
+        .projected
+        .filter(|_| l.limit > 0.0 && h.state != State::Exceeded);
+    let forms = match (h.state, end) {
+        (State::Exceeded, _) => vec![format!("limit reached, {resets}"), resets],
+        (_, None) => vec![format!("too early to tell, {resets}"), resets],
+        (state, Some(end)) => {
+            let pct = end / l.limit * PERCENT;
+            let full = match state {
+                State::WillExceed { at } => Some(format!(
+                    "on pace for {pct:.0}%, full in {}, {resets}",
+                    elapsed_text((at - now).max(0))
+                )),
+                _ => None,
+            };
+            full.into_iter()
+                .chain([
+                    format!("on pace for {pct:.0}%, {resets}"),
+                    format!("pace {pct:.0}%, {left} left"),
+                    format!("pace {pct:.0}%"),
+                ])
+                .collect()
+        }
+    };
+    Line::styled(longest(&forms, width), fg(pal, ink))
+}
+
+/// The three lines of a limit's box, `width` cells wide: used and left, the
+/// meter with its pace mark, and where the pace ends.
+pub fn box_lines(
     data: &Data,
     pal: &Palette,
     icon: Icon,
+    l: &Limit,
     width: usize,
-    detail: bool,
-    cap: usize,
-) -> Lines {
-    let (lines, hidden_notes) = body(data, pal, icon, width, detail, cap);
-    Lines {
-        lines,
-        more: data.limits.limits.len().saturating_sub(MAX_LIMITS),
-        hidden_notes,
+) -> Vec<Line<'static>> {
+    let (v, now) = (&data.limits, data.now);
+    let pct = used_percent(l);
+    let dim = fg(pal, pal.inactive);
+    let used = format!("{pct:.0}%");
+    let left = l.headroom(now).map_or(PERCENT - pct, |h| h.remaining);
+    let (said, rest) = match l.unit {
+        Unit::Dollars => (
+            vec![
+                format!(" used  {} of {}", dollars(l.used), dollars(l.limit)),
+                format!(" of {}", dollars(l.limit)),
+                String::new(),
+            ],
+            format!("{} left", dollars(left)),
+        ),
+        Unit::Percent => (
+            vec![" used".to_string(), String::new()],
+            format!("{left:.0}% left"),
+        ),
+    };
+    let taken = used.chars().count() + 1 + rest.chars().count();
+    let said = longest(&said, width.saturating_sub(taken));
+    let gap = width.saturating_sub(taken + said.chars().count()) + 1;
+    vec![
+        Line::from(vec![
+            Span::styled(
+                used,
+                fg(pal, pal.usage_ink(pct)).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(said, dim),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(rest, dim),
+        ]),
+        Line::from(meter_spans(pal, icon, pct, elapsed_share(l, now), width)),
+        pace_line(pal, l, now, v, width),
+    ]
+}
+
+/// The filled cell of a meter, the rest, and the pace mark.
+fn meter_glyphs(pal: &Palette, icon: Icon) -> (&'static str, &'static str, &'static str) {
+    match icon {
+        Icon::Off => (ASCII_FILLED, ASCII_EMPTY, ASCII_MARKER),
+        _ if pal.mono => (METER, METER_THIN, METER_MARKER),
+        _ => (METER, METER, METER_MARKER),
     }
+}
+
+/// The meter of a limit. A filled cell wears the color of its place on the
+/// scale, and the pace mark is another glyph, so it reads without color.
+fn meter_spans(
+    pal: &Palette,
+    icon: Icon,
+    pct: f64,
+    share: f64,
+    width: usize,
+) -> Vec<Span<'static>> {
+    let (full, empty, mark) = meter_glyphs(pal, icon);
+    let filled = ((pct / PERCENT * width as f64).round() as usize).min(width);
+    let marker = marker_cell(share, width);
+    (0..width)
+        .map(|i| {
+            if i == marker {
+                Span::styled(mark, fg(pal, pal.title).add_modifier(Modifier::BOLD))
+            } else if i < filled {
+                let at = i as f64 / width as f64 * PERCENT;
+                Span::styled(full, fg(pal, pal.usage_ink(at)))
+            } else {
+                Span::styled(empty, fg(pal, pal.track))
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1009,11 +1018,12 @@ mod tests {
         let (pct, share, width) = (50.0, 0.8, 10);
 
         for (icon, filled, empty, marker) in [
-            (Icon::Wide, "\u{2588}", "\u{2591}", "\u{2502}"),
+            (Icon::Wide, METER, METER_THIN, METER_MARKER),
             (Icon::Off, "#", "-", "|"),
         ] {
             // Act
-            let cells = bar_spans(&pal(), icon, pct, share, width);
+            let mono = Theme::Mono.palette(ColorDepth::True);
+            let cells = meter_spans(&mono, icon, pct, share, width);
 
             // Assert
             let drawn: Vec<&str> = cells.iter().map(|c| c.content.as_ref()).collect();
@@ -1199,20 +1209,6 @@ mod tests {
         assert!(narrow.contains("left 50%"), "{narrow}");
         assert!(!narrow.contains("manual"), "{narrow}");
         assert!(!narrow.contains("allow"), "{narrow}");
-    }
-
-    #[test]
-    fn the_windows_note_has_a_short_form_for_each_reason() {
-        use crate::limits_source::{windows_note, Sources};
-        let sources = Sources::default();
-        let note = windows_note(&sources, &[]).expect("a plan without windows has a note");
-
-        assert_eq!(
-            windows_short(note),
-            "5 hour and weekly windows: no recent reading"
-        );
-        assert!(windows_short("x, no recent reading, x").ends_with("no recent reading"));
-        assert!(windows_short("Enterprise").ends_with("not used on Enterprise"));
     }
 
     #[test]

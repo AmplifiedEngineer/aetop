@@ -7,16 +7,16 @@ SPDX-License-Identifier: Apache-2.0
 
 **See what your coding agents cost, and how close you are to your plan limits.** AE Agent Budget Dashboard is a terminal dashboard for Claude Code and Codex. Its command is `aetop`. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
 
-![The AE Agent Budget Dashboard terminal view: a budget header above charts of spend, tokens and burn-up](docs/images/aetop-month.svg)
+![The AE Agent Budget Dashboard terminal view: the spend and the plan limits above charts of spend per day, burn-up, models, live sessions and spend per hour](docs/images/aetop-month.svg)
 
 <sub>Every picture here uses sample data.</sub>
 
 ## Features
 
 - **Cost and tokens** per day, model, repo, branch and session, compared with the previous day, week or month.
-- **Plan limits** in the header, with the time each one runs out at the current pace and a burn-up chart.
+- **Plan limits** at the top of every tab, with where the current pace ends and a burn-up chart. Press `i` for every figure.
 - **Both harnesses** side by side. Tool, skill, agent and latency breakdowns appear when telemetry is on.
-- **Your layout.** Press `e` to choose panels, `Tab` or `F1` to `F12` to switch tabs. aetop restores your last view.
+- **Your layout.** Press `e` to edit the dashboard in place: move panels with the arrow keys or drag them with the mouse, and see a new panel with your own data before you keep it. The number keys switch tabs.
 
 ## Quick start
 
@@ -36,6 +36,10 @@ To build from source, use the Rust version in `rust-toolchain.toml`: `cargo buil
 | Numbers | Breakdown |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/numbers-light.svg"><img alt="The Numbers tab" src="docs/images/aetop/numbers-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> |
+
+| Edit the layout | Details |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/layout-editor-light.svg"><img alt="The layout editor on the dashboard" src="docs/images/aetop/layout-editor-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/details-light.svg"><img alt="The details window" src="docs/images/aetop/details-dark.svg"></picture> |
 
 ## Install a release
 
@@ -123,7 +127,7 @@ The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to 
 
 ## Plan limits
 
-The header budget names where each limit came from. For Claude Code aetop tries these sources in order and keeps the first fresh reading:
+The details window (`i`) names where each limit came from. For Claude Code aetop tries these sources in order and keeps the first fresh reading:
 
 1. The `/usage` probe, which runs `claude -p "/usage"` in an empty folder with hooks and telemetry off.
 2. The shared rate limits file.
@@ -132,7 +136,7 @@ aetop does not read your Claude login token from the Keychain. Only `aetop accou
 
 For Codex, aetop reads the `rate_limits` that Codex writes into its rollouts. The collector polls Claude Code every 5 minutes (`limits.claude.intervalMinutes`), and only while Claude Code is in use or the dashboard is open. The details and the exact commands are in [docs/harness-contract.md](docs/harness-contract.md).
 
-When a plan has no 5 hour and weekly windows, the header says so and shows no zeros. aetop uses the monthly budget you set in `usage.budget.monthlyUsd` only when it detects no limit. Run `aetop doctor` to see which sources exist on a machine, and `aetop doctor --raw` for the six plan fields.
+When a plan has no 5 hour and weekly windows, the details window says so and shows no zeros. aetop uses the monthly budget you set in `usage.budget.monthlyUsd` only when it detects no limit. Run `aetop doctor` to see which sources exist on a machine, and `aetop doctor --raw` for the six plan fields.
 
 ## Documentation
 

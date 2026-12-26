@@ -10,33 +10,34 @@
 //! show Braille the plot is drawn as dots, four times as fine vertically; the
 //! solid glyphs stay as the fallback. The panel is a chart at every size and
 //! with no data, when only the scale and the limit lines show. In a short
-//! panel the lines under the plot go first: the windows, the legend, the
+//! panel the lines under the plot go first: the rate limits, the legend, the
 //! crossings, then the dates.
 
-use super::budget;
 use super::data::Data;
 use super::dots::{line_dots, DotGrid, DOT_COLS};
-use super::fmt::{axis_money, fit};
+use super::fmt::{axis_money, fit, month_day, WEEKDAYS};
+use super::frame;
 use super::icon::Icon;
 use super::theme::{Ink, Palette};
 use crate::burnup::Basis;
 use crate::burnup::Burnup;
-use crate::limits::{CrossState, Limit, LimitPeriod, Unit};
+use crate::limits::{CrossState, LimitPeriod, Unit};
+use crate::query::weekday;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::{Padding, Paragraph};
 use ratatui::Frame;
 
 /// The plot rows that must stay before the dates and the crossings get a line.
 const MIN_PLOT_ROWS: usize = 3;
-/// The plot rows that must stay before the legend, then the windows, get a line.
+/// The plot rows that must stay before the legend, then the rate limits, get a line.
 const LEGEND_PLOT_ROWS: usize = 4;
-const WINDOWS_PLOT_ROWS: usize = 5;
+const RATE_PLOT_ROWS: usize = 5;
 /// The date axis under the plot.
 const AXIS_ROWS: usize = 1;
 /// Columns left of the plot for the dollar labels.
-const GUTTER: usize = 8;
+const GUTTER: usize = 7;
 /// The fewest plot columns left beside the labels. A narrower panel drops them.
 const MIN_PLOT_COLS: usize = 12;
 /// The plot reaches this far above the highest value.
@@ -44,6 +45,10 @@ const HEADROOM: f64 = 1.05;
 /// The thresholds drawn, in percent of the limit.
 const NEAR: f64 = 80.0;
 const PERCENT: f64 = 100.0;
+/// The share of the limit that gets a label between zero and the limit.
+const HALF_SHARE: f64 = 0.5;
+const SECONDS_PER_DAY: i64 = 86_400;
+const SECONDS_PER_WEEK: i64 = 7 * SECONDS_PER_DAY;
 /// The projection keeps one dot in this many along its path.
 const PROJECTION_STEP: usize = 2;
 /// The glyph in the legend for the used area drawn as dots.
@@ -120,18 +125,20 @@ fn axis(b: &Burnup, value: f64) -> String {
     }
 }
 
-/// What the chart is of, for the title.
-fn subject(b: &Burnup, zone_label: &str) -> String {
-    match b.unit {
-        Unit::Dollars => format!("spend this period, {zone_label}"),
-        Unit::Percent => format!(
-            "{} used, {zone_label}",
-            match b.period {
-                LimitPeriod::FiveHour => "5 hour window",
-                LimitPeriod::SevenDay => "weekly window",
-                _ => "window",
-            }
-        ),
+/// What the chart is of, for the title. It names the zone of its days when
+/// that is not the one the rest of the screen uses.
+fn subject(b: &Burnup) -> String {
+    let what = match (b.limit, b.period) {
+        (None, _) => "spend, no limit",
+        (_, LimitPeriod::FiveHour) => "5 hour limit",
+        (_, LimitPeriod::SevenDay) => "weekly limit",
+        (_, LimitPeriod::Daily) => "daily budget",
+        (_, LimitPeriod::Weekly) => "weekly budget",
+        (_, LimitPeriod::Monthly) => "monthly budget",
+    };
+    match b.zone.label() {
+        zone if zone == crate::tz::label() => what.to_string(),
+        zone => format!("{what}, {zone}"),
     }
 }
 
@@ -166,9 +173,11 @@ struct Plot {
 
 impl Plot {
     fn new(b: &Burnup, width: usize, height: usize) -> Plot {
+        // A steep projection leaves through the top, so it does not flatten what
+        // is used so far. With no limit the projection is part of the scale.
         let top = [
             b.limit,
-            b.projected_end,
+            b.projected_end.filter(|_| b.limit.is_none()),
             Some(b.total),
             b.billed.map(|(_, usd)| usd),
         ]
@@ -187,12 +196,6 @@ impl Plot {
     fn row(&self, usd: f64) -> usize {
         let from_bottom = (usd / self.top * (self.height - 1) as f64).round().max(0.0) as usize;
         (self.height - 1).saturating_sub(from_bottom.min(self.height - 1))
-    }
-
-    /// The value at `row`, the inverse of `row`.
-    fn value(&self, row: usize) -> f64 {
-        self.top * (self.height - 1 - row.min(self.height - 1)) as f64
-            / (self.height - 1).max(1) as f64
     }
 
     fn col(&self, b: &Burnup, at: i64) -> usize {
@@ -233,7 +236,7 @@ fn cells(b: &Burnup, plot: &Plot) -> Vec<Vec<Role>> {
         }
     }
     for (col, at) in times.iter().enumerate().filter(|(_, at)| **at > b.now) {
-        if let Some(v) = b.projected_at(*at) {
+        if let Some(v) = b.projected_at(*at).filter(|v| *v <= plot.top) {
             grid[plot.row(v)][col] = Role::Projection;
         }
     }
@@ -313,32 +316,80 @@ fn smooth_between(points: &[(i64, f64)], i: usize, at: i64) -> f64 {
         + (s3 - s2) * width * m1
 }
 
-/// `MM-DD` of a second for a period of days or a window longer than a day,
-/// `HH:MM` for a window of a day or less, in the zone of the chart.
-fn short(b: &Burnup, at: i64) -> String {
+/// The date of a second as the axis shows it, `Dec 21`, or `HH:MM` for a
+/// window of a day or less, in the zone of the chart.
+fn axis_date(b: &Burnup, at: i64) -> String {
     let iso = b.zone.iso(at);
-    match b.unit {
-        Unit::Dollars => iso[5..10].to_string(),
-        Unit::Percent if b.end - b.start > 86_400 => iso[5..10].to_string(),
-        Unit::Percent => iso[11..16].to_string(),
+    if within_a_day(b) {
+        iso[11..16].to_string()
+    } else {
+        month_day(&iso)
     }
 }
 
-/// The crossings as one line: `50% 01-11  80% 01-17  100% beyond`.
-fn crossing_line(b: &Burnup) -> String {
-    if b.crossings.is_empty() {
-        return "no limit known".to_string();
+fn within_a_day(b: &Burnup) -> bool {
+    b.unit == Unit::Percent && b.end - b.start <= SECONDS_PER_DAY
+}
+
+/// The shortest name of a second in the period: `14:05` in a window of a day,
+/// `Fri` in a week, `Dec 21` in a longer one.
+fn short(b: &Burnup, at: i64) -> String {
+    if !within_a_day(b) && b.end - b.start <= SECONDS_PER_WEEK {
+        WEEKDAYS[weekday(b.zone.day_of(at))].to_string()
+    } else {
+        axis_date(b, at)
     }
-    b.crossings
-        .iter()
-        .map(|c| match c.state {
-            CrossState::Crossed { at } => format!("{}% {} {MARKER}", c.pct, short(b, at)),
-            CrossState::Projected { at } => format!("{}% ~{} {MARKER}", c.pct, short(b, at)),
-            CrossState::Beyond { .. } => format!("{}% beyond", c.pct),
-            CrossState::Unknown => format!("{}% too early", c.pct),
-        })
-        .collect::<Vec<_>>()
-        .join("  ")
+}
+
+/// `Fri 14:05` for a percent window longer than a day. Dollars add up by the
+/// day, so they have no time.
+fn moment(b: &Burnup, at: i64) -> String {
+    match b.unit {
+        Unit::Percent if !within_a_day(b) => {
+            format!("{} {}", short(b, at), &b.zone.iso(at)[11..16])
+        }
+        _ => short(b, at),
+    }
+}
+
+/// The crossings of the limit's cutoffs, each in the color of its severity,
+/// with the time of day when that fits `width`.
+fn crossing_line(b: &Burnup, pal: &Palette, width: usize) -> Line<'static> {
+    const GAP: &str = "  ";
+    if b.crossings.is_empty() {
+        return Line::styled("no limit known", style(pal, pal.inactive));
+    }
+    let build = |at: &dyn Fn(i64) -> String| {
+        let mut spans = Vec::new();
+        for c in &b.crossings {
+            let text = match c.state {
+                CrossState::Crossed { at: t } => format!("{}% {}", c.pct, at(t)),
+                CrossState::Projected { at: t } => format!("{}% about {}", c.pct, at(t)),
+                CrossState::Beyond { .. } => format!("{}% not reached", c.pct),
+                CrossState::Unknown => format!("{}% too early", c.pct),
+            };
+            let ink = match c.state {
+                CrossState::Crossed { .. } | CrossState::Projected { .. } if c.pct >= PERCENT => {
+                    pal.error
+                }
+                CrossState::Crossed { .. } | CrossState::Projected { .. } if c.pct >= NEAR => {
+                    pal.warn
+                }
+                _ => pal.inactive,
+            };
+            if !spans.is_empty() {
+                spans.push(Span::raw(GAP));
+            }
+            spans.push(Span::styled(text, style(pal, ink)));
+        }
+        Line::from(spans)
+    };
+    let long = build(&|at| moment(b, at));
+    if long.width() <= width {
+        long
+    } else {
+        build(&|at| short(b, at))
+    }
 }
 
 /// What each glyph draws.
@@ -364,19 +415,6 @@ fn legend(b: &Burnup, dots: bool) -> String {
         parts.push(format!("{RATE_LIMITED} rate limited"));
     }
     parts.join("  ")
-}
-
-/// The window percentages, when any window is known.
-fn windows_line(limits: &[Limit]) -> Option<String> {
-    let parts: Vec<String> = limits
-        .iter()
-        .filter(|l| {
-            l.unit == Unit::Percent
-                && matches!(l.period, LimitPeriod::FiveHour | LimitPeriod::SevenDay)
-        })
-        .map(|l| format!("{} {:.0}%", budget::name(l), l.used))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("  "))
 }
 
 fn style(pal: &Palette, ink: Ink) -> Style {
@@ -419,8 +457,8 @@ impl Dot {
         match self {
             Dot::Used(pct) => pal.usage_ink(f64::from(pct)),
             Dot::Limit => pal.error,
-            Dot::Half | Dot::Near => pal.inactive,
-            Dot::Projection => pal.hi,
+            Dot::Half | Dot::Near => pal.track,
+            Dot::Projection => pal.inactive,
         }
     }
 
@@ -466,7 +504,16 @@ fn projection_path(b: &Burnup, fine: &Plot) -> Vec<(usize, usize)> {
     if start >= fine.width {
         return Vec::new();
     }
-    line_dots((start, top), (fine.width - 1, fine.row(end)))
+    // The last dot column where the projection is still inside the plot.
+    let last = (start..fine.width).rev().find(|x| {
+        b.projected_at(fine.time(b, *x))
+            .is_some_and(|v| v <= fine.top)
+    });
+    match last {
+        Some(x) if x + 1 < fine.width => line_dots((start, top), (x, 0)),
+        Some(x) => line_dots((start, top), (x, fine.row(end))),
+        None => Vec::new(),
+    }
 }
 
 /// Every second dot of `path`, so the projection reads as dotted.
@@ -474,17 +521,17 @@ fn dotted(path: &[(usize, usize)]) -> impl Iterator<Item = (usize, usize)> + '_ 
     path.iter().copied().step_by(PROJECTION_STEP)
 }
 
-/// Fills each dot column up to `now` solid from the bottom to its value, each
-/// dot row inked by its height against the limit. The top dot row of a column
-/// is the value itself, so the edge of the fill is the used line.
+/// Fills each dot column up to `now` solid from the bottom to its value, all
+/// in the color of that value against the limit. The top dot of a column is
+/// the value itself, so the edge of the fill is the used line.
 fn fill_used(b: &Burnup, fine: &Plot, grid: &mut DotGrid<Dot>) {
     let last = fine.height - 1;
     for x in 0..fine.width {
         let Some(value) = fill_value(b, fine, x) else {
             continue;
         };
+        let percent = b.limit.map_or(0.0, |l| value / l * PERCENT);
         for y in fine.row(value)..=last {
-            let percent = b.limit.map_or(0.0, |l| fine.value(y) / l * PERCENT);
             grid.set(x, y, Dot::used(percent));
         }
     }
@@ -493,8 +540,9 @@ fn fill_used(b: &Burnup, fine: &Plot, grid: &mut DotGrid<Dot>) {
 /// The plot as spans of Braille cells, top row first. The used area is a solid
 /// fill, grown from the bottom of each dot column to its value. The dotted
 /// projection takes the cells the fill leaves free, and the reference lines
-/// the cells neither touches, so nothing cuts the fill or the projection. Markers and the other point glyphs stay
-/// whole-cell glyphs over the dots.
+/// the cells neither touches. A figure Claude reported and a rate limit stay
+/// whole-cell glyphs over the dots; the line under the chart names the
+/// crossings.
 fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
     let fine = Plot {
         width: plot.width * 2,
@@ -515,10 +563,14 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
                 Role::Near if x % 2 == 0 => dots.set(x, y, Dot::Near),
                 Role::Half if x % 4 == 0 => dots.set(x, y, Dot::Half),
                 Role::Limit => dots.set(x, y, Dot::Limit),
-                Role::Billed | Role::Marker | Role::MarkerOnFill | Role::RateLimited => {
-                    glyphs[y / 4][x / 2] = role;
-                }
-                Role::Empty | Role::Actual | Role::Projection | Role::Near | Role::Half => {}
+                Role::Billed | Role::RateLimited => glyphs[y / 4][x / 2] = role,
+                Role::Empty
+                | Role::Actual
+                | Role::Projection
+                | Role::Near
+                | Role::Half
+                | Role::Marker
+                | Role::MarkerOnFill => {}
             }
         }
     }
@@ -552,6 +604,36 @@ pub fn braille_ok(icon: Icon, mono: bool, dots_off: bool) -> bool {
     icon != Icon::Off && !mono && !dots_off
 }
 
+/// The label of each plot row: the limit in the alarm color, half of it and
+/// zero, or the top of the scale when no limit is known. A row holds one label
+/// and the limit wins it.
+fn axis_labels(b: &Burnup, plot: &Plot, pal: &Palette) -> Vec<Option<(String, Ink)>> {
+    let mut labels = vec![None; plot.height];
+    let mut put = |value: f64, ink: Ink| {
+        let row: &mut Option<(String, Ink)> = &mut labels[plot.row(value)];
+        if row.is_none() {
+            *row = Some((axis(b, value), ink));
+        }
+    };
+    match b.limit {
+        Some(limit) => {
+            put(limit, pal.error);
+            put(0.0, pal.inactive);
+            put(limit * HALF_SHARE, pal.inactive);
+        }
+        None => {
+            put(plot.top, pal.inactive);
+            put(0.0, pal.inactive);
+        }
+    }
+    labels
+}
+
+fn indented(mut line: Line<'static>, pad: usize) -> Line<'static> {
+    line.spans.insert(0, Span::raw(" ".repeat(pad)));
+    line
+}
+
 /// The chart lines for a plot area `width` columns wide and `rows` tall: the
 /// plot, the date axis, and as many lines under it as leave the plot readable.
 fn chart_lines(
@@ -559,7 +641,6 @@ fn chart_lines(
     pal: &Palette,
     width: usize,
     rows: usize,
-    windows: Option<String>,
     dots: bool,
 ) -> Vec<Line<'static>> {
     let empty = empty_chart();
@@ -572,16 +653,24 @@ fn chart_lines(
     let axis_rows = AXIS_ROWS.min(rows.saturating_sub(MIN_PLOT_ROWS));
     let mut plot_height = rows - axis_rows;
     let mut under = Vec::new();
-    for (line, ink, plot_rows) in [
-        (known.map(crossing_line), pal.fg, MIN_PLOT_ROWS),
-        (Some(legend(b, dots)), pal.inactive, LEGEND_PLOT_ROWS),
-        (windows, pal.inactive, WINDOWS_PLOT_ROWS),
+    // The lines under the plot start in the column the labels do.
+    let pad = usize::from(gutter > 0);
+    let room = width - pad;
+    let quiet = |text: String| Line::styled(fit(&text, room), style(pal, pal.inactive));
+    // The dots need no legend: the title says what is charted and the line of
+    // crossings names the cutoffs.
+    let legend =
+        (!dots || b.billed.is_some() || !b.rate_limited.is_empty()).then(|| quiet(legend(b, dots)));
+    for (line, plot_rows) in [
+        (known.map(|b| crossing_line(b, pal, room)), MIN_PLOT_ROWS),
+        (legend, LEGEND_PLOT_ROWS),
+        (b.rate_limited_line().map(quiet), RATE_PLOT_ROWS),
     ] {
-        let Some(text) = line.filter(|_| plot_height > plot_rows) else {
+        let Some(line) = line.filter(|_| plot_height > plot_rows) else {
             continue;
         };
         plot_height -= 1;
-        under.push(Line::styled(fit(&text, width), style(pal, ink)));
+        under.push(indented(line, pad));
     }
     let plot = Plot::new(b, width - gutter, plot_height);
     let plot_rows = if dots {
@@ -589,20 +678,15 @@ fn chart_lines(
     } else {
         solid_rows(b, pal, &plot)
     };
+    let labels = axis_labels(b, &plot, pal);
     let mut out = Vec::new();
-    for (i, row) in plot_rows.into_iter().enumerate() {
-        let label = if i == 0 {
-            axis(b, plot.top)
-        } else if i == plot.height - 1 {
-            axis(b, 0.0)
-        } else {
-            String::new()
-        };
+    for (row, label) in plot_rows.into_iter().zip(labels) {
         let mut spans = Vec::new();
         if gutter > 0 {
+            let (text, ink) = label.unwrap_or((String::new(), pal.inactive));
             spans.push(Span::styled(
-                format!("{label:>w$} ", w = gutter - 1),
-                style(pal, pal.inactive),
+                format!("{text:>w$} ", w = gutter - 1),
+                style(pal, ink),
             ));
         }
         spans.extend(row);
@@ -612,7 +696,7 @@ fn chart_lines(
         return out;
     }
     let (first, last) = known.map_or_else(Default::default, |b| {
-        (short(b, b.start), short(b, b.end - 1))
+        (axis_date(b, b.start), axis_date(b, b.end - 1))
     });
     let gap = plot.width.saturating_sub(first.len() + last.len());
     out.push(Line::styled(
@@ -623,65 +707,35 @@ fn chart_lines(
     out
 }
 
-/// Draws the panel for one burn-up and the limits shown beside it.
+/// Draws the panel for one burn-up.
 pub(super) fn render_burnup(
-    frame: &mut Frame,
+    screen: &mut Frame,
     area: Rect,
     b: Option<&Burnup>,
-    limits: &[Limit],
     pal: &Palette,
     dots: bool,
 ) {
     if area.height == 0 {
         return;
     }
-    let zone_label = b.map_or_else(crate::tz::label, |b| b.zone.label());
-    let edge = style(pal, pal.box_cpu);
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::from(vec![
-            Span::styled("\u{2500}\u{2524}", edge),
-            Span::styled("Burn-up", style(pal, pal.title)),
-            Span::styled("\u{251c}", edge),
-        ]))
-        .title(
-            Line::from(vec![
-                Span::styled("\u{2524}", edge),
-                Span::styled(
-                    b.map_or_else(
-                        || format!("spend this period, {zone_label}"),
-                        |b| subject(b, zone_label),
-                    ),
-                    style(pal, pal.fg),
-                ),
-                Span::styled("\u{251c}\u{2500}", edge),
-            ])
-            .right_aligned(),
-        );
+    let note = b.map_or_else(|| "no limit known".to_string(), subject);
+    let block = frame::panel(pal, area, "Burn-up", vec![frame::dim(pal, note)], false)
+        .padding(Padding::ZERO);
     let inner = block.inner(area);
-    let (width, rows) = (usize::from(inner.width), usize::from(inner.height));
-    let windows = [windows_line(limits), b.and_then(Burnup::rate_limited_line)]
-        .into_iter()
-        .flatten()
-        .reduce(|a, line| format!("{a}  {line}"));
+    let (width, rows) = (
+        usize::from(inner.width.saturating_sub(frame::padding(area).right)),
+        usize::from(inner.height),
+    );
     let lines = if width == 0 || rows == 0 {
         Vec::new()
     } else {
-        chart_lines(b, pal, width, rows, windows, dots)
+        chart_lines(b, pal, width, rows, dots)
     };
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    screen.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 pub fn render(frame: &mut Frame, area: Rect, data: &Data, pal: &Palette, dots: bool) {
-    render_burnup(
-        frame,
-        area,
-        data.limits.charted(),
-        &data.limits.limits,
-        pal,
-        dots,
-    );
+    render_burnup(frame, area, data.limits.charted(), pal, dots);
 }
 
 #[cfg(test)]
@@ -775,7 +829,7 @@ mod tests {
     /// A monthly dollar limit with a steady daily spend, so the used area
     /// climbs through the 50 and 80 percent lines.
     fn climbing_month() -> Burnup {
-        use crate::limits::Origin;
+        use crate::limits::{Limit, Origin};
         const DAY: i64 = 86_400;
         const DAYS: i64 = 20;
         const DAILY_USD: f64 = 26.0;
@@ -912,7 +966,7 @@ mod tests {
     }
 
     #[test]
-    fn the_projection_is_one_connected_path_from_the_last_used_value_to_the_end() {
+    fn the_projection_is_one_connected_path_to_the_end_or_through_the_top() {
         for end in [45.0, 100.0, 400.0] {
             // Arrange
             let b = projecting(40.0, end);
@@ -923,7 +977,13 @@ mod tests {
 
             // Assert
             assert_eq!(path.first().map(|d| d.1), Some(f.row(40.0)), "end {end}");
-            assert_eq!(path.last(), Some(&(f.width - 1, f.row(end))), "end {end}");
+            let (x, y) = *path.last().unwrap();
+            if end <= f.top {
+                assert_eq!((x, y), (f.width - 1, f.row(end)), "end {end}");
+            } else {
+                // A steep pace leaves the plot before the period ends.
+                assert!(x < f.width - 1 && y == 0, "end {end}: {x}, {y}");
+            }
             assert!(
                 path.windows(2)
                     .all(|w| w[0].0.abs_diff(w[1].0) <= 1 && w[0].1.abs_diff(w[1].1) <= 1),
@@ -1041,7 +1101,7 @@ mod tests {
         let rows = dot_rows(&b, &pal, &plot);
 
         // Assert
-        let reference = [pal.error, pal.inactive].map(|ink| pal.color(ink));
+        let reference = [pal.error, pal.track].map(|ink| pal.color(ink));
         for (row, spans) in rows.iter().enumerate() {
             for (col, span) in spans.iter().enumerate() {
                 // A whole-cell marker replaces the dots under it.

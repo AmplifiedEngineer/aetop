@@ -5,16 +5,20 @@
 //! `usage.budget.monthlyUsd` through the host, so each program stores it in
 //! its own config. A detected limit still wins over it.
 
+use super::frame::Window;
 use super::theme::Palette;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 /// The setting the popup writes.
 pub const KEY: &str = "usage.budget.monthlyUsd";
+
+/// The longest amount the field takes.
+const MAX_CHARS: usize = 16;
 
 /// What a key did to the popup.
 #[derive(Debug, PartialEq)]
@@ -61,7 +65,7 @@ impl BudgetPopup {
                 self.text.pop();
                 Outcome::Stay
             }
-            KeyCode::Char(c) if self.text.chars().count() < 16 => {
+            KeyCode::Char(c) if self.text.chars().count() < MAX_CHARS => {
                 self.text.push(c);
                 Outcome::Stay
             }
@@ -70,43 +74,52 @@ impl BudgetPopup {
     }
 }
 
+/// The size of the window: the question, the field, and what is wrong with it.
+const WIDTH: u16 = 46;
+const HEIGHT: u16 = 4;
+/// The cells of the field, one more than the longest amount.
+const FIELD: usize = MAX_CHARS + 1;
+
 pub fn render(frame: &mut Frame, area: Rect, popup: &BudgetPopup, pal: &Palette) {
-    let width = area.width.saturating_sub(2).min(52);
-    let height = 6.min(area.height);
-    let rect = Rect::new(
-        area.x + area.width.saturating_sub(width) / 2,
-        area.y + area.height.saturating_sub(height) / 2,
-        width,
-        height,
-    );
+    let window = Window {
+        title: "Monthly budget",
+        ink: pal.hi,
+        width: WIDTH,
+        height: HEIGHT,
+        keys: &[("Enter", "saves"), ("Esc", "cancels")],
+    };
+    let content = super::frame::open(frame, area, pal, &window);
     let accent = Style::default()
         .fg(pal.color(pal.hi))
         .add_modifier(Modifier::BOLD);
-    let plain = Style::default().fg(pal.color(pal.fg));
-    let mut lines = vec![
-        Line::styled("Manual monthly budget in USD (0 clears it)", plain),
+    let field = if pal.mono {
+        Style::default().add_modifier(Modifier::UNDERLINED)
+    } else {
+        Style::default()
+            .fg(pal.color(pal.sel_fg))
+            .bg(pal.color(pal.sel_bg))
+    };
+    let last = match &popup.error {
+        Some(why) => Line::styled(why.clone(), Style::default().fg(pal.color(pal.error))),
+        None => Line::from(super::frame::dim(
+            pal,
+            "A limit your plan reports wins over it.",
+        )),
+    };
+    let lines = vec![
+        Line::raw("How much may you spend a month, in USD?"),
         Line::from(vec![
             Span::styled("$ ", accent),
-            Span::styled(format!("{}_", popup.text), plain),
+            Span::styled(format!("{:<FIELD$}", format!("{}_", popup.text)), field),
+            Span::styled(
+                "  0 clears it",
+                Style::default().fg(pal.color(pal.inactive)),
+            ),
         ]),
+        Line::raw(""),
+        last,
     ];
-    if let Some(why) = &popup.error {
-        lines.push(Line::styled(
-            why.clone(),
-            Style::default().fg(pal.color(pal.error)),
-        ));
-    }
-    let edge = Style::default().fg(pal.color(pal.hi));
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::styled("\u{2524} Budget \u{251c}", edge))
-        .title_bottom(Line::styled(
-            "\u{2524} Enter saves, Esc cancels \u{251c}",
-            edge,
-        ));
-    frame.render_widget(Clear, rect);
-    frame.render_widget(Paragraph::new(lines).block(block), rect);
+    frame.render_widget(Paragraph::new(lines), content);
 }
 
 #[cfg(test)]

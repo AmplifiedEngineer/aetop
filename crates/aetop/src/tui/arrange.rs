@@ -11,6 +11,14 @@
 //! the next free place.
 
 use super::layout::{auto_rows, PanelId, Tab, MAX_ROWS, MAX_ROW_PANELS, MAX_TAB_PANELS};
+use ratatui::layout::{Position, Rect};
+
+/// A row takes added panels up to this many while the tab has a free row left,
+/// so three in a row is a choice and not where adding leads.
+const EASY_ROW_PANELS: usize = 2;
+
+/// The outer part of a panel, one in this many, that is not its middle.
+const EDGE_SHARE: u16 = 4;
 
 /// Why a retired word cannot be moved: it takes no place on the screen.
 const NO_CELL: &str = "That word takes no place on the screen";
@@ -112,6 +120,117 @@ pub fn move_vertically(tab: &mut Tab, slot: usize, by: isize) -> Result<usize, S
     Ok(target)
 }
 
+/// Where a dragged panel lands on the panel under the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// The two trade places.
+    Swap,
+    /// Beside the target, in its row.
+    Left,
+    Right,
+    /// A row of its own over or under the row of the target.
+    Above,
+    Below,
+}
+
+impl Zone {
+    /// The zone of `rect` at `at`: the outer quarter of each side puts the
+    /// panel beside it, the outer quarter of the top and the bottom gives it a
+    /// row, and the middle swaps.
+    pub fn at(rect: Rect, at: Position) -> Zone {
+        let edge = |size: u16| (size / EDGE_SHARE).max(1);
+        let (x, y) = (at.x.saturating_sub(rect.x), at.y.saturating_sub(rect.y));
+        if y < edge(rect.height) {
+            Zone::Above
+        } else if y >= rect.height.saturating_sub(edge(rect.height)) {
+            Zone::Below
+        } else if x < edge(rect.width) {
+            Zone::Left
+        } else if x >= rect.width.saturating_sub(edge(rect.width)) {
+            Zone::Right
+        } else {
+            Zone::Swap
+        }
+    }
+
+    /// The part of the target to light up, on the side the panel goes to.
+    pub fn part_of(self, rect: Rect) -> Rect {
+        let (w, h) = (
+            (rect.width / EDGE_SHARE).max(1),
+            (rect.height / EDGE_SHARE).max(1),
+        );
+        match self {
+            Zone::Swap => rect,
+            Zone::Left => Rect { width: w, ..rect },
+            Zone::Right => Rect {
+                x: rect.right() - w,
+                width: w,
+                ..rect
+            },
+            Zone::Above => Rect { height: h, ..rect },
+            Zone::Below => Rect {
+                y: rect.bottom() - h,
+                height: h,
+                ..rect
+            },
+        }
+    }
+}
+
+/// Puts the panel at `from` where `zone` says on the panel at `to`. Every zone
+/// but a swap turns an automatic tab into an arranged one.
+pub fn drop_on(tab: &mut Tab, from: usize, to: usize, zone: Zone) -> Result<usize, String> {
+    let (Some(moved), Some(target)) = (tab.panels.get(from), tab.panels.get(to)) else {
+        return Ok(from);
+    };
+    let (moved, target) = (*moved, *target);
+    if from == to {
+        return Ok(from);
+    }
+    if zone == Zone::Swap {
+        tab.panels.swap(from, to);
+        return Ok(to);
+    }
+    if grid_count(tab) > MAX_TAB_PANELS {
+        return Err(too_many());
+    }
+    let mut rows: Vec<Vec<PanelId>> = grid(tab)
+        .into_iter()
+        .map(|row| row.into_iter().map(|i| tab.panels[i]).collect())
+        .collect();
+    for row in &mut rows {
+        row.retain(|p| *p != moved);
+    }
+    rows.retain(|row| !row.is_empty());
+    let Some((row, col)) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(r, row)| Some((r, row.iter().position(|p| *p == target)?)))
+    else {
+        return Err(NO_CELL.to_string());
+    };
+    match zone {
+        Zone::Swap => {}
+        Zone::Left => rows[row].insert(col, moved),
+        Zone::Right => rows[row].insert(col + 1, moved),
+        Zone::Above => rows.insert(row, vec![moved]),
+        Zone::Below => rows.insert(row + 1, vec![moved]),
+    }
+    if rows[row].len() > MAX_ROW_PANELS {
+        return Err(format!("At most {MAX_ROW_PANELS} panels in a row"));
+    }
+    if rows.len() > MAX_ROWS {
+        return Err(format!("At most {MAX_ROWS} rows"));
+    }
+    tab.rows = Some(rows.iter().map(|row| row.len() as u8).collect());
+    tab.panels = rows.into_iter().flatten().collect();
+    Ok(tab.panels.iter().position(|p| *p == moved).unwrap_or(0))
+}
+
+fn too_many() -> String {
+    format!("Only a tab of at most {MAX_TAB_PANELS} panels can be arranged")
+}
+
 /// Takes the retired words off the tab, which draw nothing, unless that would
 /// leave it empty. Returns where the panel at `slot` is afterwards.
 fn drop_retired(tab: &mut Tab, mut slot: usize) -> usize {
@@ -140,13 +259,12 @@ pub fn grid_count(tab: &Tab) -> usize {
     tab.panels.iter().filter(|p| p.has_cell()).count()
 }
 
-/// Splits a row of two into two rows, or joins a row of one with a row of one
-/// above or below it.
+/// Splits the row of the panel in two, or joins a panel that has a row of its
+/// own to the row below or above it when that has room. The split falls before
+/// the panel, or after it when it is the first of the row.
 pub fn toggle_width(tab: &mut Tab, slot: usize) -> Result<usize, String> {
     if grid_count(tab) > MAX_TAB_PANELS {
-        return Err(format!(
-            "Only a tab of at most {MAX_TAB_PANELS} panels can be arranged"
-        ));
+        return Err(too_many());
     }
     let mut work = tab.clone();
     let slot = drop_retired(&mut work, slot);
@@ -157,21 +275,24 @@ pub fn toggle_width(tab: &mut Tab, slot: usize) -> Result<usize, String> {
         Some(rows) => rows.clone(),
         None => auto_rows(work.panels.len()),
     };
-    let (row, _) = locate(&rows, slot);
-    if usize::from(rows[row]) == MAX_ROW_PANELS {
+    let (row, col) = locate(&rows, slot);
+    let roomy = |n: &u8| usize::from(*n) < MAX_ROW_PANELS;
+    if rows[row] > 1 {
         if rows.len() >= MAX_ROWS {
             return Err(format!("At most {MAX_ROWS} rows"));
         }
-        rows[row] = 1;
-        rows.insert(row + 1, 1);
-    } else if rows.get(row + 1) == Some(&1) {
-        rows[row] = 2;
-        rows.remove(row + 1);
-    } else if row > 0 && rows[row - 1] == 1 {
-        rows[row - 1] = 2;
+        let first = col.max(1) as u8;
+        let rest = rows[row] - first;
+        rows[row] = first;
+        rows.insert(row + 1, rest);
+    } else if rows.get(row + 1).is_some_and(roomy) {
+        rows[row + 1] += 1;
+        rows.remove(row);
+    } else if row > 0 && roomy(&rows[row - 1]) {
+        rows[row - 1] += 1;
         rows.remove(row);
     } else {
-        return Err("No row of one panel beside it to share with".to_string());
+        return Err("No row beside it has room for one more panel".to_string());
     }
     work.rows = Some(rows);
     *tab = work;
@@ -184,12 +305,17 @@ pub fn toggle_width(tab: &mut Tab, slot: usize) -> Result<usize, String> {
 /// panels and the row it joins, `None` when it opens a new row.
 fn free_place(rows: &[u8]) -> (usize, Option<usize>) {
     let total: usize = rows.iter().map(|n| usize::from(*n)).sum();
+    let easy = |n: &u8| usize::from(*n) < EASY_ROW_PANELS;
     let roomy = |n: &u8| usize::from(*n) < MAX_ROW_PANELS;
     match rows.last() {
-        Some(last) if roomy(last) => (total, Some(rows.len() - 1)),
+        Some(last) if easy(last) => (total, Some(rows.len() - 1)),
         _ if rows.len() < MAX_ROWS => (total, None),
         _ => {
-            let row = rows.iter().position(roomy).unwrap_or(rows.len() - 1);
+            let row = rows
+                .iter()
+                .position(easy)
+                .or_else(|| rows.iter().position(roomy))
+                .unwrap_or(rows.len() - 1);
             (row_start(rows, row) + usize::from(rows[row]), Some(row))
         }
     }
@@ -212,7 +338,7 @@ pub fn insert_point(tab: &Tab) -> usize {
 /// most `MAX_TAB_PANELS` panels.
 pub fn add(tab: &mut Tab, panel: PanelId) -> Result<usize, String> {
     if tab.panels.contains(&panel) {
-        return Err(format!("{} is already on the tab", panel.word()));
+        return Err(format!("{} is already on the tab", panel.label()));
     }
     if grid_count(tab) >= MAX_TAB_PANELS {
         return Err(format!("A tab holds at most {MAX_TAB_PANELS} panels"));
@@ -555,14 +681,14 @@ mod tests {
     #[test]
     fn the_width_toggle_refuses_a_single_panel_row_with_only_full_rows_beside_it() {
         // Arrange
-        let mut t = tab("A=spend,tokens|models|live,sessions");
+        let mut t = tab("A=spend,tokens,hourly|models|live,sessions,burnup");
 
         // Act
-        let result = toggle_width(&mut t, 2);
+        let result = toggle_width(&mut t, 3);
 
         // Assert
         assert!(result.is_err());
-        assert_eq!(t.rows, Some(vec![2, 1, 2]));
+        assert_eq!(t.rows, Some(vec![3, 1, 3]));
     }
 
     #[test]
@@ -605,5 +731,64 @@ mod tests {
         // Assert
         assert_eq!(at, Ok(1));
         assert_eq!(words(&t), ["projection", "hourly"]);
+    }
+
+    #[test]
+    fn a_drop_that_breaks_a_limit_is_refused_and_changes_nothing() {
+        for (text, from, to, zone, why) in [
+            (
+                "A=spend,tokens,models|live",
+                3,
+                0,
+                Zone::Left,
+                "At most 3 panels in a row",
+            ),
+            (
+                "A=spend,tokens|models|live|sessions",
+                1,
+                2,
+                Zone::Above,
+                "At most 4 rows",
+            ),
+        ] {
+            let mut t = tab(text);
+            let before = t.clone();
+
+            let refused = drop_on(&mut t, from, to, zone);
+
+            assert_eq!(refused, Err(why.to_string()), "{text}");
+            assert_eq!(t, before);
+        }
+    }
+
+    #[test]
+    fn a_drop_takes_an_emptied_row_away() {
+        let mut t = tab("A=spend,tokens|models");
+
+        let at = drop_on(&mut t, 2, 0, Zone::Right);
+
+        assert_eq!(at, Ok(1));
+        assert_eq!(words(&t), ["spend", "models", "tokens"]);
+        assert_eq!(t.rows, Some(vec![3]));
+    }
+
+    #[test]
+    fn each_zone_lights_up_a_part_inside_its_panel() {
+        let rect = Rect::new(10, 5, 41, 9);
+        for zone in [
+            Zone::Swap,
+            Zone::Left,
+            Zone::Right,
+            Zone::Above,
+            Zone::Below,
+        ] {
+            let part = zone.part_of(rect);
+            assert_eq!(part.intersection(rect), part, "{zone:?}");
+            assert_eq!(Zone::at(rect, middle(part)), zone, "{zone:?}");
+        }
+    }
+
+    fn middle(r: Rect) -> Position {
+        Position::new(r.x + r.width / 2, r.y + r.height / 2)
     }
 }

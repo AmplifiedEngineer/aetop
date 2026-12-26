@@ -9,80 +9,59 @@ use super::app::App;
 use super::budget;
 use super::burnup;
 use super::data::Data;
+use super::editor_view;
 use super::fmt::{compact, fit, money, signed_compact, signed_count, signed_money, signed_percent};
-use super::keys::{self, HelpLine};
+use super::icon::Cue;
+use super::keys::{self, HelpLine, Hint};
 use super::layout::{auto_rows, PanelId};
 use super::notice::{self, Notice};
 use super::panels;
+use super::summary;
 use super::theme::Palette;
 use crate::aggregate::date_key;
 use crate::period::{elapsed_text, Comparison, Span as TimeSpan};
 use crate::query::{clock, day_of, Range};
+use crate::telemetry_status::Mode;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 /// Smallest screen the layout fits.
 pub const MIN_WIDTH: u16 = 80;
 pub const MIN_HEIGHT: u16 = 24;
 
-/// Where each panel goes.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Panels {
-    pub header: Rect,
-    pub spend: Rect,
-    pub tokens: Rect,
-    pub models: Rect,
-    pub projects: Rect,
-    pub live: Rect,
-    pub sessions: Rect,
-    pub footer: Rect,
+/// The height from which blank rows part the bands of the screen.
+const TALL_HEIGHT: u16 = 36;
+/// The width from which a blank column parts two panels.
+const SPACED_WIDTH: u16 = 100;
+/// The width a row of three panels needs. A narrower screen wraps the row.
+const TRIPLE_WIDTH: u16 = 120;
+/// The panels of a wrapped row.
+const WRAPPED_ROW: usize = 2;
+const TITLE_HEIGHT: u16 = 1;
+const FOOTER_HEIGHT: u16 = 1;
+
+/// The blank rows between two bands of a screen `height` rows tall.
+fn row_gap(height: u16) -> u16 {
+    u16::from(height >= TALL_HEIGHT)
 }
 
-/// Header and footer are fixed. The rest is three rows: graphs, breakdowns,
-/// live and sessions, each split in two columns. `header` is the header's
-/// height, from `header_height`.
-pub fn layout(area: Rect, header: u16) -> Panels {
-    let [header, body, footer] = Layout::vertical([
-        Constraint::Length(header),
-        Constraint::Min(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-    let [graphs, tables, live] = Layout::vertical([
-        Constraint::Fill(40),
-        Constraint::Fill(26),
-        Constraint::Fill(34),
-    ])
-    .areas(body);
-    let halves = |row: Rect| {
-        let [a, b] =
-            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(row);
-        (a, b)
-    };
-    let (spend, tokens) = halves(graphs);
-    let (models, projects) = halves(tables);
-    let (live, sessions) = halves(live);
-    Panels {
-        header,
-        spend,
-        tokens,
-        models,
-        projects,
-        live,
-        sessions,
-        footer,
-    }
+/// The blank columns between two boxes of a screen `width` columns wide.
+pub(super) fn column_gap(width: u16) -> u16 {
+    u16::from(width >= SPACED_WIDTH)
 }
 
 /// Where the parts of one tab go.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Placed {
-    pub header: Rect,
-    /// Empty when the layout has one tab.
-    pub tabbar: Rect,
+    /// The name, the tabs and the range.
+    pub title: Rect,
+    /// The boxes of totals and limits.
+    pub boxes: Rect,
+    /// All the room of the panels.
+    pub body: Rect,
     /// Each panel of the tab with its place.
     pub panels: Vec<(PanelId, Rect)>,
     /// What a short body left out, `None` when every panel has its place.
@@ -98,61 +77,47 @@ pub struct Hidden {
     pub needs_height: u16,
 }
 
-/// Splits `body` into bands, each a `(columns, weight)` pair: one wide panel
-/// or two side by side.
-fn tile(body: Rect, rows: &[(usize, u16)]) -> Vec<Rect> {
-    let bands = Layout::vertical(rows.iter().map(|(_, w)| Constraint::Fill(*w))).split(body);
-    let mut out = Vec::new();
-    for ((cols, _), band) in rows.iter().zip(bands.iter()) {
-        if *cols == 1 {
-            out.push(*band);
-        } else {
-            let halves =
-                Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-                    .split(*band);
-            out.extend(halves.iter().copied());
-        }
-    }
-    out
+/// One row of panels: the width weight of each, and the weight of its height.
+struct Band {
+    widths: Vec<u16>,
+    height: u16,
 }
 
-/// The row heights of five and six panels, which land where the classic screen
-/// puts them.
+/// Splits `body` into bands and each band into its panels.
+fn tile(body: Rect, bands: &[Band], columns: u16, rows: u16) -> Vec<Rect> {
+    Layout::vertical(bands.iter().map(|b| Constraint::Fill(b.height)))
+        .spacing(rows)
+        .split(body)
+        .iter()
+        .zip(bands)
+        .flat_map(|(area, band)| {
+            Layout::horizontal(band.widths.iter().map(|w| Constraint::Fill(*w)))
+                .spacing(columns)
+                .split(*area)
+                .to_vec()
+        })
+        .collect()
+}
+
+/// The row heights of five and six panels of an automatic tab.
 const WEIGHTS_FIVE_SIX: [u16; 3] = [40, 26, 34];
 
-/// Splits `body` for `n` panels in the automatic grid of `auto_rows`: one panel
-/// fills the body, two stack, three make a pair over a wide panel, four make
-/// two pairs, and five to eight make rows of two with the last row wide when
-/// the count is odd. Two stack at every width because the panels that default
-/// to two (Live and Sessions) are tables that want the whole width, and a
-/// 150x44 screen still gives each of them 150x15 cells. Rows are never shorter
-/// than `MIN_ROW_HEIGHT`, so a short body keeps only the rows that fit and the
-/// panels of the others stay out; the count of those is the second value.
-fn grid(body: Rect, n: usize) -> (Vec<Rect>, usize) {
-    let full = auto_rows(n);
-    let fit = usize::from(body.height / MIN_ROW_HEIGHT).max(1);
-    let rows = &full[..full.len().min(fit)];
-    let weighted = rows.len() == full.len() && matches!(n, 5 | 6);
-    let bands: Vec<(usize, u16)> = rows
-        .iter()
-        .enumerate()
-        .map(|(i, cols)| {
-            let weight = if weighted { WEIGHTS_FIVE_SIX[i] } else { 1 };
-            (usize::from(*cols), weight)
-        })
-        .collect();
-    let shown: usize = rows.iter().map(|c| usize::from(*c)).sum();
-    (tile(body, &bands), n - shown)
-}
-
-/// The least body height per row for an arranged tab to be drawn as arranged.
+/// The least height of a row of panels.
 const MIN_ROW_HEIGHT: u16 = 5;
+
+/// The body height `rows` rows of panels need.
+fn rows_height(rows: usize, gap: u16) -> u16 {
+    let rows = u16::try_from(rows).unwrap_or(u16::MAX);
+    rows.saturating_mul(MIN_ROW_HEIGHT)
+        .saturating_add(rows.saturating_sub(1).saturating_mul(gap))
+}
 
 /// The panel count of each row once the panels with no cell in the body, which
 /// are the retired projection word, are taken out. A row that held only such a
 /// panel disappears. The filter is `has_cell`, so any future panel without a
-/// cell drops out the same way.
-fn body_rows(ids: &[PanelId], rows: &[u8]) -> Vec<usize> {
+/// cell drops out the same way. A row of three wraps on a screen too narrow
+/// for it.
+fn body_rows(ids: &[PanelId], rows: &[u8], width: u16) -> Vec<usize> {
     let mut ids = ids.iter();
     rows.iter()
         .map(|n| {
@@ -161,56 +126,92 @@ fn body_rows(ids: &[PanelId], rows: &[u8]) -> Vec<usize> {
                 .filter(|id| id.has_cell())
                 .count()
         })
-        .filter(|n| *n > 0)
+        .flat_map(|n| {
+            let most = if width < TRIPLE_WIDTH { WRAPPED_ROW } else { n };
+            (0..n)
+                .step_by(most.max(1))
+                .map(move |from| most.min(n - from))
+        })
         .collect()
 }
 
-/// Places the header, the optional tab bar, the panels of a tab and the footer
-/// on `area`. `header` is the header's height, from `header_height`: the
-/// header belongs to the screen, not to a tab, so every tab has the same one.
-/// A short body leaves out the rows that do not fit. A layout with one tab has
-/// no tab bar. `rows` is the size of each row of an arranged tab; `None`, or a
-/// body too short for the rows, gives the automatic grid, which leaves out the
-/// rows that do not fit and reports them in `hidden`.
-pub fn place(
-    area: Rect,
-    header: u16,
-    ids: &[PanelId],
-    rows: Option<&[u8]>,
-    tabbed: bool,
-) -> Placed {
-    let [header, tabbar, body, footer] = Layout::vertical([
-        Constraint::Length(header),
-        Constraint::Length(u16::from(tabbed)),
+/// The rows of the automatic grid that fit `body`: one panel fills the body,
+/// two stack, three make a pair over a wide panel, four make two pairs, and
+/// five to eight make rows of two with the last row wide when the count is
+/// odd. Two stack at every width because a tab of two holds tables that want
+/// the whole width. Rows are never shorter than `MIN_ROW_HEIGHT`, so a short
+/// body keeps only the rows that fit.
+fn grid(body: Rect, n: usize, gap: u16) -> Vec<(usize, u16)> {
+    let full = auto_rows(n);
+    let fit = (1..=full.len())
+        .rev()
+        .find(|rows| rows_height(*rows, gap) <= body.height)
+        .unwrap_or(1);
+    let rows = &full[..full.len().min(fit)];
+    let weighted = rows.len() == full.len() && matches!(n, 5 | 6);
+    rows.iter()
+        .enumerate()
+        .map(|(i, cols)| {
+            let weight = if weighted { WEIGHTS_FIVE_SIX[i] } else { 1 };
+            (usize::from(*cols), weight)
+        })
+        .collect()
+}
+
+/// The rows of the screen that are not the body, with the blank ones.
+fn chrome_height(height: u16) -> u16 {
+    TITLE_HEIGHT + summary::BOX_HEIGHT + FOOTER_HEIGHT + 3 * row_gap(height)
+}
+
+/// Places the title, the boxes, the panels of a tab and the footer on `area`.
+/// `rows` is the size of each row of an arranged tab;
+/// `None`, or a body too short for the rows, gives the automatic grid, which
+/// leaves out the rows that do not fit and reports them in `hidden`.
+pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
+    let gap = row_gap(area.height);
+    let [title, _, boxes, _, body, _, footer] = Layout::vertical([
+        Constraint::Length(TITLE_HEIGHT),
+        Constraint::Length(gap),
+        Constraint::Length(summary::BOX_HEIGHT),
+        Constraint::Length(gap),
         Constraint::Min(1),
-        Constraint::Length(1),
+        Constraint::Length(gap),
+        Constraint::Length(FOOTER_HEIGHT),
     ])
     .areas(area);
     let shown: Vec<PanelId> = ids.iter().copied().filter(|id| id.has_cell()).collect();
-    let arranged = rows.map(|r| body_rows(ids, r)).filter(|r| {
-        !r.is_empty()
-            && r.iter().sum::<usize>() == shown.len()
-            && body.height >= MIN_ROW_HEIGHT * r.len() as u16
-    });
-    let (rects, left_out) = match arranged {
-        Some(r) => (
-            tile(body, &r.iter().map(|n| (*n, 1)).collect::<Vec<_>>()),
-            0,
-        ),
-        None => grid(body, shown.len()),
-    };
-    let rows_needed = u16::try_from(auto_rows(shown.len()).len()).unwrap_or(u16::MAX);
-    let hidden = (left_out > 0).then(|| Hidden {
-        count: left_out,
-        needs_height: area
-            .height
-            .saturating_sub(body.height)
-            .saturating_add(rows_needed.saturating_mul(MIN_ROW_HEIGHT)),
+    let arranged = rows
+        .map(|r| body_rows(ids, r, area.width))
+        .filter(|r| {
+            !r.is_empty()
+                && r.iter().sum::<usize>() == shown.len()
+                && body.height >= rows_height(r.len(), gap)
+        })
+        .map(|r| r.into_iter().map(|n| (n, 1)).collect::<Vec<_>>());
+    let counts = arranged.unwrap_or_else(|| grid(body, shown.len(), gap));
+    let mut next = shown.iter();
+    let bands: Vec<Band> = counts
+        .iter()
+        .map(|(n, height)| Band {
+            widths: next.by_ref().take(*n).map(|id| id.width_weight()).collect(),
+            height: *height,
+        })
+        .collect();
+    let rects = tile(body, &bands, column_gap(area.width), gap);
+    let left_out = shown.len().saturating_sub(rects.len());
+    let hidden = (left_out > 0).then(|| {
+        let rows = auto_rows(shown.len()).len();
+        let fits = |h: &u16| h.saturating_sub(chrome_height(*h)) >= rows_height(rows, row_gap(*h));
+        Hidden {
+            count: left_out,
+            needs_height: (area.height..u16::MAX).find(fits).unwrap_or(u16::MAX),
+        }
     });
     let panels = shown.iter().copied().zip(rects).collect();
     Placed {
-        header,
-        tabbar,
+        title,
+        boxes,
+        body,
         panels,
         hidden,
         footer,
@@ -218,15 +219,8 @@ pub fn place(
 }
 
 /// The place of one panel of a tab on `area`, `None` when the tab lacks it.
-pub fn panel_rect(
-    area: Rect,
-    header: u16,
-    ids: &[PanelId],
-    rows: Option<&[u8]>,
-    tabbed: bool,
-    id: PanelId,
-) -> Option<Rect> {
-    place(area, header, ids, rows, tabbed)
+pub fn panel_rect(area: Rect, ids: &[PanelId], rows: Option<&[u8]>, id: PanelId) -> Option<Rect> {
+    place(area, ids, rows)
         .panels
         .into_iter()
         .find(|(p, _)| *p == id)
@@ -257,20 +251,13 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame.render_widget(Paragraph::new(msg), area);
         return;
     }
-    let tabbed = app.layout.tabs.len() > 1;
-    let p = place(
-        area,
-        header_height(app, area.width),
-        app.tab_ids(),
-        app.tab_rows(),
-        tabbed,
-    );
-    render_header(frame, p.header, app, &pal);
-    if tabbed {
-        render_tabbar(frame, p.tabbar, app, &pal);
+    let p = place(area, app.tab_ids(), app.tab_rows());
+    summary::title(frame, p.title, app, &pal);
+    match &app.editor {
+        Some(ed) => editor_view::controls(frame, p.boxes, ed, &pal, app.icon),
+        None => summary::boxes(frame, p.boxes, app, &pal),
     }
-    let top = p.tabbar.bottom();
-    let body = Rect::new(0, top, area.width, p.footer.y.saturating_sub(top));
+    let body = p.body;
     let dots = burnup::braille_ok(app.icon, pal.mono, app.dots_off);
     match (&app.data, notice::body(app)) {
         (Some(data), None) => {
@@ -298,6 +285,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                 }
             }
         }
+        _ if app.editor.is_some() => editor_view::placeholders(frame, &p.panels, &pal),
         (_, Some(n)) => render_notice(frame, body, &n, &pal),
         (None, None) => {}
     }
@@ -310,12 +298,22 @@ pub fn render(frame: &mut Frame, app: &App) {
             &pal,
         );
     }
-    frame.render_widget(
-        Paragraph::new(footer(app, &pal, area.width, p.hidden)),
-        p.footer,
-    );
+    let last = match &app.editor {
+        Some(ed) => {
+            editor_view::marks(frame, &p.panels, ed, &pal);
+            match app.note {
+                Some(_) => footer(app, &pal, area.width, p.hidden),
+                None => editor_view::footer(&pal, area.width, p.hidden),
+            }
+        }
+        None => footer(app, &pal, area.width, p.hidden),
+    };
+    frame.render_widget(Paragraph::new(last), p.footer);
     if let Some(scroll) = app.help {
         render_help(frame, area, scroll, &pal);
+    }
+    if app.details {
+        render_details(frame, area, app, &pal);
     }
     if let Some(popup) = &app.budget_popup {
         super::budget_popup::render(frame, area, popup, &pal);
@@ -323,113 +321,105 @@ pub fn render(frame: &mut Frame, app: &App) {
     if app.reset_popup {
         super::reset_popup::render(frame, area, &pal);
     }
-    if let Some(editor) = &app.editor {
-        super::editor_view::render(frame, area, editor, &pal, app.icon);
+}
+
+/// The width of one column of the help window.
+const HELP_COLUMN: u16 = 62;
+/// The blank columns between two columns of help.
+const HELP_GAP: u16 = 3;
+/// The cells of a key in the help window.
+const HELP_KEY: usize = 10;
+
+/// The help in the columns `area` has room for: one that scrolls, or two that
+/// part between two groups where they are the most even.
+fn help_columns(area: Rect) -> Vec<Vec<HelpLine>> {
+    let mut lines = keys::help_lines();
+    if area.width < 2 * HELP_COLUMN + HELP_GAP + super::frame::WINDOW_COLUMNS {
+        return vec![lines];
     }
+    let half = lines.len() / 2;
+    let split = (0..lines.len())
+        .filter(|i| lines[*i] == HelpLine::Blank)
+        .min_by_key(|i| i.abs_diff(half));
+    let Some(split) = split else {
+        return vec![lines];
+    };
+    let mut second = lines.split_off(split);
+    second.remove(0);
+    vec![lines, second]
 }
 
-/// Height of the help window on a screen `rows` tall: all its lines, or what
-/// the screen leaves.
-pub fn help_height(rows: u16) -> u16 {
-    (keys::help_lines().len() as u16 + 2).min(rows.saturating_sub(2))
+/// The lines of help the window shows at once on `area`, and all it has.
+pub fn help_rows(area: Rect) -> (usize, usize) {
+    let all = help_columns(area).iter().map(Vec::len).max().unwrap_or(0);
+    let page = super::frame::window_rows(area, all as u16);
+    (usize::from(page), all)
 }
 
-/// The help window, centered, over the panels. It scrolls when the screen is
-/// shorter than the text.
-fn render_help(frame: &mut Frame, area: Rect, scroll: usize, pal: &Palette) {
-    let width = area.width.saturating_sub(2).min(78);
-    let height = help_height(area.height);
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    let accent = Style::default()
+fn help_line(line: HelpLine, pal: &Palette) -> Line<'static> {
+    let key = Style::default()
         .fg(pal.color(pal.hi))
         .add_modifier(Modifier::BOLD);
-    let plain = Style::default().fg(pal.color(pal.fg));
-    let lines: Vec<Line> = keys::help_lines()
-        .into_iter()
-        .map(|l| match l {
-            HelpLine::Blank => Line::raw(""),
-            HelpLine::Heading(h) => Line::styled(h, accent),
-            HelpLine::Key {
-                shown,
-                text,
-                panels,
-            } => Line::from(vec![
-                Span::styled(format!("{shown:<10} "), accent),
-                Span::raw(format!("{text:<41}")),
-                Span::styled(panels, plain),
-            ]),
-        })
-        .collect();
-    let page = usize::from(height.saturating_sub(2));
-    let top = scroll.min(lines.len().saturating_sub(page));
-    let edge = Style::default().fg(pal.color(pal.hi));
-    let more = if lines.len() > page {
-        "\u{2191}/\u{2193} j/k scroll, any other key closes"
-    } else {
-        "any key closes"
-    };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::styled("\u{2524} Help: keys by group \u{251c}", edge))
-        .title_bottom(Line::styled(format!("\u{2524} {more} \u{251c}"), edge));
-    frame.render_widget(ratatui::widgets::Clear, rect);
-    frame.render_widget(
-        Paragraph::new(lines).scroll((top as u16, 0)).block(block),
-        rect,
-    );
+    let dim = Style::default().fg(pal.color(pal.inactive));
+    match line {
+        HelpLine::Blank => Line::raw(""),
+        HelpLine::Heading(h) => Line::styled(h, Style::default().add_modifier(Modifier::BOLD)),
+        HelpLine::Key {
+            shown,
+            text,
+            panels,
+        } => {
+            let mut spans = vec![
+                Span::styled(format!("{shown:<HELP_KEY$} "), key),
+                Span::raw(text),
+            ];
+            // A key that works everywhere needs no list of panels.
+            if panels != keys::ALL_PANELS {
+                spans.push(Span::styled(format!("  {panels}"), dim));
+            }
+            Line::from(spans)
+        }
+    }
 }
 
-/// The tab bar: each tab with its number, the selected one in the accent.
-fn render_tabbar(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
-    let plain = Style::default().fg(pal.color(pal.fg));
-    let chosen = Style::default()
-        .fg(pal.color(pal.hi))
-        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
-    let full: usize = app
-        .layout
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(i, t)| format!(" F{} {} ", i + 1, t.name).chars().count())
-        .sum();
-    // When the names do not fit, only the selected tab keeps its name, cut to
-    // the width the numbered tabs leave over.
-    let names = full <= usize::from(area.width);
-    let numbered: usize = (0..app.layout.tabs.len())
-        .filter(|&i| i != app.tab)
-        .map(|i| format!(" F{} ", i + 1).chars().count())
-        .sum();
-    let mut spans = Vec::new();
-    for (i, tab) in app.layout.tabs.iter().enumerate() {
-        let style = if i == app.tab { chosen } else { plain };
-        let text = if names {
-            format!(" F{} {} ", i + 1, tab.name)
-        } else if i == app.tab {
-            let room = usize::from(area.width).saturating_sub(numbered);
-            let whole = format!(" F{} {} ", i + 1, tab.name);
-            whole.chars().take(room).collect()
+/// The help window over the panels. It scrolls when the screen is shorter than
+/// the text.
+fn render_help(frame: &mut Frame, area: Rect, scroll: usize, pal: &Palette) {
+    let columns = help_columns(area);
+    let (page, all) = help_rows(area);
+    let count = columns.len() as u16;
+    let scrolls = [("j/k", "scroll"), ("any other key", "closes")];
+    let window = super::frame::Window {
+        title: "Help",
+        ink: pal.hi,
+        width: count * HELP_COLUMN + (count - 1) * HELP_GAP,
+        height: all as u16,
+        keys: if all > page {
+            &scrolls
         } else {
-            format!(" F{} ", i + 1)
-        };
-        spans.push(Span::styled(text, style));
+            &[("any key", "closes")]
+        },
+    };
+    let content = super::frame::open(frame, area, pal, &window);
+    let top = scroll.min(all.saturating_sub(page));
+    let places = Layout::horizontal(columns.iter().map(|_| Constraint::Fill(1)))
+        .spacing(HELP_GAP)
+        .split(content);
+    for (lines, place) in columns.into_iter().zip(places.iter()) {
+        let shown: Vec<Line> = lines
+            .into_iter()
+            .skip(top)
+            .take(page)
+            .map(|l| help_line(l, pal))
+            .collect();
+        frame.render_widget(Paragraph::new(shown), *place);
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Draws a message in a bordered box that clears what is under it.
 fn render_notice(frame: &mut Frame, area: Rect, n: &Notice, pal: &Palette) {
     let ink = if n.error { pal.error } else { pal.hi };
-    let edge = Style::default().fg(pal.color(ink));
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::styled(format!("\u{2524} {} \u{251c}", n.title), edge));
+    let block = super::frame::message(pal, ink, &n.title);
     let lines: Vec<Line> = n.lines.iter().map(|l| Line::raw(l.clone())).collect();
     frame.render_widget(ratatui::widgets::Clear, area);
     frame.render_widget(
@@ -440,12 +430,14 @@ fn render_notice(frame: &mut Frame, area: Rect, n: &Notice, pal: &Palette) {
     );
 }
 
-/// The key hints: each key in the accent color, its meaning in the text color,
-/// and at the right when the view was last refreshed.
+/// The key hints: each key in the accent color, its meaning beside it, and at
+/// the right whether telemetry arrives and when the view was last refreshed.
 fn footer(app: &App, pal: &Palette, area_width: u16, hidden: Option<Hidden>) -> Line<'static> {
     let plain = Style::default().fg(pal.color(pal.fg));
+    let dim = Style::default().fg(pal.color(pal.inactive));
+    let accent = Style::default().fg(pal.color(pal.hi));
     if let Some(note) = &app.note {
-        return Line::styled(format!(" {note}"), Style::default().fg(pal.color(pal.hi)));
+        return Line::styled(format!(" {note}"), accent);
     }
     if app.editing {
         return Line::styled(
@@ -453,104 +445,98 @@ fn footer(app: &App, pal: &Palette, area_width: u16, hidden: Option<Hidden>) -> 
             plain,
         );
     }
-    let keys = Style::default()
-        .fg(pal.color(pal.hi))
-        .add_modifier(Modifier::BOLD);
-    let (status, status_style) = refresh_status(app, pal, area_width);
+    let status = refresh_status(app, pal, area_width);
     // The status keeps its place at the right, so the hints get what is left.
-    let status_width = status.chars().count();
-    let hints: Vec<(&str, &str)> = keys::footer_hints()
-        .into_iter()
-        .filter(|h| app.layout.tabs.len() > 1 || h.key != "Tab")
-        .map(|h| (h.key, h.verb))
-        .collect();
-    let width = |hints: &[(&str, &str)]| {
-        1 + hints
+    let room = usize::from(area_width).saturating_sub(status.width() + 1);
+    let mut hints = keys::footer_hints();
+    let width = |hints: &[Hint], gap: usize| {
+        hints
             .iter()
-            .map(|(k, l)| k.chars().count() + l.chars().count() + 2)
+            .map(|h| h.key.chars().count() + 1 + h.verb.chars().count() + gap)
             .sum::<usize>()
     };
-    // The note has a long and a short form. The short one is used when, with
-    // the long one, a hint would not fit.
     let alert = hidden.map(|h| {
         let noun = if h.count == 1 { "panel" } else { "panels" };
         let long = format!(
-            "{} {noun} hidden, {} rows show all ",
+            "{} {noun} hidden, {} rows show all  ",
             h.count, h.needs_height
         );
-        if width(&hints) + status_width + long.chars().count() <= usize::from(area_width) {
+        if width(&hints, HINT_GAP) + long.chars().count() <= room {
             long
         } else {
-            format!("{} hidden, {} rows ", h.count, h.needs_height)
+            format!("{} hidden, {} rows  ", h.count, h.needs_height)
         }
     });
-    let alert_width = alert.as_ref().map_or(0, |a| a.chars().count());
-    let used = width(&hints) + alert_width;
+    let room = room.saturating_sub(alert.as_ref().map_or(0, |a| a.chars().count()));
+    // Help lists every key, so on a narrow screen the hints that are not about
+    // moving around go first.
+    for key in OPTIONAL_HINTS {
+        if width(&hints, HINT_GAP) > room {
+            hints.retain(|h| h.key != key);
+        }
+    }
+    let gap = if width(&hints, WIDE_HINT_GAP) <= room {
+        WIDE_HINT_GAP
+    } else {
+        HINT_GAP
+    };
     let mut spans = vec![Span::raw(" ")];
-    if let Some(alert) = alert {
-        spans.push(Span::styled(alert, Style::default().fg(pal.color(pal.hi))));
+    spans.extend(alert.map(|a| Span::styled(a, accent)));
+    for hint in hints {
+        spans.push(Span::styled(hint.key, accent.add_modifier(Modifier::BOLD)));
+        spans.push(Span::styled(format!(" {}", hint.verb), dim));
+        spans.push(Span::raw(" ".repeat(gap)));
     }
-    for (key, label) in hints {
-        spans.push(Span::styled(key.to_string(), keys));
-        spans.push(Span::styled(format!(" {label} "), plain));
-    }
-    let gap = usize::from(area_width).saturating_sub(used + status.chars().count());
-    spans.push(Span::raw(" ".repeat(gap)));
-    spans.push(Span::styled(status, status_style));
+    let used: usize = spans.iter().map(Span::width).sum();
+    let fill = usize::from(area_width).saturating_sub(used + status.width());
+    spans.push(Span::raw(" ".repeat(fill)));
+    spans.extend(status.spans);
     Line::from(spans)
 }
+
+/// The blank cells between two key hints, and between them on a wide screen.
+const HINT_GAP: usize = 1;
+const WIDE_HINT_GAP: usize = 4;
+/// The hints a narrow screen gives up, first to last.
+const OPTIONAL_HINTS: [&str; 3] = ["t", "e", "v"];
+/// The width from which the footer names the telemetry state.
+const TELEMETRY_WIDTH: u16 = 130;
 
 /// What the right end of the footer says: when the data was last read, or why
 /// the last read failed. The time is the snapshot's own clock, so it moves only
 /// when a refresh really finished.
-fn refresh_status(app: &App, pal: &Palette, area_width: u16) -> (String, Style) {
+fn refresh_status(app: &App, pal: &Palette, area_width: u16) -> Line<'static> {
+    let ink = |ink| Style::default().fg(pal.color(ink));
     if let Some(e) = &app.error {
         let room = usize::from(area_width / 2);
         let text = fit(&format!("refresh failed: {e} "), room);
-        return (text, Style::default().fg(pal.color(pal.error)));
+        return Line::from(Span::styled(text, ink(pal.error)));
     }
-    let plain = Style::default().fg(pal.color(pal.fg));
     if let Some((done, total)) = app.indexing {
-        return (format!("indexing {done}/{total} files "), plain);
+        let text = format!("indexing {done}/{total} files ");
+        return Line::from(Span::styled(text, ink(pal.inactive)));
     }
-    match &app.data {
-        // The telemetry state and the interval go first when the line is short.
-        Some(d) if area_width >= 130 => (
-            format!(
-                "{}  updated {} {}, every {}s ",
-                app.telemetry.map_or("", |m| m.footer()),
-                clock(d.now),
-                crate::tz::describe(d.now),
-                app.refresh_every.as_secs()
-            ),
-            plain,
-        ),
-        Some(d) if area_width >= 100 => (
-            format!(
-                "updated {} {}, every {}s ",
-                clock(d.now),
-                crate::tz::describe(d.now),
-                app.refresh_every.as_secs()
-            ),
-            plain,
-        ),
-        Some(d) => (
-            format!("updated {} {} ", clock(d.now), crate::tz::short(d.now)),
-            plain,
-        ),
-        None => (String::new(), plain),
+    let Some(d) = &app.data else {
+        return Line::default();
+    };
+    let mut spans = Vec::new();
+    if let Some(mode) = app.telemetry.filter(|_| area_width >= TELEMETRY_WIDTH) {
+        let (cue, color) = match mode {
+            Mode::OnReceiving | Mode::OnRunning => (Cue::Fine, pal.live),
+            Mode::OnCollectorDown => (Cue::Watch, pal.warn),
+            _ => (Cue::Unknown, pal.inactive),
+        };
+        let text = format!("{}{}   ", app.icon.mark(cue), mode.footer());
+        spans.push(Span::styled(text, ink(color)));
     }
+    let text = format!("updated {} {} ", clock(d.now), crate::tz::short(d.now));
+    spans.push(Span::styled(text, ink(pal.inactive)));
+    Line::from(spans)
 }
 
 /// `Aug 31`, the date of a day number without its year.
 fn month_name_day(day: i64) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let key = date_key(day);
-    let month: usize = key[5..7].parse().unwrap_or(1);
-    let dom: u32 = key[8..].parse().unwrap_or(1);
-    format!("{} {dom}", MONTHS[month.clamp(1, 12) - 1])
+    super::fmt::month_day(&date_key(day))
 }
 
 fn range_label(data: &Data) -> String {
@@ -774,67 +760,8 @@ fn metric_lines(d: &Data, pal: &Palette) -> Vec<Line<'static>> {
     lines
 }
 
-/// Cost, tokens and messages on one row, for a header that stacks. Each reads
-/// `name now vs before change` with the percent of the change, since the
-/// amount follows from the two values. When that is wider than `room`, the
-/// previous value goes too and each reads `name now change`. `None` when even
-/// that does not fit, so the caller keeps the three rows.
-fn folded_metric_line(d: &Data, pal: &Palette, room: usize) -> Option<Line<'static>> {
-    let plain = Style::default().fg(pal.color(pal.fg));
-    [true, false].into_iter().find_map(|with_before| {
-        let mut spans = Vec::new();
-        for (i, m) in metrics(d).into_iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::styled(FOLD_GAP, plain));
-            }
-            let name = if m.name == "messages" { "msgs" } else { m.name };
-            spans.push(Span::styled(format!("{name} "), plain));
-            spans.push(Span::styled(
-                m.now,
-                Style::default().add_modifier(Modifier::BOLD),
-            ));
-            if let Some(note) = &m.note {
-                spans.push(Span::styled(note.clone(), plain));
-            }
-            let Some(before) = m.before else { continue };
-            let tint = if m.change > 0.0 {
-                pal.warn
-            } else if m.change < 0.0 {
-                pal.live
-            } else {
-                pal.fg
-            };
-            if with_before {
-                spans.push(Span::styled(format!(" vs {before}"), plain));
-            }
-            let change = Style::default().fg(pal.color(tint));
-            spans.push(Span::styled(format!(" {}", m.percent), change));
-        }
-        let line = Line::from(spans);
-        (line.width() <= room).then_some(line)
-    })
-}
-
-/// The models named in the unpriced note before it says how many more.
-const NAMED_UNPRICED: usize = 2;
-
-/// `unpriced: a, b +1`, or the message count when no model is known.
-fn unpriced_note(d: &Data) -> String {
-    if d.unpriced_models.is_empty() {
-        return format!("{} unpriced", d.unpriced);
-    }
-    let named = d.unpriced_models.iter().take(NAMED_UNPRICED);
-    let mut text = format!(
-        "unpriced: {}",
-        named.cloned().collect::<Vec<_>>().join(", ")
-    );
-    if d.unpriced_models.len() > NAMED_UNPRICED {
-        text.push_str(&format!(" +{}", d.unpriced_models.len() - NAMED_UNPRICED));
-    }
-    text
-}
-
-/// The time zone note in the header border. Weeks say which day they start on.
+/// Whose usage the figures are and in which time zone. Weeks say which day they
+/// start on.
 fn zone_note(app: &App) -> String {
     let zone = match app.range {
         Range::ThisWeek(w) | Range::LastWeek(w) => {
@@ -851,18 +778,15 @@ fn zone_note(app: &App) -> String {
         .fold(zone, |note, name| format!("{note}, {name}"))
 }
 
-/// The gap between the two columns of the header, with a rule in the middle.
+/// The gap between the two columns of the details, with a rule in the middle.
 const COLUMN_GAP: usize = 3;
 /// The least width the budget column needs to draw a limit with its bar, the
-/// percent and the verdict. Under it the header stacks its rows.
+/// percent and the verdict. Under it the details stack their rows.
 const BUDGET_MIN: usize = 44;
 
-/// The gap between the metrics when a stacked header folds them into one row.
-const FOLD_GAP: &str = "  ";
-/// What the header draws inside its border: a first line across the width,
-/// then the comparison and the budget.
-struct HeaderBody {
-    /// The context line, or the message that stands in for the whole header.
+/// What the details window shows: a first line across the width, then the
+/// comparison with the previous period and the budget.
+struct Details {
     top: Line<'static>,
     /// Cost, tokens and messages.
     left: Vec<Line<'static>>,
@@ -871,176 +795,82 @@ struct HeaderBody {
     right: Vec<Line<'static>>,
     /// The width of the left column when the two sit side by side.
     split: Option<usize>,
-    /// Limits and notes the budget lines left out, for the bottom border.
-    more: usize,
-    hidden_notes: usize,
 }
 
-impl HeaderBody {
-    /// The rows inside the border: the context line and then the taller
-    /// column when side by side or both when stacked. Only lines that exist
-    /// count, so no row is kept for data that is not there.
+impl Details {
+    /// The metrics and the budget sit in two columns when the budget column
+    /// can have its least width and stack otherwise, so a narrow terminal
+    /// loses no figure.
+    fn new(app: &App, d: &Data, pal: &Palette, width: usize) -> Details {
+        let left = metric_lines(d, pal);
+        let side = left.iter().map(Line::width).max().unwrap_or(0);
+        let split = (width >= side + COLUMN_GAP + BUDGET_MIN).then_some(side);
+        let room = split.map_or(width, |side| width - side - COLUMN_GAP);
+        Details {
+            top: context_row(d, pal, width),
+            left,
+            right: budget::lines(d, pal, app.icon, room),
+            split,
+        }
+    }
+
+    /// The rows it takes: the first line, whose usage it is, and the columns.
     fn rows(&self) -> usize {
-        1 + match self.split {
+        3 + match self.split {
             Some(_) => self.left.len().max(self.right.len()),
             None => self.left.len() + self.right.len(),
         }
     }
 }
 
-/// The comparison and the budget for a header `width` cells wide inside its
-/// border. The metrics and the budget sit in two columns under the context
-/// line when the budget column can have its least width and stack otherwise,
-/// so a narrow terminal loses no figure.
-fn header_body(app: &App, pal: &Palette, width: usize) -> HeaderBody {
-    let message = |text: String, ink: Style| HeaderBody {
-        top: Line::styled(text, ink),
-        left: Vec::new(),
-        right: Vec::new(),
-        split: None,
-        more: 0,
-        hidden_notes: 0,
-    };
-    let Some(d) = app.data.as_ref() else {
-        return match &app.error {
-            Some(e) => message(e.clone(), Style::default().fg(pal.color(pal.error))),
-            None => message("Reading usage...".to_string(), Style::default()),
-        };
-    };
-    // The metrics column is as wide as its widest row: cost with the previous
-    // value and the change takes 57 cells, a period with no previous one 20.
-    let left = metric_lines(d, pal);
-    let side = left.iter().map(Line::width).max().unwrap_or(0);
-    let split = (width >= side + COLUMN_GAP + BUDGET_MIN).then_some(side);
-    let room = split.map_or(width, |side| width - side - COLUMN_GAP);
-    // A header that stacks folds the comparison into one row and gives the
-    // budget at most `STACKED_ROWS` lines, so the default Charts tab shows
-    // every panel at 80x24 and at the other widths that stack.
-    let left = match split {
-        None => folded_metric_line(d, pal, width).map_or(left, |line| vec![line]),
-        Some(_) => left,
-    };
-    let cap = if split.is_none() {
-        budget::STACKED_ROWS
-    } else {
-        usize::MAX
-    };
-    let b = budget::lines(d, pal, app.icon, room, app.budget_detail, cap);
-    // The `i` hint names only the notes that pressing `i` shows.
-    let hidden_notes = if app.budget_detail || b.hidden_notes == 0 {
-        0
-    } else {
-        let all = budget::lines(d, pal, app.icon, room, true, cap);
-        b.hidden_notes.saturating_sub(all.hidden_notes)
-    };
-    HeaderBody {
-        top: context_row(d, pal, width),
-        left,
-        right: b.lines,
-        split,
-        more: b.more,
-        hidden_notes,
-    }
-}
+/// The widest the details window gets.
+const DETAILS_WIDTH: u16 = 150;
 
-/// The height of the header on a screen `width` cells wide: two borders and
-/// the rows of its body.
-pub fn header_height(app: &App, width: u16) -> u16 {
-    let pal = app.theme.palette(app.depth);
-    let inner = usize::from(width.saturating_sub(2));
-    let rows = header_body(app, &pal, inner).rows();
-    u16::try_from(rows).unwrap_or(u16::MAX).saturating_add(2)
-}
-
-/// The bottom border note: limits past the two drawn and notes behind `i`.
-fn budget_note(body: &HeaderBody) -> Option<String> {
-    let mut parts = Vec::new();
-    if body.more > 0 {
-        parts.push(format!("+{} more in --json", body.more));
-    }
-    if body.hidden_notes > 0 {
-        let plural = if body.hidden_notes == 1 { "" } else { "s" };
-        parts.push(format!("{} note{plural}, i", body.hidden_notes));
-    }
-    (!parts.is_empty()).then(|| parts.join("  "))
-}
-
-fn render_header(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
-    let edge = Style::default().fg(pal.color(pal.box_cpu));
-    let note = |text: String, ink: Style| {
-        Line::from(vec![
-            Span::styled("\u{2524}", edge),
-            Span::styled(text, ink),
-            Span::styled("\u{251c}\u{2500}", edge),
-        ])
-        .right_aligned()
+/// The window with the figures behind the boxes: the range against the period
+/// before it, every limit, and where the numbers come from.
+fn render_details(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
+    let Some(d) = &app.data else { return };
+    let width = area
+        .width
+        .saturating_sub(super::frame::WINDOW_COLUMNS + 2)
+        .min(DETAILS_WIDTH);
+    let details = Details::new(app, d, pal, usize::from(width));
+    let window = super::frame::Window {
+        title: "Details",
+        ink: pal.hi,
+        width,
+        height: u16::try_from(details.rows()).unwrap_or(u16::MAX),
+        keys: &[("any key", "closes")],
     };
-    let mut block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(edge)
-        .title(Line::from(vec![
-            Span::styled("\u{2500}\u{2524}", edge),
-            Span::styled(app.icon.prefix(), edge),
-            Span::styled(
-                crate::program::TITLE,
-                Style::default()
-                    .fg(pal.color(pal.title))
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("\u{251c}", edge),
-        ]))
-        .title(Line::from(vec![
-            Span::styled("\u{2500}\u{2524}", edge),
-            Span::styled(zone_note(app), Style::default().fg(pal.color(pal.fg))),
-            Span::styled("\u{251c}", edge),
-        ]));
-    if !app.filter.is_empty() {
-        let ink = Style::default().fg(pal.color(pal.hi));
-        block = block.title(note(format!("filter {}", app.filter), ink));
-    }
-    if let Some(d) = app.data.as_ref().filter(|d| d.unpriced > 0) {
-        let ink = Style::default().fg(pal.color(pal.warn));
-        block = block.title(note(unpriced_note(d), ink));
-    }
-    let inner = block.inner(area);
-    let body = header_body(app, pal, usize::from(inner.width));
-    if let Some(text) = budget_note(&body) {
-        let ink = Style::default().fg(pal.color(pal.fg));
-        block = block.title_bottom(note(text, ink));
-    }
-    frame.render_widget(block, area);
-    let HeaderBody {
-        top,
-        left,
-        right,
-        split,
-        ..
-    } = body;
-    let [top_row, rest] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-    frame.render_widget(Paragraph::new(top), top_row);
-    match split {
-        Some(side) => {
-            let [left_area, rule, right_area] = Layout::horizontal([
-                Constraint::Length(side as u16),
-                Constraint::Length(COLUMN_GAP as u16),
-                Constraint::Min(0),
-            ])
-            .areas(rest);
-            frame.render_widget(Paragraph::new(left), left_area);
-            let bar = Line::styled("\u{2502}", edge).centered();
-            for y in rule.top()..rule.bottom() {
-                let cell = Rect::new(rule.x, y, rule.width, 1);
-                frame.render_widget(Paragraph::new(bar.clone()), cell);
-            }
-            frame.render_widget(Paragraph::new(right), right_area);
-        }
-        None => {
-            let mut lines = left;
-            lines.extend(right);
-            frame.render_widget(Paragraph::new(lines), rest);
-        }
-    }
+    let content = super::frame::open(frame, area, pal, &window);
+    let [top, zone, _, rest] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(content);
+    frame.render_widget(Paragraph::new(details.top), top);
+    let whose = Line::from(super::frame::dim(pal, zone_note(app)));
+    frame.render_widget(Paragraph::new(whose), zone);
+    let Some(side) = details.split else {
+        let mut lines = details.left;
+        lines.extend(details.right);
+        frame.render_widget(Paragraph::new(lines), rest);
+        return;
+    };
+    let [left, rule, right] = Layout::horizontal([
+        Constraint::Length(side as u16),
+        Constraint::Length(COLUMN_GAP as u16),
+        Constraint::Min(0),
+    ])
+    .areas(rest);
+    frame.render_widget(Paragraph::new(details.left), left);
+    let edge = Style::default().fg(pal.color(pal.border));
+    let bar = Line::styled("\u{2502}", edge).centered();
+    let bars = vec![bar; usize::from(rule.height)];
+    frame.render_widget(Paragraph::new(bars), rule);
+    frame.render_widget(Paragraph::new(details.right), right);
 }
 
 #[cfg(test)]
@@ -1052,8 +882,6 @@ mod tests {
     use ratatui::Terminal;
 
     const NOW: i64 = 1_788_400_000;
-    /// The header height the placement tests use.
-    const HDR: u16 = 6;
 
     fn screen(app: &App, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -1123,13 +951,15 @@ mod tests {
 
     #[test]
     fn a_range_that_is_not_a_period_has_no_comparison() {
-        let text = screen(&app_with(&[event("opus", "a", 1.0)]), 100, 30);
+        let mut app = app_with(&[event("opus", "a", 1.0)]);
+        app.details = true;
+        let text = screen(&app, 100, 30);
         assert!(text.contains("(no previous period to compare)"), "{text}");
         assert!(!text.contains(" vs "), "{text}");
     }
 
     #[test]
-    fn the_header_shows_both_periods_and_the_change_in_cost_tokens_and_messages() {
+    fn the_details_show_both_periods_and_the_change_in_cost_tokens_and_messages() {
         let app = app_for(
             Range::Today,
             &[
@@ -1138,6 +968,8 @@ mod tests {
                 yesterday("opus", "alpha", 10.0),
             ],
         );
+        let mut app = app;
+        app.details = true;
         let text = screen(&app, 130, 30);
         for want in [
             "today",
@@ -1157,37 +989,6 @@ mod tests {
     }
 
     #[test]
-    fn the_folded_comparison_drops_the_previous_values_before_it_gives_up() {
-        let app = app_for(
-            Range::Today,
-            &[
-                event("opus", "alpha", 12.5),
-                yesterday("opus", "alpha", 10.0),
-            ],
-        );
-        let d = app.data.as_ref().unwrap();
-        let pal = app.theme.palette(app.depth);
-        let text = |room: usize| {
-            folded_metric_line(d, &pal, room).map(|l| {
-                l.spans
-                    .iter()
-                    .map(|s| s.content.as_ref())
-                    .collect::<String>()
-            })
-        };
-
-        let full = text(200).unwrap();
-        let short = text(full.chars().count() - 1).unwrap();
-
-        assert!(full.contains(" vs "), "{full}");
-        assert!(
-            !short.contains(" vs ") && short.contains("+25.0%"),
-            "{short}"
-        );
-        assert_eq!(text(short.chars().count() - 1), None);
-    }
-
-    #[test]
     fn a_period_with_no_previous_spend_says_new_not_a_percent() {
         let text = screen(
             &app_for(Range::Today, &[event("opus", "alpha", 2.0)]),
@@ -1204,6 +1005,9 @@ mod tests {
             Range::Today,
             &[event("opus", "a", 1.0), yesterday("opus", "a", 4.0)],
         );
+        assert!(screen(&app, 100, 30).contains("-75.0% vs yesterday"));
+        let mut app = app;
+        app.details = true;
         let text = screen(&app, 100, 30);
         assert!(text.contains("-$3.00") && text.contains("-75.0%"), "{text}");
     }
@@ -1253,7 +1057,7 @@ mod tests {
                 yesterday("claude-haiku-5", "alpha", 0.5),
             ],
         );
-        let text = screen(&app, 100, 40);
+        let text = screen(&app, 190, 40);
         let rows: Vec<&str> = text
             .lines()
             .filter_map(|l| l.split('\u{2502}').nth(1))
@@ -1278,34 +1082,19 @@ mod tests {
         let app = app_with(&[event("claude-opus-5", "alpha", 12.5)]);
         let wide = screen(&app, 120, 30);
         let narrow = screen(&app, 80, 24);
+        let projects = |text: &str| {
+            let head = text.lines().find(|l| l.contains("name  ")).unwrap();
+            head[head.find("name  ").unwrap()..].to_string()
+        };
         assert!(
-            wide.contains("share") && wide.contains('\u{25a0}'),
+            wide.contains("share") && wide.contains(panels::METER),
             "{wide}"
         );
-        assert!(!narrow.contains("share"), "{narrow}");
+        assert!(!projects(&narrow).contains("share"), "{narrow}");
         assert!(
             narrow.contains("opus-5") && narrow.contains("alpha"),
             "{narrow}"
         );
-    }
-
-    #[test]
-    fn the_layout_tiles_the_screen_without_overlap() {
-        let area = Rect::new(0, 0, 100, 30);
-        let p = layout(area, HDR);
-        let rects = [
-            p.header, p.spend, p.tokens, p.models, p.projects, p.live, p.sessions, p.footer,
-        ];
-        let cells: u32 = rects
-            .iter()
-            .map(|r| u32::from(r.width) * u32::from(r.height))
-            .sum();
-        assert_eq!(cells, 100 * 30);
-        for (i, a) in rects.iter().enumerate() {
-            for b in &rects[i + 1..] {
-                assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
-            }
-        }
     }
 
     #[test]
@@ -1365,18 +1154,14 @@ mod tests {
     fn the_spend_and_projects_titles_name_their_view_and_the_others_do_not() {
         let mut app = app_with(&[event("claude-opus-5", "alpha", 12.5)]);
         let text = screen(&app, 120, 30);
-        assert!(text.contains("v view: total"), "{text}");
-        assert!(text.contains("v view: projects"), "{text}");
-        assert_eq!(text.matches("v view:").count(), 2, "{text}");
-        app.key(ratatui::crossterm::event::KeyEvent::new(
-            ratatui::crossterm::event::KeyCode::Char('4'),
-            ratatui::crossterm::event::KeyModifiers::NONE,
-        ));
+        assert!(text.contains("v total"), "{text}");
+        assert!(text.contains("v projects"), "{text}");
+        app.focus = crate::tui::sort::Panel::Projects;
         app.key(ratatui::crossterm::event::KeyEvent::new(
             ratatui::crossterm::event::KeyCode::Char('v'),
             ratatui::crossterm::event::KeyModifiers::NONE,
         ));
-        assert!(screen(&app, 120, 30).contains("v view: agents"));
+        assert!(screen(&app, 120, 30).contains("v agents"));
     }
 
     #[test]
@@ -1443,31 +1228,25 @@ mod tests {
     }
 
     #[test]
-    fn the_footer_hints_only_the_range_help_and_quit_keys_at_any_width() {
+    fn the_footer_hints_the_main_keys_and_drops_the_optional_ones_first() {
         let app = App::new(Range::All);
         for width in [80, 100, 140, 160] {
             let text = screen(&app, width, 30);
-            for hint in ["r range", "? help", "q quit"] {
+            for hint in ["Tab panel", "r range", "? help", "q quit"] {
                 assert!(text.contains(hint), "{width}: {hint}");
             }
-            for gone in ["d day", "w week", "m month", "a all", "/ filter", "v view"] {
+            for gone in ["d day", "w week", "m month", "a all", "/ filter"] {
                 assert!(!text.contains(gone), "{width}: {gone}");
             }
         }
     }
 
     #[test]
-    fn the_footer_shows_when_the_data_was_read_and_how_often() {
+    fn the_footer_shows_when_the_data_was_read() {
         let app = app_with(&[]);
-        assert!(screen(&app, 150, 30).contains("updated 01:46:40 UTC, every 5s"));
-        // A short line keeps the time and drops the interval.
+        assert!(screen(&app, 160, 30).contains("updated 01:46:40 UTC"));
         let short = screen(&app, 80, 24);
-        assert!(short.contains("updated 01:46:40 UTC"), "{short}");
-        assert!(!short.contains("every"), "{short}");
-        // A configured interval is shown.
-        let mut app = app;
-        app.refresh_every = std::time::Duration::from_secs(30);
-        assert!(screen(&app, 150, 30).contains("every 30s"));
+        assert!(short.contains("updated 01:46"), "{short}");
     }
 
     #[test]
@@ -1561,7 +1340,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_names_each_period_its_previous_one_and_their_exact_utc_dates() {
+    fn the_details_name_each_period_its_previous_one_and_their_exact_utc_dates() {
         use crate::query::WeekStart;
         // Thursday 2026-09-03 01:46:40 UTC, so 1h 46m into the day.
         for (range, want) in [
@@ -1583,13 +1362,17 @@ mod tests {
             (Range::LastDays(30), "last 30 days Aug 5 to Sep 3, 2026"),
             (Range::All, "all time"),
         ] {
-            let text = screen(&app_for(range, &[]), 120, 30);
+            let mut app = app_for(range, &[]);
+            app.details = true;
+            let text = screen(&app, 140, 30);
             assert!(text.contains(want), "{want}:\n{text}");
             assert!(text.contains("UTC"), "{text}");
         }
         // A week says which day the weeks start on, and moves with it.
         let sunday = Range::ThisWeek(WeekStart::Sunday);
-        let text = screen(&app_for(sunday, &[]), 120, 30);
+        let mut app = app_for(sunday, &[]);
+        app.details = true;
+        let text = screen(&app, 140, 30);
         assert!(text.contains("UTC, weeks start Sun"), "{text}");
         assert!(
             text.contains("this week Aug 30 to Sep 3")
@@ -1634,9 +1417,9 @@ mod tests {
         let all_guess = screen(&app_with(&[guess]), 120, 30);
         let all_exact = screen(&app_with(&[exact]), 120, 30);
 
-        assert!(mixed.contains("~$4.00 (25% estimated)"), "{mixed}");
-        assert!(all_guess.contains("~$1.00 (estimated)"), "{all_guess}");
-        assert!(all_exact.contains("$3.00") && !all_exact.contains("% estimated"));
+        assert!(mixed.contains("~$4.00"), "{mixed}");
+        assert!(all_guess.contains("~$1.00"), "{all_guess}");
+        assert!(all_exact.contains("$3.00") && !all_exact.contains("~$3.00"));
     }
 
     #[test]
@@ -1656,75 +1439,42 @@ mod tests {
     }
 
     #[test]
-    fn the_classic_placement_matches_the_old_fixed_layout() {
-        for (w, h) in [(120, 36), (100, 40), (160, 50)] {
-            let area = Rect::new(0, 0, w, h);
-            let old = layout(area, HDR);
-
-            let classic = Layout::classic().tabs[0].panels.clone();
-            let placed = place(area, HDR, &classic, None, false);
-
-            let rect = |id| panel_rect(area, HDR, &classic, None, false, id).unwrap();
-            assert_eq!(rect(PanelId::Spend), old.spend, "{w}x{h}");
-            assert_eq!(rect(PanelId::Tokens), old.tokens, "{w}x{h}");
-            assert_eq!(rect(PanelId::Models), old.models, "{w}x{h}");
-            assert_eq!(rect(PanelId::Breakdown), old.projects, "{w}x{h}");
-            assert_eq!(rect(PanelId::Live), old.live, "{w}x{h}");
-            assert_eq!(rect(PanelId::Sessions), old.sessions, "{w}x{h}");
-            assert_eq!(placed.header, old.header, "{w}x{h}");
-            assert_eq!(placed.footer, old.footer, "{w}x{h}");
-        }
-    }
-
-    #[test]
     fn a_tab_with_two_panels_stacks_them_and_fills_the_body() {
         let area = Rect::new(0, 0, 100, 30);
 
-        let placed = place(area, HDR, &[PanelId::Spend, PanelId::Tokens], None, true);
+        let placed = place(area, &[PanelId::Spend, PanelId::Tokens], None);
 
         let (_, top) = placed.panels[0];
         let (_, bottom) = placed.panels[1];
         assert_eq!(top.width, 100);
+        assert_eq!(top.y, placed.body.y);
         assert_eq!(top.bottom(), bottom.y);
-        assert_eq!(bottom.bottom(), placed.footer.y);
-        assert_eq!(placed.tabbar.height, 1);
+        assert_eq!(bottom.bottom(), placed.body.bottom());
     }
 
     #[test]
     fn the_editor_knows_the_rows_of_the_automatic_grid() {
         for n in 1..=9 {
-            // Arrange
-            let area = Rect::new(0, 0, 100, 60);
-
             // Act
-            let (rects, _) = grid(area, n);
-            let mut by_row: Vec<u8> = Vec::new();
-            let mut last_y = None;
-            for r in &rects {
-                if last_y == Some(r.y) {
-                    *by_row.last_mut().unwrap() += 1;
-                } else {
-                    by_row.push(1);
-                    last_y = Some(r.y);
-                }
-            }
+            let by_row: Vec<u8> = grid(Rect::new(0, 0, 100, 60), n, 1)
+                .iter()
+                .map(|(columns, _)| *columns as u8)
+                .collect();
 
             // Assert
             assert_eq!(by_row, auto_rows(n), "{n} panels");
         }
     }
 
+    /// Places the panels and checks that they reach every edge of the body and
+    /// that none covers another.
     fn assert_tiles_body(area: Rect, ids: &[PanelId], rows: Option<&[u8]>) -> Placed {
-        let placed = place(area, HDR, ids, rows, true);
-        let body_cells: u32 = placed
-            .panels
-            .iter()
-            .map(|(_, r)| u32::from(r.width) * u32::from(r.height))
-            .sum();
-        let body_height = placed.footer.y - placed.tabbar.bottom();
-        assert_eq!(body_cells, u32::from(body_height) * u32::from(area.width));
-        for (i, (_, a)) in placed.panels.iter().enumerate() {
-            for (_, b) in &placed.panels[i + 1..] {
+        let placed = place(area, ids, rows);
+        let rects: Vec<Rect> = placed.panels.iter().map(|(_, r)| *r).collect();
+        let whole = rects.iter().copied().reduce(|a, b| a.union(b));
+        assert_eq!(whole, Some(placed.body));
+        for (i, a) in rects.iter().enumerate() {
+            for b in &rects[i + 1..] {
                 assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
             }
         }
@@ -1734,19 +1484,19 @@ mod tests {
     #[test]
     fn explicit_rows_tile_the_body_with_a_wide_panel_over_a_pair() {
         // Arrange: the auto grid for 3 panels puts the pair on top instead.
-        let area = Rect::new(0, 0, 100, 30);
-        let ids = [PanelId::Spend, PanelId::Tokens, PanelId::Models];
+        let area = Rect::new(0, 0, 90, 30);
+        let ids = [PanelId::Spend, PanelId::Models, PanelId::Live];
 
         // Act
         let placed = assert_tiles_body(area, &ids, Some(&[1, 2]));
 
         // Assert
         let rect = |i: usize| placed.panels[i].1;
-        assert_eq!(rect(0).width, 100);
+        assert_eq!(rect(0).width, 90);
         assert_eq!(rect(1).y, rect(0).bottom());
         assert_eq!(rect(1).y, rect(2).y);
-        assert_eq!(rect(1).width + rect(2).width, 100);
-        assert_ne!(placed.panels, place(area, HDR, &ids, None, true).panels);
+        assert_eq!(rect(1).width, rect(2).width);
+        assert_ne!(placed.panels, place(area, &ids, None).panels);
     }
 
     #[test]
@@ -1754,8 +1504,8 @@ mod tests {
         let area = Rect::new(0, 0, 100, 30);
         let ids = [PanelId::Spend, PanelId::Tokens, PanelId::Models];
 
-        let short = place(area, HDR, &ids, Some(&[1, 1]), true);
-        let auto = place(area, HDR, &ids, None, true);
+        let short = place(area, &ids, Some(&[1, 1]));
+        let auto = place(area, &ids, None);
 
         assert_eq!(short.panels, auto.panels);
     }
@@ -1767,9 +1517,9 @@ mod tests {
         let ids = [PanelId::Spend, PanelId::Tokens, PanelId::Models];
 
         // Act
-        let rows = place(area, HDR, &ids, Some(&[1, 1, 1]), true);
-        let auto = place(area, HDR, &ids, None, true);
-        let tall = place(Rect::new(0, 0, 100, 40), HDR, &ids, Some(&[1, 1, 1]), true);
+        let rows = place(area, &ids, Some(&[1, 1, 1]));
+        let auto = place(area, &ids, None);
+        let tall = place(Rect::new(0, 0, 100, 40), &ids, Some(&[1, 1, 1]));
 
         // Assert
         assert_eq!(rows.panels, auto.panels);
@@ -1809,39 +1559,39 @@ mod tests {
     }
 
     #[test]
-    fn the_tab_bar_names_every_tab_and_the_footer_hints_the_tab_key() {
+    fn the_title_names_every_tab_and_the_footer_hints_the_tab_key() {
         let app = tabbed_app();
 
         let text = screen(&app, 140, 30);
 
-        assert!(text.contains("F1 Charts"), "{text}");
-        assert!(text.contains("F3 Breakdown"), "{text}");
-        assert!(text.contains("Tab panels"), "{text}");
+        assert!(text.contains("1 Charts"), "{text}");
+        assert!(text.contains("3 Breakdown"), "{text}");
+        assert!(text.contains("Tab panel"), "{text}");
     }
 
     #[test]
-    fn a_single_tab_layout_shows_no_tab_bar() {
+    fn a_single_tab_layout_shows_no_tabs() {
         let app = app_with(&[event("opus", "alpha", 1.0)]);
 
         let text = screen(&app, 140, 30);
 
-        assert!(!text.contains("F1 All"), "{text}");
+        assert!(!text.contains("1 All"), "{text}");
     }
 
     #[test]
-    fn tab_switches_between_tabs_and_wraps_and_function_keys_jump() {
+    fn brackets_step_through_the_tabs_and_wrap_and_the_numbers_jump() {
         let mut app = tabbed_app();
 
-        app.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        app.key(press(KeyCode::Char(']')));
         let second = app.tab;
-        app.key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
-        app.key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));
+        app.key(press(KeyCode::Char('[')));
+        app.key(press(KeyCode::Char('[')));
         let wrapped = app.tab;
-        app.key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
+        app.key(press(KeyCode::Char('2')));
+        let number = app.tab;
+        app.key(press(KeyCode::F(3)));
 
-        assert_eq!(second, 1);
-        assert_eq!(wrapped, 2);
-        assert_eq!(app.tab, 1);
+        assert_eq!((second, wrapped, number, app.tab), (1, 2, 1, 2));
     }
 
     #[test]
@@ -1860,29 +1610,33 @@ mod tests {
     }
 
     #[test]
-    fn a_long_selected_tab_name_is_cut_so_every_tab_number_stays_visible() {
+    fn on_a_narrow_screen_the_tabs_shrink_to_numbers_beside_the_selected_name() {
         let mut app = tabbed_app();
-        let text = (1..=12)
-            .map(|i| format!("{}{i:02}=spend", "N".repeat(14)))
-            .collect::<Vec<_>>()
-            .join(";");
-        app.layout = Layout::parse(&text).unwrap();
+        app.layout = Layout::parse(&twelve_tabs()).unwrap();
         app.go_tab(5);
 
-        // The other eleven tabs need 8 * 4 + 3 * 5 = 47 columns, so 60 leaves
-        // 13 for the selected tab, which is shorter than its 21 column label.
-        // The 80 column minimum never reaches this cut, so draw the bar alone.
-        let pal = app.theme.palette(app.depth);
-        let mut terminal = Terminal::new(TestBackend::new(60, 1)).unwrap();
-        terminal
-            .draw(|f| render_tabbar(f, f.area(), &app, &pal))
-            .unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        let bar: String = (0..60).map(|x| buffer[(x, 0)].symbol()).collect();
+        let text = screen(&app, MIN_WIDTH, MIN_HEIGHT);
+        let title = text.lines().next().unwrap();
 
-        assert!(bar.contains(" F12"), "{bar}");
-        assert!(bar.contains(" F6 NNNNNNNNN"), "{bar}");
-        assert!(!bar.contains("NNNNNNNNNNNNNN06"), "{bar}");
+        assert!(title.contains(" 6 T6 "), "{title}");
+        assert!(title.contains(" 5 ") && title.contains(" 12 "), "{title}");
+        assert!(!title.contains("T5"), "{title}");
+        assert!(title.contains("all time"), "the range stays: {title}");
+    }
+
+    #[test]
+    fn a_press_on_a_tab_name_finds_that_tab() {
+        let app = tabbed_app();
+        for width in [80, 140] {
+            let text = screen(&app, width, 30);
+            let title = text.lines().next().unwrap();
+            for (i, name) in ["Charts", "Numbers", "Breakdown"].iter().enumerate() {
+                let x = title.find(name).unwrap() as u16;
+                let area = Rect::new(0, 0, width, 1);
+                assert_eq!(summary::tab_at(&app, area, x), Some(i), "{title}");
+            }
+            assert_eq!(summary::tab_at(&app, Rect::new(0, 0, width, 1), 0), None);
+        }
     }
 
     fn twelve_tabs() -> String {
@@ -1903,46 +1657,23 @@ mod tests {
     }
 
     #[test]
-    fn a_number_key_ignores_a_panel_the_tab_does_not_show() {
-        let mut app = tabbed_app();
-        app.go_tab(0);
-
-        app.key(KeyEvent::new(KeyCode::Char('6'), KeyModifiers::NONE));
-
-        assert_eq!(app.focus, crate::tui::sort::Panel::Tokens);
-    }
-
-    /// The rows of the header box, from its top border to its bottom one.
-    fn header_box(app: &App, width: u16, height: u16) -> Vec<String> {
-        let rows = usize::from(header_height(app, width));
-        screen(app, width, height)
-            .lines()
-            .take(rows)
-            .map(str::to_string)
-            .collect()
-    }
-
-    #[test]
-    fn every_tab_draws_the_same_header_with_the_budget_right_above_the_tab_bar() {
+    fn every_tab_draws_the_same_boxes() {
         for (w, h) in [(MIN_WIDTH, MIN_HEIGHT), (100, 30), (150, 44)] {
-            // Arrange
             let mut app = tabbed_app();
-            let rows = usize::from(header_height(&app, w));
+            let boxes = place(Rect::new(0, 0, w, h), &[], None).boxes;
             let mut seen: Vec<Vec<String>> = Vec::new();
 
             for tab in 0..app.layout.tabs.len() {
-                // Act
                 app.go_tab(tab as isize);
-                let text = screen(&app, w, h);
-                let lines: Vec<&str> = text.lines().collect();
-                let header = header_box(&app, w, h);
-
-                // Assert
-                let all = header.join("\n");
-                assert!(all.contains("Spend"), "{w}x{h} tab {tab}:\n{text}");
-                assert!(all.contains("cost"), "{w}x{h} tab {tab}:\n{text}");
-                assert!(lines[rows].contains("F1"), "{w}x{h} tab {tab}:\n{text}");
-                seen.push(header);
+                let rows: Vec<String> = screen(&app, w, h)
+                    .lines()
+                    .skip(usize::from(boxes.y))
+                    .take(usize::from(boxes.height))
+                    .map(str::to_string)
+                    .collect();
+                assert!(rows[0].contains("Spend"), "{w}x{h}: {rows:?}");
+                assert!(rows[0].contains("Limits"), "{w}x{h}: {rows:?}");
+                seen.push(rows);
             }
             assert!(seen.iter().all(|s| *s == seen[0]), "{w}x{h}");
         }
@@ -1952,39 +1683,19 @@ mod tests {
     fn no_tab_body_holds_a_budget_panel() {
         // Arrange
         let mut app = tabbed_app();
-        let rows = usize::from(header_height(&app, 150));
+        let body = usize::from(place(Rect::new(0, 0, 150, 44), &[], None).body.y);
 
         for tab in 0..app.layout.tabs.len() {
             // Act
             app.go_tab(tab as isize);
             let text = screen(&app, 150, 44);
-            let below_bar: String = text.lines().skip(rows + 1).collect::<Vec<_>>().join("\n");
+            let below: String = text.lines().skip(body).collect::<Vec<_>>().join("\n");
 
             // Assert
-            assert!(!below_bar.contains("No limit"), "tab {tab}:\n{text}");
-            assert!(!below_bar.contains("press b"), "tab {tab}:\n{text}");
+            assert!(!below.contains("No limit"), "tab {tab}:\n{text}");
+            assert!(!below.contains("press b"), "tab {tab}:\n{text}");
             assert!(app.tab_ids().iter().all(|id| id.word() != "budget"));
         }
-    }
-
-    #[test]
-    fn the_panel_numbers_stay_as_the_keys_map_them_and_the_header_has_none() {
-        // Arrange
-        let mut app = tabbed_app();
-        app.go_tab(1);
-
-        // Act
-        let text = screen(&app, 100, 40);
-
-        // Assert
-        assert!(text.contains("\u{b3}Models"), "{text}");
-        assert!(text.contains("\u{2075}Live sessions"), "{text}");
-        assert!(
-            !header_box(&app, 100, 40)
-                .join("\n")
-                .contains(|c: char| "\u{b9}\u{b2}\u{b3}\u{2074}\u{2075}\u{2076}".contains(c)),
-            "{text}"
-        );
     }
 
     #[test]
@@ -2017,7 +1728,7 @@ mod tests {
 
         app.apply_ui_state(&crate::tui::ui_state::UiState::default());
 
-        assert_eq!(app.focus, crate::tui::sort::Panel::Tokens);
+        assert_eq!(app.focus_slot(), Some(PanelId::Models));
     }
 
     #[test]
@@ -2031,35 +1742,37 @@ mod tests {
     }
 
     #[test]
-    fn with_one_tab_the_tab_key_moves_the_panel_focus_as_before() {
-        let mut app = App::new(Range::All);
-        let before = app.focus;
+    fn the_tab_key_moves_the_panel_focus_and_leaves_the_tab() {
+        for mut app in [App::new(Range::All), tabbed_app()] {
+            let before = app.focus_slot();
 
-        app.key(press(KeyCode::Tab));
+            app.key(press(KeyCode::Tab));
 
-        assert_ne!(app.focus, before);
-        assert_eq!(app.tab, 0);
+            assert_ne!(app.focus_slot(), before);
+            assert_eq!(app.tab, 0);
+        }
     }
 
     #[test]
-    fn the_bracket_key_wraps_inside_the_panels_of_a_tab() {
+    fn the_tab_key_wraps_inside_the_panels_of_a_tab() {
         let mut app = tabbed_app();
         app.go_tab(1);
         app.focus = crate::tui::sort::Panel::Sessions;
 
-        app.key(press(KeyCode::Char(']')));
+        app.key(press(KeyCode::Tab));
 
         assert_eq!(app.focus, crate::tui::sort::Panel::Models);
     }
 
     #[test]
-    fn from_a_hidden_focus_the_bracket_key_lands_on_the_second_slot() {
+    fn from_a_hidden_focus_the_tab_key_lands_on_a_panel_of_the_tab() {
         let mut app = tabbed_app();
         app.focus = crate::tui::sort::Panel::Sessions;
 
-        app.key(press(KeyCode::Char(']')));
+        app.key(press(KeyCode::Tab));
 
-        assert_eq!(app.focus_slot(), Some(PanelId::Tokens));
+        let slot = app.focus_slot().unwrap();
+        assert!(app.tab_ids().contains(&slot), "{slot:?}");
     }
 
     #[test]
@@ -2080,14 +1793,11 @@ mod tests {
         for n in 1..=6 {
             let ids: Vec<PanelId> = ALL.iter().copied().take(n).collect();
 
-            let placed = place(area, HDR, &ids, None, true);
+            let placed = place(area, &ids, None);
 
             assert_eq!(placed.panels.len(), n, "{n} panels");
             for (i, (_, a)) in placed.panels.iter().enumerate() {
-                assert!(
-                    a.y >= placed.tabbar.bottom() && a.bottom() <= placed.footer.y,
-                    "{n}"
-                );
+                assert!(a.y >= placed.body.y && a.bottom() <= placed.footer.y, "{n}");
                 for (_, b) in placed.panels.iter().skip(i + 1) {
                     assert!(!a.intersects(*b), "{n} panels overlap");
                 }
@@ -2115,7 +1825,7 @@ mod tests {
     #[test]
     fn the_cursor_keys_do_nothing_on_a_tab_without_charts() {
         let mut app = tabbed_app();
-        app.go_tab(1);
+        app.go_tab(2);
 
         app.key(press(KeyCode::Left));
         app.key(press(KeyCode::Right));
@@ -2153,7 +1863,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "Numbers=models,live,sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects"
+                "Numbers=models,spend.daily|tokens,live|sessions;Breakdown=breakdown.skills|breakdown.agents,breakdown.tools|breakdown.health,breakdown.projects"
                     .into()
             )
         );
@@ -2363,27 +2073,28 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_window_draws_the_tab_as_rows_and_marks_the_cursor_cell() {
+    fn the_editor_keeps_every_panel_where_it_is_and_outlines_the_selected_one() {
         // Arrange
         let mut app = tabbed_app();
-        app.layout = Layout::parse("Charts=spend,tokens|burnup").unwrap();
-        app.go_tab(0);
+        let pal = app.theme.palette(app.depth);
+        let area = Rect::new(0, 0, 140, 40);
+        let places = place(area, app.tab_ids(), app.tab_rows());
         app.key(press(KeyCode::Char('e')));
+        app.key(press(KeyCode::Right));
 
         // Act
-        let text = screen(&app, 100, 30);
+        let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let text = screen(&app, 140, 40);
 
         // Assert
-        let rows: Vec<&str> = text.lines().collect();
-        let first = rows
-            .iter()
-            .position(|l| l.contains("[> spend"))
-            .unwrap_or(0);
-        assert!(rows[first].contains("[  tokens"), "{text}");
-        assert!(rows[first + 1].contains("[  burnup"), "{text}");
-        assert_eq!(rows[first + 1].matches("[  burnup").count(), 1, "{text}");
-        assert!(text.contains("Layout: tabs and panels"), "{text}");
-        assert!(text.contains("spend: cost per day"), "{text}");
+        for (i, (id, rect)) in places.panels.iter().enumerate() {
+            let want = if i == 1 { pal.hi } else { pal.border };
+            assert_eq!(buffer[(rect.x, rect.y)].fg, pal.color(want), "{id:?}");
+        }
+        assert!(text.contains("Burn-up  how much of a limit"), "{text}");
+        assert!(text.contains("Spend per day"), "{text}");
         assert!(
             text.contains("changes are saved as you make them"),
             "{text}"
@@ -2391,7 +2102,8 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_lists_the_panels_the_tab_lacks_and_marks_the_chosen_one() {
+    fn the_picker_draws_the_panel_before_it_is_kept_and_stores_it_after() {
+        use crate::tui::app::Effect;
         // Arrange
         let mut app = tabbed_app();
         app.layout = Layout::parse("Charts=spend,tokens").unwrap();
@@ -2399,51 +2111,116 @@ mod tests {
         app.key(press(KeyCode::Char('e')));
 
         // Act
-        app.key(press(KeyCode::Char('a')));
-        let text = screen(&app, 100, 30);
+        let opened = app.key(press(KeyCode::Char('a')));
+        let preview = screen(&app, 100, 30);
+        let kept = app.key(press(KeyCode::Enter));
 
         // Assert
-        assert!(text.contains("Add after tokens"), "{text}");
-        assert!(text.contains("> models"), "{text}");
-        assert!(text.contains("live"), "{text}");
-        assert!(!text.contains("  tokens "), "{text}");
+        assert_eq!(opened, Effect::None);
+        assert!(preview.contains("Add a panel"), "{preview}");
+        assert!(preview.contains("Models  cost and tokens"), "{preview}");
+        assert!(preview.contains("opus"), "{preview}");
+        assert_eq!(
+            kept,
+            Effect::SaveLayout("Charts=spend,tokens,models".into())
+        );
     }
 
     #[test]
-    fn the_picker_names_the_last_panel_of_the_row_the_new_one_joins_in_an_arranged_tab() {
-        // Arrange
+    fn escape_in_the_picker_takes_the_shown_panel_off_again() {
         let mut app = tabbed_app();
-        app.layout = Layout::parse("Charts=spend,tokens|models").unwrap();
-        app.go_tab(0);
+        let before = app.layout.clone();
         app.key(press(KeyCode::Char('e')));
-
-        // Act
         app.key(press(KeyCode::Char('a')));
-        let text = screen(&app, 100, 30);
+        assert_ne!(app.layout, before);
 
-        // Assert
-        assert!(text.contains("Add after models"), "{text}");
-        assert!(!text.contains("Add after spend"), "{text}");
+        let effect = app.key(press(KeyCode::Esc));
+
+        assert_eq!(effect, crate::tui::app::Effect::None);
+        assert_eq!(app.layout, before);
+        assert!(app.editor.is_some());
     }
 
     #[test]
-    fn the_picker_scrolls_to_keep_the_chosen_line_in_view() {
-        // Arrange
+    fn the_picker_line_scrolls_to_keep_the_chosen_panel_in_view() {
         let mut app = tabbed_app();
-        app.layout = Layout::parse("Charts=spend,tokens").unwrap();
+        app.layout = Layout::parse("Charts=spend").unwrap();
         app.go_tab(0);
         app.key(press(KeyCode::Char('e')));
         app.key(press(KeyCode::Char('a')));
 
-        // Act
-        for _ in 0..9 {
-            app.key(press(KeyCode::Char('j')));
+        for _ in 0..ALL.len() {
+            app.key(press(KeyCode::Down));
         }
-        let text = screen(&app, 100, 40);
+        let text = screen(&app, 80, 24);
+
+        let line = text.lines().find(|l| l.contains(" Skills ")).unwrap();
+        assert!(line.contains(" Health "), "{text}");
+    }
+
+    #[test]
+    fn a_drag_on_the_dashboard_moves_the_panel_and_stores_the_layout() {
+        use crate::tui::app::Effect;
+        use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        // Arrange
+        let mut app = tabbed_app();
+        app.area = Rect::new(0, 0, 100, 30);
+        app.layout = Layout::parse("Charts=spend|tokens").unwrap();
+        app.go_tab(0);
+        let places = place(app.area, app.tab_ids(), app.tab_rows());
+        let middle = |i: usize| {
+            let r: Rect = places.panels[i].1;
+            (r.x + r.width / 2, r.y + r.height / 2)
+        };
+        let event = |kind, (column, row): (u16, u16)| MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let left = MouseButton::Left;
+        app.mouse(event(MouseEventKind::Down(left), middle(0)));
+        let unopened = app.layout.to_text();
+        app.key(press(KeyCode::Char('e')));
+
+        // Act
+        app.mouse(event(MouseEventKind::Down(left), middle(0)));
+        app.mouse(event(MouseEventKind::Drag(left), middle(1)));
+        let during = screen(&app, 100, 30);
+        let effect = app.mouse(event(MouseEventKind::Up(left), middle(1)));
 
         // Assert
-        assert!(text.contains("> breakdown.projects"), "{text}");
-        assert!(!text.contains("  models "), "{text}");
+        assert_eq!(unopened, "Charts=spend|tokens");
+        assert!(during.contains("Spend swaps with Tokens"), "{during}");
+        assert_eq!(effect, Effect::SaveLayout("Charts=tokens|spend".into()));
+    }
+
+    #[test]
+    fn shift_with_an_arrow_moves_the_panel_and_types_nothing_in_a_name() {
+        let mut app = tabbed_app();
+        app.layout = Layout::parse("Charts=spend|tokens").unwrap();
+        app.go_tab(0);
+        app.key(press(KeyCode::Char('e')));
+
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+        assert_eq!(app.layout.to_text(), "Charts=tokens|spend");
+
+        app.key(press(KeyCode::Char('r')));
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+        app.key(press(KeyCode::Enter));
+        assert_eq!(app.layout.tabs[0].name, "Charts");
+    }
+
+    #[test]
+    fn the_editor_draws_named_frames_when_there_is_no_usage_to_show() {
+        let mut app = tabbed_app();
+        app.data = None;
+        app.key(press(KeyCode::Char('e')));
+
+        let text = screen(&app, 140, 40);
+
+        assert!(text.contains("Spend by model") && text.contains("Burn-up"));
+        assert!(text.contains("cost per hour over the last"), "{text}");
     }
 
     #[test]
@@ -2528,18 +2305,17 @@ mod tests {
         // Arrange
         let area = Rect::new(0, 0, MIN_WIDTH, MIN_HEIGHT);
         let ids = eight_panels();
-        let header = header_height(&tabbed_app(), MIN_WIDTH);
 
         // Act
         let shown: Vec<(usize, usize, Option<Hidden>)> = (1..=8)
             .map(|n| {
-                let placed = place(area, header, &ids[..n], None, true);
+                let placed = place(area, &ids[..n], None);
                 (n, placed.panels.len(), placed.hidden)
             })
             .collect();
 
         // Assert
-        let fixed = header_height(&tabbed_app(), MIN_WIDTH) + 2;
+        let fixed = chrome_height(MIN_HEIGHT);
         let body_rows = usize::from((MIN_HEIGHT - fixed) / MIN_ROW_HEIGHT);
         assert_eq!(body_rows, 3);
         for (n, drawn, hidden) in shown {
@@ -2564,11 +2340,11 @@ mod tests {
     fn the_screen_height_a_hidden_note_asks_for_shows_every_panel() {
         // Arrange
         let ids = eight_panels();
-        let short = place(Rect::new(0, 0, 100, 24), HDR, &ids, None, true);
+        let short = place(Rect::new(0, 0, 100, 24), &ids, None);
 
         // Act
         let needs = short.hidden.unwrap().needs_height;
-        let tall = place(Rect::new(0, 0, 100, needs), HDR, &ids, None, true);
+        let tall = place(Rect::new(0, 0, 100, needs), &ids, None);
 
         // Assert
         assert_eq!(tall.hidden, None);
@@ -2583,53 +2359,11 @@ mod tests {
         let rows = [1, 1, 1, 1, 1, 1, 1, 1];
 
         // Act
-        let placed = place(area, HDR, &ids, Some(&rows), true);
+        let placed = place(area, &ids, Some(&rows));
 
         // Assert
         assert_eq!(placed.panels.len(), 6);
         assert_eq!(placed.hidden.map(|h| h.count), Some(2));
-    }
-
-    #[test]
-    fn the_tab_bar_sits_right_under_the_header_beside_eight_panels() {
-        // Arrange
-        let area = Rect::new(0, 0, 150, 44);
-
-        // Act
-        let placed = place(area, HDR, &eight_panels(), None, true);
-
-        // Assert
-        assert_eq!(placed.header, Rect::new(0, 0, 150, HDR));
-        assert_eq!(placed.tabbar.y, placed.header.bottom());
-        assert_eq!(placed.panels.len(), 8);
-        assert_eq!(placed.hidden, None);
-    }
-
-    #[test]
-    fn the_header_is_as_tall_on_every_tab_and_on_the_smallest_screen() {
-        // Arrange
-        let mut app = tabbed_app();
-
-        for (w, h) in [(MIN_WIDTH, MIN_HEIGHT), (100, 30), (150, 44)] {
-            let area = Rect::new(0, 0, w, h);
-            let want = header_height(&app, w);
-            for tab in 0..app.layout.tabs.len() {
-                app.go_tab(tab as isize);
-
-                // Act
-                let t = &app.layout.tabs[tab];
-                let placed = place(
-                    area,
-                    header_height(&app, w),
-                    &t.panels,
-                    t.rows.as_deref(),
-                    true,
-                );
-
-                // Assert
-                assert_eq!(placed.header, Rect::new(0, 0, w, want), "{w}x{h} tab {tab}");
-            }
-        }
     }
 
     #[test]
@@ -2646,8 +2380,8 @@ mod tests {
         let tall = screen(&app, 100, 44);
 
         // Assert
-        assert!(short.contains("2 hidden, 28 rows"), "{short}");
-        assert!(wide.contains("2 panels hidden, 28 rows show all"), "{wide}");
+        assert!(short.contains("2 hidden, 27 rows"), "{short}");
+        assert!(wide.contains("2 panels hidden, 27 rows show all"), "{wide}");
         assert!(!tall.contains("hidden"), "{tall}");
     }
 
@@ -2659,8 +2393,8 @@ mod tests {
         let without = [PanelId::Models, PanelId::Breakdown];
 
         // Act
-        let old = place(area, HDR, &with, None, true);
-        let new = place(area, HDR, &without, None, true);
+        let old = place(area, &with, None);
+        let new = place(area, &without, None);
 
         // Assert
         assert_eq!(old.panels, new.panels);
@@ -2668,31 +2402,54 @@ mod tests {
     }
 
     #[test]
-    fn the_numbers_tab_puts_models_and_live_side_by_side_over_sessions_under_the_tab_bar() {
-        // Arrange
-        let area = Rect::new(0, 0, 100, 30);
-        let ids = Layout::default().tabs[1].panels.clone();
+    fn a_row_of_three_wraps_on_a_narrow_screen() {
+        let tab = &Layout::default().tabs[0];
+        let columns = |width| {
+            let area = Rect::new(0, 0, width, 40);
+            let placed = place(area, &tab.panels, tab.rows.as_deref());
+            let mut rows: Vec<(u16, usize)> = Vec::new();
+            for (_, r) in &placed.panels {
+                match rows.last_mut() {
+                    Some((y, n)) if *y == r.y => *n += 1,
+                    _ => rows.push((r.y, 1)),
+                }
+            }
+            rows.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
+        };
 
-        // Act
-        let placed = place(area, HDR, &ids, None, true);
-
-        // Assert
-        let rect = |id| placed.panels.iter().find(|(p, _)| *p == id).unwrap().1;
-        let (models, live, sessions) = (
-            rect(PanelId::Models),
-            rect(PanelId::Live),
-            rect(PanelId::Sessions),
-        );
-        assert_eq!(models.y, placed.tabbar.bottom());
-        assert_eq!(live.y, models.y);
-        assert_eq!(live.x, models.right());
-        assert_eq!(sessions.y, models.bottom());
-        assert_eq!(sessions.width, 100);
-        assert_eq!(placed.panels.len(), 3);
+        assert_eq!(columns(TRIPLE_WIDTH), [2, 3]);
+        assert_eq!(columns(TRIPLE_WIDTH - 1), [2, 2, 1]);
     }
 
     #[test]
-    fn the_hourly_panel_charts_the_last_day_with_its_total_in_the_title() {
+    fn a_window_fades_the_screen_behind_it_and_not_itself() {
+        // Arrange
+        let mut app = tabbed_app();
+        let pal = app.theme.palette(app.depth);
+        let draw = |app: &App| {
+            let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+            terminal.draw(|f| render(f, app)).unwrap();
+            terminal.backend().buffer().clone()
+        };
+        let open = draw(&app)[(4, 0)].clone();
+        app.details = true;
+
+        // Act
+        let faded = draw(&app);
+
+        // Assert
+        assert_eq!(faded[(4, 0)].symbol(), open.symbol());
+        assert_eq!(faded[(4, 0)].fg, pal.behind(open.fg));
+        let window = faded
+            .content()
+            .iter()
+            .filter(|c| c.bg == pal.color(pal.surface));
+        assert!(window.clone().count() > 0);
+        assert!(window.clone().any(|c| c.fg == pal.color(pal.fg)));
+    }
+
+    #[test]
+    fn the_hourly_panel_charts_the_last_day_with_its_total_at_the_foot() {
         // Arrange
         let mut app = app_with(&[
             UsageEvent {
@@ -2710,9 +2467,11 @@ mod tests {
         let text = screen(&app, 120, 30);
 
         // Assert
-        assert!(text.contains("Spend per hour, 24h total $3.25"), "{text}");
-        assert!(text.contains("total $3.25  peak $2.00 at"), "{text}");
-        assert!(text.contains("now"), "{text}");
+        assert!(text.contains("last 24 hours"), "{text}");
+        assert!(
+            text.contains("total $3.25") && text.contains("peak $2.00 at"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2728,7 +2487,7 @@ mod tests {
         let text = screen(&app, 120, 30);
 
         // Assert
-        assert!(text.contains("Spend per hour, 24h total $0.00"), "{text}");
+        assert!(text.contains("Spend per hour"), "{text}");
         assert!(text.contains("No usage in the last 24 hours."), "{text}");
     }
 }

@@ -1,7 +1,6 @@
-╭─┤AE Agent Budget Dashboard├──┤UTC├───────────────────────────────────────────╮
-│last 30 days Aug 5 to Sep 3, 2026  (no previous period to compare)            │
-│cost ~$20.27 (estimated)  tokens 618.8K  msgs 26                              │
-│Monthly  c |##--------   24%  $120 of $500  ! hits it in 6d 13h  resets in 27d│
-│Monthly    left $380     pace +17pt   allow $0.57/h $13.61/d  cached 10m ago  │
-│Spend    h this week $3.05 #####-----  last week $6.21 ##########  -51%       │
-╰──────────────────────────────────────────────────────────────────┤1 note, i├─╯
+ AE  Agent Budget Dashboard   1 Charts  2 Numbers  3 Breakdown     last 30 days
+╭─ Spend ──────────────╮╭─ Monthly budget ────────────────────────── i 1 note ─╮
+│ ~$20.27              ││ 24% used  $120 of $500                     $380 left │
+│ $0.68 a day          ││ ###|########---------------------------------------- │
+│ 618.8K tokens        ││ on pace for 347%, full in 6d 13h, resets in 27d 22h  │
+╰──────────────────────╯╰──────────────────────────────────────────────────────╯
