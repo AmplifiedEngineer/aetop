@@ -535,6 +535,7 @@ fn start_ingest(
     let conn = super::db::open_existing_db(&paths.db)?;
     let paths = paths.clone();
     let mut progress = super::read_progress::ReadProgress::default();
+    let mut history = super::history::Keeper::default();
     Ok(Some(Pulse::start_after(
         clock.clone(),
         Duration::ZERO,
@@ -542,6 +543,7 @@ fn start_ingest(
         LIMITS_POLL,
         move || {
             let _ = super::run::ingest_added(&paths, &conn, &mut progress, &mut |_, _| true);
+            history.tick(&paths);
         },
     )))
 }

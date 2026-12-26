@@ -5,35 +5,41 @@
 //! messages and the calls.
 
 use super::source::{file_session_id, is_rollout};
-use crate::conversation::{call_line, text_of, Conversation, Entry, Speaker};
-use crate::harness::claude_code::source::{
-    collect_jsonl, parse_iso8601_utc, read_lines, str_field,
-};
+use crate::conversation::{call_line, text_of, Entry, Speaker};
+use crate::harness::claude_code::source::{collect_jsonl, parse_iso8601_utc, str_field};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How the messages start that Codex sends in the place of the user.
 const NOT_TYPED: [&str; 2] = ["# AGENTS.md instructions", "<"];
+/// The characters of a message that tell it from another of the same time.
+const KEY_TEXT: usize = 64;
 
-pub(super) fn read(sessions: &Path, id: &str) -> Option<Conversation> {
+pub(super) fn files(sessions: &Path) -> Vec<(String, PathBuf)> {
     let mut files = Vec::new();
     collect_jsonl(sessions, &mut files);
-    let path = files
+    files.retain(|f| is_rollout(f));
+    files
         .into_iter()
-        .find(|f| is_rollout(f) && file_session_id(f) == id)?;
-    let mut entries = Vec::new();
-    read_lines(&path, &mut |line| {
-        if !line.contains("\"response_item\"") {
-            return;
-        }
-        if let Ok(value) = serde_json::from_str::<Value>(line) {
-            entries.extend(entry(&value));
-        }
-    });
-    Some(Conversation {
-        agent: "Codex",
-        entries,
-    })
+        .map(|f| (file_session_id(&f), f))
+        .collect()
+}
+
+/// A line may have no id, so its key is its time and how its text starts.
+pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
+    if !line.contains("\"response_item\"") {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let Some(entry) = entry(&value) else {
+        return Vec::new();
+    };
+    let call = value.get("payload").map_or("", |p| str_field(p, "call_id"));
+    let start: String = entry.text.chars().take(KEY_TEXT).collect();
+    let time = str_field(&value, "timestamp");
+    vec![(format!("{time}:{call}:{start}"), entry)]
 }
 
 fn entry(line: &Value) -> Option<Entry> {
@@ -99,18 +105,19 @@ mod tests {
             item(json!({"type": "custom_tool_call_output", "output": "hidden"})),
         ];
         let file = dir.join(format!("rollout-2026-09-03T01-00-00-{id}.jsonl"));
-        std::fs::write(file, lines.join("\n")).unwrap();
+        std::fs::write(&file, "").unwrap();
+        std::fs::write(dir.join("other.jsonl"), "").unwrap();
 
         // Act
-        let read_back = read(&dir, id).unwrap();
-        let missing = read(&dir, "other");
+        let found = files(&dir);
+        let entries: Vec<(String, Entry)> = lines.iter().flat_map(|l| said(l)).collect();
         let _ = std::fs::remove_dir_all(&dir);
 
         // Assert
-        let got: Vec<(Speaker, &str)> = read_back
-            .entries
+        assert_eq!(found, [(id.to_string(), file)]);
+        let got: Vec<(Speaker, &str)> = entries
             .iter()
-            .map(|e| (e.speaker, e.text.as_str()))
+            .map(|(_, e)| (e.speaker, e.text.as_str()))
             .collect();
         let want = [
             (Speaker::You, "fix it"),
@@ -118,6 +125,5 @@ mod tests {
             (Speaker::Tool, "shell  ls"),
         ];
         assert_eq!(got, want);
-        assert_eq!(missing, None);
     }
 }

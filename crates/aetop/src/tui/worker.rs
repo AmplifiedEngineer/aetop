@@ -148,6 +148,7 @@ impl Worker {
             let mut query = (range, filter, account, machine);
             let mut first = true;
             let mut reset = false;
+            let mut history = crate::history::Keeper::default();
             let mut progress = ReadProgress::default();
             let mut shown: Option<Shown> = None;
             let mut asked = false;
@@ -205,6 +206,7 @@ impl Worker {
                 let ingested = if crate::daemon::collector_ingests(&paths) {
                     Ok(IngestStats::default())
                 } else {
+                    history.tick(&paths);
                     ingest_added(&paths, &conn, &mut progress, &mut |done, total| {
                         if total == 0 || done == total {
                             return true;

@@ -13,7 +13,7 @@ pub mod telemetry_env;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::account_label;
-use crate::conversation::Conversation;
+use crate::conversation::Entry;
 use crate::ingest::{ingest_claude, IngestStats};
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -22,6 +22,7 @@ use crate::setup::HarnessSetup;
 use crate::util::command::ProcessRunner;
 use crate::util::store::Connection;
 use crate::UsageSource;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const ID: &str = "claude-code";
@@ -67,7 +68,15 @@ impl Harness for ClaudeCode {
         ingest_claude(&*source, &account, conn, progress.of(ID), on_batch)
     }
 
-    fn conversation(&self, paths: &Paths, id: &str) -> Option<Conversation> {
-        conversation::read(&paths.claude_projects, id)
+    fn speaker(&self) -> &'static str {
+        "Claude"
+    }
+
+    fn conversation_files(&self, paths: &Paths) -> Vec<(String, PathBuf)> {
+        conversation::files(&paths.claude_projects)
+    }
+
+    fn said(&self, line: &str) -> Vec<(String, Entry)> {
+        conversation::said(line)
     }
 }

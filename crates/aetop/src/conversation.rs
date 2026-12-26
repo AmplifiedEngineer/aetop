@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What was said in a session: the prompts, the replies and one line for each
-//! tool call. A harness reads it from its own transcript on demand. The output
-//! of a tool is left out, since it is long and may hold a secret.
+//! tool call. A harness reads it from its own transcript. The output of a tool
+//! is left out, since it is long and may hold a secret.
 
+use crate::harness::claude_code::source::read_lines;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conversation {
     /// The name shown beside a reply, such as `Claude`.
-    pub agent: &'static str,
+    pub agent: String,
     /// Oldest first.
     pub entries: Vec<Entry>,
 }
@@ -46,20 +47,35 @@ const TELLING: [&str; 10] = [
     "prompt",
 ];
 
-/// The conversation of session `id`, from the first harness that has it.
+/// The conversation of session `id`: from its transcript, else from what the
+/// history kept of it.
 pub fn read(paths: &crate::run::Paths, id: &str) -> Result<Conversation, String> {
-    // The id becomes part of a file name.
-    let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    if id.is_empty() || !id.chars().all(safe) {
-        return Err("The session id is not a file name.".to_string());
-    }
-    crate::harness::registry()
-        .iter()
-        .find_map(|h| h.conversation(paths, id))
-        .ok_or_else(|| {
-            "The transcript is not on this machine. Claude Code deletes old ones, and the usage stays."
-                .to_string()
-        })
+    from_transcript(paths, id)
+        .or_else(|| crate::history::read(&crate::history::path(paths), id))
+        .ok_or_else(|| "The transcript is gone, and no copy of it was kept.".to_string())
+}
+
+fn from_transcript(paths: &crate::run::Paths, id: &str) -> Option<Conversation> {
+    let (agent, harness, path) = crate::harness::registry().into_iter().find_map(|h| {
+        let files = h.conversation_files(paths);
+        let (_, path) = files.into_iter().find(|(of, _)| of == id)?;
+        Some((h.speaker(), h, path))
+    })?;
+    let mut entries = Vec::new();
+    // A resumed session repeats the lines it started from.
+    let mut seen = std::collections::HashSet::new();
+    read_lines(&path, &mut |line| {
+        for (key, entry) in harness.said(line) {
+            if seen.insert(key) {
+                entries.push(entry);
+            }
+        }
+    });
+    entries.sort_by_key(|e| e.at);
+    Some(Conversation {
+        agent: agent.to_string(),
+        entries,
+    })
 }
 
 /// `Bash  run the tests`: a tool with its most telling input.
@@ -145,16 +161,26 @@ mod tests {
     }
 
     #[test]
-    fn an_id_that_is_a_path_is_refused() {
-        let paths = crate::run::Paths::from_home(std::path::Path::new("/nowhere"));
-        for id in ["", "../secret", "a/b", "a.b"] {
-            assert!(
-                read(&paths, id).unwrap_err().contains("not a file name"),
-                "{id}"
-            );
-        }
-        assert!(read(&paths, "abc-1")
-            .unwrap_err()
-            .contains("not on this machine"));
+    fn a_transcript_is_read_once_and_a_missing_one_says_so() {
+        // Arrange
+        let home = crate::util::scratch_dir("conversation-read");
+        let paths = crate::run::Paths::from_home(&home);
+        let project = paths.claude_projects.join("-work");
+        std::fs::create_dir_all(&project).unwrap();
+        let line = json!({
+            "type": "user", "uuid": "1", "timestamp": "2026-09-03T01:00:00.000Z",
+            "message": {"content": "hi"},
+        });
+        std::fs::write(project.join("abc.jsonl"), format!("{line}\n{line}\n")).unwrap();
+
+        // Act
+        let found = read(&paths, "abc");
+        let missing = read(&paths, "../abc");
+        let _ = std::fs::remove_dir_all(&home);
+
+        // Assert
+        let found = found.unwrap();
+        assert_eq!((found.agent.as_str(), found.entries.len()), ("Claude", 1));
+        assert!(missing.unwrap_err().contains("no copy"));
     }
 }

@@ -28,6 +28,7 @@ pub mod db;
 pub mod entry;
 pub mod harness;
 pub mod heartbeat;
+pub mod history;
 pub mod hook;
 pub mod http;
 pub mod ingest;

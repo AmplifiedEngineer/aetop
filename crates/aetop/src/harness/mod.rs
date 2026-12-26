@@ -8,7 +8,7 @@ pub mod claude_code;
 pub mod codex;
 pub mod telemetry;
 
-use crate::conversation::Conversation;
+use crate::conversation::Entry;
 use crate::ingest::IngestStats;
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -16,6 +16,7 @@ use crate::run::Paths;
 use crate::setup::HarnessSetup;
 use crate::util::store::Connection;
 use crate::UsageSource;
+use std::path::PathBuf;
 use telemetry::TelemetryDecoder;
 
 /// How a harness's telemetry rows find the transcript events they price.
@@ -49,9 +50,13 @@ pub trait Harness {
         progress: &mut ReadProgress,
         on_batch: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<IngestStats, String>;
-    /// What was said in session `id`, `None` when this agent has no transcript
-    /// of it.
-    fn conversation(&self, paths: &Paths, id: &str) -> Option<Conversation>;
+    /// The name shown beside a reply, such as `Claude`.
+    fn speaker(&self) -> &'static str;
+    /// Every transcript with the id of its session.
+    fn conversation_files(&self, paths: &Paths) -> Vec<(String, PathBuf)>;
+    /// What one transcript line says, each entry with a key that is the same
+    /// whenever the line is read again.
+    fn said(&self, line: &str) -> Vec<(String, Entry)>;
 }
 
 /// Every harness, in the order they are ingested.

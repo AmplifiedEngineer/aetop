@@ -108,7 +108,7 @@ Times and days use your local time zone by default, and a day runs from local mi
 - The plan and usage fields Claude Code caches in `~/.claude.json`. `aetop doctor` lists which fields exist and never prints an email, name, id, organization or token.
 - The rate limits file a statusline writer leaves in `~/.config/ae/shared`. See [docs/rate-limits-file-v1.md](docs/rate-limits-file-v1.md).
 
-The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It shows the text of a session only when you open that session, and keeps no copy. It does not store prompt text, except that an agent call with no type is named by its short task description.
+The session history holds your prompts and replies. aetop reads the token counts, model, time, repo, branch and the names of the skills and agents used. It also keeps a copy of your prompts, the replies and one line for each tool call for 30 days, so you can read a session after its transcript is gone. The copy stays on this machine, and sync does not send it. Set `history.days` to `0` to keep no copy and delete the one it has.
 
 **Sends**:
 
@@ -122,6 +122,7 @@ The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to 
 **Stores** everything in `~/.ae/aetop/`, a folder of mode `0700`:
 
 - `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
+- `history.db`, the copy of your conversations (mode `0600`), at most `history.days` days old.
 - `config.json`, the settings.
 - `setup.json` and `backups/`, from `aetop setup`. `backups/` also holds up to 5 full copies of the usage store, made before a reset. Delete them to remove that history.
 - The collector's port and token, in a file of mode `0600`. `aetop status` shows the port and never the token.
