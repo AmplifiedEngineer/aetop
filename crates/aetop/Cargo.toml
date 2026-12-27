@@ -19,6 +19,7 @@ name = "aetop"
 path = "src/bin/aetop.rs"
 
 [dependencies]
+ae-tui = { git = "https://github.com/amplifiedengineer/ae-tui", tag = "v0.1.0" }
 aetop-sync = { path = "../sync" }
 clap = { version = "=4.6.10", features = ["derive"] }
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }

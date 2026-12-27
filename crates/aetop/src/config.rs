@@ -346,6 +346,18 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_setting_accepts_exactly_the_themes_there_are() {
+        // Arrange
+        let themes = crate::tui::theme::Theme::ALL.map(|theme| theme.name());
+
+        // Act
+        let allowed = allowed_values("usage.theme");
+
+        // Assert
+        assert_eq!(allowed, Some(themes.as_slice()));
+    }
+
+    #[test]
     fn a_failing_update_changes_nothing_and_releases_the_lock() {
         // Arrange
         let h = home("cfg-update-err");
