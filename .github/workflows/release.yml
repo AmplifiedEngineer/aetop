@@ -348,13 +348,15 @@ jobs:
           echo "Published: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
 
   # Downloads the published release the way users do and installs it.
+  # macOS joins only with the repository variable VERIFY_MACOS set to true,
+  # because Homebrew and Nix wait for every job here.
   verify:
     name: verify (${{ matrix.os }})
     needs: [draft, publish]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(vars.VERIFY_MACOS == 'true' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
