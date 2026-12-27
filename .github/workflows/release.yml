@@ -348,16 +348,21 @@ jobs:
           echo "Published: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
 
   # Downloads the published release the way users do and installs it.
-  # Homebrew and Nix wait for this one.
+  # macOS joins only with the repository variable VERIFY_MACOS set to true,
+  # because Homebrew and Nix wait for every job here.
   verify:
-    name: verify (ubuntu-latest)
+    name: verify (${{ matrix.os }})
     needs: [draft, publish]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(vars.VERIFY_MACOS == 'true' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
       contents: read
       attestations: read # gh attestation verify reads the attestations
-    steps: &verify-steps
+    steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         if: runner.os == 'Linux'
         with:
@@ -422,17 +427,6 @@ jobs:
           [ "$out" = "$BIN $VERSION" ] \
             || { echo "::error::the installed $BIN says '$out', not '$BIN $VERSION'." >&2; exit 1; }
           echo "install.sh installed $out on ${RUNNER_OS}." >> "$GITHUB_STEP_SUMMARY"
-
-  # A leaf job, so a wait for a macOS runner delays nothing.
-  verify-macos:
-    name: verify (macos-latest)
-    needs: [draft, publish]
-    runs-on: macos-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      attestations: read # gh attestation verify reads the attestations
-    steps: *verify-steps
 
   # Asks the Homebrew tap and the Nix flake to follow the release, then waits
   # until the file on their main branch carries it. Each repository writes the

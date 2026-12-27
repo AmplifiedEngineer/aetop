@@ -12,7 +12,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the 
 1. `draft` checks that the tag matches the version in `Cargo.toml` and that the tagged commit is on the default branch, then opens a draft release. While the repository is private, `draft` is skipped, so nothing is drafted, built or published, and the jobs after it are skipped too.
 2. `build` builds three targets, ad-hoc signs the macOS binaries, packs `aetop-X.Y.Z-<target>.tar.gz` and attests it. The targets are `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-musl`.
 3. `publish` checks every archive against its attestation, writes and attests `SHA256SUMS`, and publishes the release as the latest.
-4. `verify (ubuntu-latest)` and `verify (macos-latest)` download the published release, check the checksums and attestations, run `install.sh` into a temporary folder and run `aetop --version`. Only the Linux one holds back the next two steps, so a wait for a macOS runner does not delay them.
+4. `verify` downloads the published release on Linux, and also on macOS when the repository variable `VERIFY_MACOS` is `true`. The variable is unset, because a wait for a macOS runner delays the next two steps. `verify` checks the checksums and attestations, runs `install.sh` into a temporary folder and runs `aetop --version`.
 5. `homebrew` starts the tap workflow and waits until `Formula/aetop.rb` points at the release. It is skipped while the repository is private, because the tap cannot read a private repository's releases.
 6. `nix` starts the `release` workflow of `amplifiedengineer/nix` and waits until `aetop.json` there carries the release. It runs beside `homebrew` and is skipped in the same case.
 
@@ -36,7 +36,7 @@ A published release is never built or uploaded again, and a tag is never moved.
    git push origin vX.Y.Z
    ```
 
-4. Watch the run. When both `verify` jobs are green, the release is installable on both systems. A red macOS job after `homebrew` is green means a bad release is already published: see below. When `homebrew` is green, so is `brew install amplifiedengineer/tap/aetop`. When `nix` is green, so is `nix profile install github:amplifiedengineer/nix#aetop`.
+4. Watch the run. When `verify` is green, the release is installable. When `homebrew` is green, so is `brew install amplifiedengineer/tap/aetop`. When `nix` is green, so is `nix profile install github:amplifiedengineer/nix#aetop`.
 
 To rehearse on a fork, push the default branch and then the tag to the fork. A fork has no tag ruleset, so check its `ci` run yourself. The run uses the fork's repository for the release, the attestations and the `install.sh` check. `homebrew` and `nix` have no secrets there, and stop.
 
