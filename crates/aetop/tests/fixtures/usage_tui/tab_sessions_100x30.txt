@@ -8,16 +8,16 @@
 │ last▼     project             tokens      cost │ │ alpha  feat/login                             │
 │ * live    alpha                47.6K     $1.25 │ │ Sep 3 01:46, last 20s ago, over 0m            │
 │ Tue 09-01 beta                 23.8K     $0.55 │ │                                               │
-│           beta                 47.6K     $7.25 │ │ cost           $1.25  messages           1    │
-│ Sun 08-30 alpha                23.8K     $0.80 │ │ a message      $1.25  context        91.0K    │
-│ Sat 08-29 beta                 23.8K     $0.95 │ │ input           1.0K  output          2.0K    │
-│ Thu 08-27 alpha                23.8K     $1.40 │ │ cache read     90.0K  cache write        0    │
+│           beta                 47.6K     $7.25 │ │ cost           $1.25     messages           1 │
+│ Sun 08-30 alpha                23.8K     $0.80 │ │ a message      $1.25     context        91.0K │
+│ Sat 08-29 beta                 23.8K     $0.95 │ │ input           1.0K     output          2.0K │
+│ Thu 08-27 alpha                23.8K     $1.40 │ │ cache read     90.0K     cache write        0 │
 │ Wed 08-26 beta                 23.8K     $0.20 │ │ cache hit        99%                          │
 │ Tue 08-25 gamma                23.8K     $0.01 │ │                                               │
 │ Sat 08-22 gamma                23.8K     $0.02 │ │ opus-5              1     $1.25  ━━━━━━━━━━━━ │
 │ Fri 08-21 alpha                23.8K     $0.30 │ │                                               │
 │ Thu 08-20 beta                 23.8K     $0.70 │ │ agents                                        │
-│ Wed 08-19 gamma                23.8K     $0.00 │ │ Explore                           4           │
+│ Wed 08-19 gamma                23.8K     $0.00 │ │ Explore                                     4 │
 │ Mon 08-17 beta                 23.8K     $1.30 │ │                                               │
 │ Sun 08-16 gamma                23.8K     $0.01 │ │                                               │
 │ Sat 08-15 alpha                23.8K     $1.90 │ │                                               │
