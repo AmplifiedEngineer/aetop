@@ -20,11 +20,13 @@ pub mod editor;
 pub mod editor_view;
 pub mod fmt;
 mod frame;
+mod highlight;
 pub mod icon;
 pub mod keys;
 pub mod layout;
 pub mod machine;
 mod mailbox;
+mod markdown;
 pub mod notice;
 pub mod panels;
 #[cfg(test)]

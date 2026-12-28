@@ -5,6 +5,7 @@
 //! the dashboard. It reads the transcript on a thread of its own and changes nothing.
 
 use super::frame::{self, Window};
+use super::markdown::{self, Kind, Piece};
 use super::theme::Palette;
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
@@ -22,7 +23,6 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 const INDENT: usize = 7;
 /// Text wider than this is hard to read, so a wide screen keeps a margin.
 const MAX_TEXT: usize = 110;
-const TAB: &str = "    ";
 /// The columns of the dashboard that stay in view on each side.
 const SIDE: u16 = 2;
 const KEYS: &[(&str, &str)] = &[
@@ -55,7 +55,7 @@ enum RowKind {
 struct Row {
     kind: RowKind,
     at: i64,
-    text: String,
+    pieces: Vec<Piece>,
 }
 
 type Loaded = Result<Conversation, String>;
@@ -74,64 +74,30 @@ pub(super) struct Reader {
     tools: bool,
 }
 
-/// The characters of `text` that are safe to print. A transcript may hold the
-/// raw output of a program, and an escape sequence must not reach the terminal.
-fn printable(text: &str) -> String {
-    text.replace('\t', TAB)
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect()
-}
-
 /// The columns a window holds on a screen of `area`.
 fn content_width(area: Rect) -> u16 {
     let room = area.width.saturating_sub(frame::WINDOW_COLUMNS + 2 * SIDE);
     room.min((INDENT + MAX_TEXT) as u16)
 }
 
-fn width_of(text: &str) -> usize {
-    Span::raw(text).width()
-}
-
-/// Cuts one line into rows of at most `width` columns, between words where it
-/// can. A row keeps the indent of the line it comes from.
-fn wrap(line: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let line = printable(line);
-    let indent: String = line.chars().take_while(|c| *c == ' ').collect();
-    let indent = if indent.len() * 2 < width {
-        indent
-    } else {
-        String::new()
-    };
-    let mut out = Vec::new();
-    let mut row = String::new();
-    let mut used = 0;
-    for word in line.split_inclusive(' ') {
-        let cells = width_of(word.trim_end());
-        if used + cells > width && used > indent.len() {
-            out.push(row.trim_end().to_string());
-            row = indent.clone();
-            used = indent.len();
-        }
-        if used + cells <= width {
-            row.push_str(word);
-            used += width_of(word);
-            continue;
-        }
-        // A word longer than a row, such as a path or an address.
-        for c in word.chars() {
-            let cell = width_of(c.encode_utf8(&mut [0; 4]));
-            if used + cell > width && used > 0 {
-                out.push(std::mem::take(&mut row));
-                used = 0;
-            }
-            row.push(c);
-            used += cell;
-        }
+/// How a piece of a message is drawn. The text keeps the colour of the window.
+fn style(kind: Kind, pal: &Palette) -> Style {
+    let plain = Style::default();
+    let ink = |i| plain.fg(pal.color(i));
+    let bold = Modifier::BOLD;
+    match kind {
+        Kind::Text => plain,
+        Kind::Strong => plain.add_modifier(bold),
+        Kind::Emphasis => plain.add_modifier(Modifier::ITALIC),
+        Kind::Struck => plain.add_modifier(Modifier::CROSSED_OUT),
+        Kind::Heading => ink(pal.title).add_modifier(bold | Modifier::UNDERLINED),
+        Kind::Code => ink(pal.hi),
+        Kind::Keyword => ink(pal.hi).add_modifier(bold),
+        Kind::Str | Kind::Added => ink(pal.live),
+        Kind::Number => ink(pal.warn),
+        Kind::Removed => ink(pal.error),
+        Kind::Quiet | Kind::Comment => ink(pal.inactive),
     }
-    out.push(row.trim_end().to_string());
-    out
 }
 
 fn day_text(at: i64) -> String {
@@ -148,33 +114,40 @@ fn rows(entries: &[Entry], agent: &str, tools: bool, width: usize) -> Vec<Row> {
         if e.speaker == Speaker::Tool && !tools {
             continue;
         }
-        let mut row = |kind, text: String| {
+        let mut row = |kind, pieces: Vec<Piece>| {
             out.push(Row {
                 kind,
                 at: e.at,
-                text,
+                pieces,
             })
         };
+        let plain = |text: &str| vec![(Kind::Text, text.to_string())];
         if day != Some(day_of(e.at)) {
             day = Some(day_of(e.at));
             last = None;
-            row(RowKind::Day, day_text(e.at));
-            row(RowKind::Blank, String::new());
+            row(RowKind::Day, plain(&day_text(e.at)));
+            row(RowKind::Blank, Vec::new());
         }
         // A reply and the calls it makes are one turn.
         let yours = e.speaker == Speaker::You;
         if yours || last.is_none_or(|l| l == Speaker::You) {
             let who = if yours { "You" } else { agent };
             let speaker = if yours { Speaker::You } else { Speaker::Agent };
-            row(RowKind::Head(speaker), who.to_string());
+            row(RowKind::Head(speaker), plain(who));
         }
         last = Some(e.speaker);
-        for line in e.text.lines() {
-            for text in wrap(line, width) {
-                row(RowKind::Text(e.speaker), text);
-            }
+        let lines = if e.speaker == Speaker::Tool {
+            e.text
+                .lines()
+                .flat_map(|line| markdown::wrap(&plain(line), &[], &[], width))
+                .collect()
+        } else {
+            markdown::rows(&e.text, width)
+        };
+        for pieces in lines {
+            row(RowKind::Text(e.speaker), pieces);
         }
-        row(RowKind::Blank, String::new());
+        row(RowKind::Blank, Vec::new());
     }
     // Calls in a row sit together.
     let mut i = 1;
@@ -327,7 +300,7 @@ impl Reader {
         let ink = |i| Style::default().fg(pal.color(i));
         let bold = |s: Style| s.add_modifier(Modifier::BOLD);
         let pad = Span::raw(" ".repeat(INDENT));
-        let text = row.text.clone();
+        let text: String = row.pieces.iter().map(|(_, t)| t.as_str()).collect();
         match row.kind {
             RowKind::Blank => Line::default(),
             RowKind::Day => Line::styled(text, bold(ink(pal.title))),
@@ -346,7 +319,13 @@ impl Reader {
             RowKind::Text(Speaker::Tool) => {
                 Line::from(vec![pad, Span::styled(text, ink(pal.inactive))])
             }
-            RowKind::Text(_) => Line::from(vec![pad, Span::raw(text)]),
+            RowKind::Text(_) => {
+                let spans = row
+                    .pieces
+                    .iter()
+                    .map(|(kind, t)| Span::styled(t.clone(), style(*kind, pal)));
+                Line::from(std::iter::once(pad).chain(spans).collect::<Vec<_>>())
+            }
         }
     }
 
@@ -424,24 +403,6 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|f| r.render(f, &pal)).unwrap();
         terminal.backend().to_string()
-    }
-
-    #[test]
-    fn a_line_wraps_between_words_and_a_long_word_is_cut() {
-        assert_eq!(wrap("one two three", 8), ["one two", "three"]);
-        assert_eq!(wrap("  a bb cc", 6), ["  a bb", "  cc"]);
-        assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
-        assert_eq!(wrap("", 4), [""]);
-        for width in 1..12 {
-            for row in wrap("ab \u{4f60}\u{597d}\u{4f60} a/very/long/path x", width) {
-                assert!(width_of(&row) <= width.max(2), "{width}: {row:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn an_escape_sequence_never_reaches_the_terminal() {
-        assert_eq!(wrap("\u{1b}[31mred\u{7}\tx", 40), ["[31mred    x"]);
     }
 
     #[test]
