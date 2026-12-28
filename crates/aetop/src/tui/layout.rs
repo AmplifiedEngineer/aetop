@@ -26,6 +26,8 @@ pub enum PanelId {
     SessionList,
     /// The figures of the session selected in a list of sessions.
     Session,
+    /// The end of the conversation of the selected session.
+    Conversation,
     /// Spend pinned to one view; `Spend` is the panel whose view `v` switches.
     SpendTotal,
     SpendModel,
@@ -39,7 +41,7 @@ pub enum PanelId {
 }
 
 /// Every panel, in the order the layout editor lists them.
-pub const ALL: [PanelId; 19] = [
+pub const ALL: [PanelId; 20] = [
     PanelId::Spend,
     PanelId::Tokens,
     PanelId::Models,
@@ -48,6 +50,7 @@ pub const ALL: [PanelId; 19] = [
     PanelId::Sessions,
     PanelId::SessionList,
     PanelId::Session,
+    PanelId::Conversation,
     PanelId::Projection,
     PanelId::Burnup,
     PanelId::Hourly,
@@ -76,6 +79,7 @@ impl PanelId {
             PanelId::Hourly => "hourly",
             PanelId::SessionList => "session.list",
             PanelId::Session => "session.details",
+            PanelId::Conversation => "session.conversation",
             PanelId::SpendTotal => "spend.total",
             PanelId::SpendModel => "spend.model",
             PanelId::SpendDaily => "spend.daily",
@@ -101,6 +105,7 @@ impl PanelId {
             PanelId::Burnup => "Burn-up",
             PanelId::Hourly => "Spend per hour",
             PanelId::Session => "Session details",
+            PanelId::Conversation => "Conversation",
             PanelId::SpendTotal => "Total spend",
             PanelId::SpendModel => "Spend by model",
             PanelId::SpendDaily => "Cost per day",
@@ -126,6 +131,7 @@ impl PanelId {
             PanelId::Hourly => "cost per hour over the last 24 hours as a chart, with the total",
             PanelId::SessionList => "active sessions first, then the others, with their totals",
             PanelId::Session => "the figures of the session selected in another panel",
+            PanelId::Conversation => "the last messages of the session selected in another panel",
             PanelId::SpendTotal => "total cost per day as a chart, always this view",
             PanelId::SpendModel => "cost per model per day as a chart, always this view",
             PanelId::SpendDaily => "cost per day as a table, always this view",
@@ -155,7 +161,11 @@ impl PanelId {
             PanelId::Live => Some(Panel::Live),
             PanelId::Sessions => Some(Panel::Sessions),
             PanelId::SessionList => Some(Panel::SessionList),
-            PanelId::Projection | PanelId::Burnup | PanelId::Hourly | PanelId::Session => None,
+            PanelId::Projection
+            | PanelId::Burnup
+            | PanelId::Hourly
+            | PanelId::Session
+            | PanelId::Conversation => None,
         }
     }
 
@@ -309,11 +319,18 @@ impl Default for Layout {
                 ],
             )
         };
-        // Every session, with the figures of the selected one beside the list.
+        // Every session, with the selected one beside the list: its figures, then
+        // its last messages.
         let sessions = Tab {
-            rows: Some(vec![2]),
-            wide: vec![PanelId::Session],
-            ..tab("Sessions", &[PanelId::SessionList, PanelId::Session])
+            rows: Some(vec![3]),
+            ..tab(
+                "Sessions",
+                &[
+                    PanelId::SessionList,
+                    PanelId::Session,
+                    PanelId::Conversation,
+                ],
+            )
         };
         Layout {
             tabs: vec![charts, history, breakdown, sessions],
@@ -475,6 +492,7 @@ impl Layout {
                                     | PanelId::Hourly
                                     | PanelId::SessionList
                                     | PanelId::Session
+                                    | PanelId::Conversation
                             )
                     })
                     .collect(),
@@ -650,7 +668,7 @@ mod tests {
         assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details,session.conversation|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

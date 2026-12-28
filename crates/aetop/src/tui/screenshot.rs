@@ -15,6 +15,7 @@ use super::reader::Reader;
 use super::sample;
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
+use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{live_view, Range, WeekStart};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -185,7 +186,32 @@ fn sessions(app: &mut App) {
         d.skills = named(&[("plan", 1), ("commit", 3)]);
         d
     });
-    app.session = details.map(|d| (id, Ok(d)));
+    app.session = details.map(|d| (id.clone(), Ok(d)));
+    let said = |after: i64, speaker, text: &str| Entry {
+        at: NOW - 600 + after,
+        speaker,
+        text: text.into(),
+        image: None,
+    };
+    let conversation = Conversation {
+        agent: "Claude".into(),
+        entries: vec![
+            said(0, Speaker::You, "Why does the nightly import fail?"),
+            said(
+                60,
+                Speaker::Agent,
+                "The import reads the file **before** the upload ends.\n\n- It checks the name only.\n- A partial file has the same name.\n\nWrite to a temporary name, then rename it.",
+            ),
+            said(120, Speaker::You, "Do that, and add a test."),
+            said(
+                300,
+                Speaker::Agent,
+                "Done. The test uploads a partial file and the import skips it.",
+            ),
+        ],
+    };
+    let reader = super::reader::Reader::showing(&id, conversation, app.area);
+    super::preview::show(app, reader);
 }
 
 fn help(app: &mut App) {

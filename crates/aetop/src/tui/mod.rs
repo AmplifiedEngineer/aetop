@@ -32,6 +32,7 @@ pub mod panels;
 #[cfg(test)]
 mod parity;
 mod pictures;
+mod preview;
 pub mod projection;
 mod reader;
 pub mod reset_popup;
@@ -262,6 +263,7 @@ fn event_loop(
         app.area = area;
         sessions.poll();
         dirty |= details.poll(&mut app);
+        dirty |= preview::poll(&mut app, paths, picker, reader.is_some());
         if let Some(reader) = &mut reader {
             dirty |= reader.poll();
             reader.fit_to(area);
@@ -281,7 +283,14 @@ fn event_loop(
             dirty = false;
             drawn_at = now;
         }
-        if event::poll(if details.busy() { READING_TICK } else { TICK })? {
+        if event::poll({
+            let reading = app.preview.as_ref().is_some_and(preview::Preview::busy);
+            if details.busy() || reading {
+                READING_TICK
+            } else {
+                TICK
+            }
+        })? {
             dirty = true;
             // A resize needs no handling: the next draw reads the new size.
             match event::read()? {
