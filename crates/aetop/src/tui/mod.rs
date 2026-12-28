@@ -31,6 +31,7 @@ pub mod notice;
 pub mod panels;
 #[cfg(test)]
 mod parity;
+mod pictures;
 pub mod projection;
 mod reader;
 pub mod reset_popup;
@@ -163,7 +164,8 @@ pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> 
     let _pulse = crate::heartbeat::start_dashboard_pulse(paths);
     let mut terminal = ratatui::init();
     release_mouse_on_panic();
-    let result = event_loop(&mut terminal, paths, range, account_key);
+    let picker = pictures::ask_terminal();
+    let result = event_loop(&mut terminal, paths, range, account_key, &picker);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     crate::say::release();
@@ -195,6 +197,7 @@ fn event_loop(
     paths: &Paths,
     range: Option<Range>,
     account_key: Option<String>,
+    picker: &ratatui_image::picker::Picker,
 ) -> std::io::Result<()> {
     let home = crate::util::paths::home_dir();
     let mut saved = ui_state::load(&home);
@@ -302,7 +305,9 @@ fn event_loop(
                         worker.ask(app.range, &app.filter, &app.account, &app.machine)
                     }
                     Effect::Sessions => sessions.open(),
-                    Effect::Read(id) => reader = Some(reader::Reader::open(paths.clone(), id)),
+                    Effect::Read(id) => {
+                        reader = Some(reader::Reader::open(paths.clone(), id, picker.clone()));
+                    }
                     Effect::SaveLayout(text) => autosave.push(text),
                     Effect::SaveBudget(usd) => {
                         app.note = Some(save_budget(&home, usd));

@@ -35,7 +35,7 @@ Session details shows the whole life of that session, also when it started befor
 
 ### Read what was said
 
-Press `Enter` on a session to open its conversation in a large window over the dashboard: your prompts, the replies, and one line for each tool call. It draws the Markdown of each message (headings, lists, tables, quotes and code), and colours the code in fenced blocks that name a language.
+Press `Enter` on a session to open its conversation in a large window over the dashboard: your prompts, the replies, and one line for each tool call. It draws the Markdown of each message (headings, lists, tables, quotes and code), and colours the code in fenced blocks that name a language. Images in prompts and tool results show in the window, as real pictures in terminals with the Kitty, iTerm2 or Sixel protocol (Ghostty, Kitty, iTerm2, WezTerm) and as block characters in others. aetop does not keep a copy of them: once the transcript is gone, `[image]` stands in their place.
 
 | Key | Does |
 | --- | --- |

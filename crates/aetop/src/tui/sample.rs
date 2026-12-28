@@ -259,6 +259,7 @@ pub(super) fn conversation(now: i64) -> Conversation {
         entries: entries
             .into_iter()
             .map(|(ago, speaker, text)| Entry {
+                image: None,
                 at: now - ago,
                 speaker,
                 text: text.to_string(),

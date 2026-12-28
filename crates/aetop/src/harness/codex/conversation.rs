@@ -5,7 +5,7 @@
 //! messages and the calls.
 
 use super::source::{file_session_id, is_rollout};
-use crate::conversation::{call_line, text_of, Entry, Speaker};
+use crate::conversation::{call_line, text_of, Entry, Speaker, IMAGE_LABEL};
 use crate::harness::claude_code::source::{collect_jsonl, parse_iso8601_utc, str_field};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -33,13 +33,41 @@ pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
     };
-    let Some(entry) = entry(&value) else {
+    let pictures = images(&value);
+    let Some(entry) = entry(&value).or_else(|| pictures.first().cloned()) else {
         return Vec::new();
     };
     let call = value.get("payload").map_or("", |p| str_field(p, "call_id"));
     let start: String = entry.text.chars().take(KEY_TEXT).collect();
     let time = str_field(&value, "timestamp");
-    vec![(format!("{time}:{call}:{start}"), entry)]
+    let key = format!("{time}:{call}:{start}");
+    let rest = usize::from(entry.image.is_some());
+    let mut out = vec![(key.clone(), entry)];
+    for (i, picture) in pictures.into_iter().enumerate().skip(rest) {
+        out.push((format!("{key}:{i}"), picture));
+    }
+    out
+}
+
+/// The images of a prompt, which Codex keeps as data addresses.
+fn images(line: &Value) -> Vec<Entry> {
+    let Some(at) = parse_iso8601_utc(str_field(line, "timestamp")) else {
+        return Vec::new();
+    };
+    let content = line.get("payload").and_then(|p| p.get("content"));
+    content
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|b| str_field(b, "type") == "input_image")
+        .filter_map(|b| str_field(b, "image_url").split_once(";base64,"))
+        .map(|(_, data)| Entry {
+            at,
+            speaker: Speaker::You,
+            text: IMAGE_LABEL.to_string(),
+            image: Some(data.to_string()),
+        })
+        .collect()
 }
 
 fn entry(line: &Value) -> Option<Entry> {
@@ -70,7 +98,12 @@ fn entry(line: &Value) -> Option<Entry> {
         _ => return None,
     };
     let text = text.trim().to_string();
-    (!text.is_empty()).then_some(Entry { at, speaker, text })
+    (!text.is_empty()).then_some(Entry {
+        at,
+        speaker,
+        text,
+        image: None,
+    })
 }
 
 #[cfg(test)]
