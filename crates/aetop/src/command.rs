@@ -189,7 +189,8 @@ pub enum UsageCommand {
     /// `pull` copies the rows the other machines sent, and `run` does both.
     /// Account and repo leave as salted hashes; session ids, branches, paths
     /// and emails never leave. The database token comes from an environment
-    /// variable and is never stored. `disable` turns sync off again and keeps
+    /// variable, which `enable` saves to an owner-only file for the background
+    /// service. `disable` deletes that file, turns sync off again and keeps
     /// the local data, and `purge` also removes this machine's rows from the
     /// remote. Add `--help` after a command for its options.
     ///

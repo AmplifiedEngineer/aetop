@@ -536,6 +536,7 @@ fn start_ingest(
     let paths = paths.clone();
     let mut progress = super::read_progress::ReadProgress::default();
     let mut history = super::history::Keeper::default();
+    let mut sync = super::auto_sync::Keeper::default();
     Ok(Some(Pulse::start_after(
         clock.clone(),
         Duration::ZERO,
@@ -544,6 +545,7 @@ fn start_ingest(
         move || {
             let _ = super::run::ingest_added(&paths, &conn, &mut progress, &mut |_, _| true);
             history.tick(&paths);
+            sync.tick(&paths);
         },
     )))
 }
