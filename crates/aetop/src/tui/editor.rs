@@ -293,6 +293,9 @@ impl Editor {
     }
 
     fn open_picker(&mut self) {
+        if self.current().is_none() {
+            return;
+        }
         if self.available().is_empty() {
             self.message = Some("Every panel is already on the tab".to_string());
             return;
@@ -382,12 +385,11 @@ impl Editor {
     }
 
     fn delete_tab(&mut self) {
-        if self.layout.tabs.len() == 1 {
-            self.message = Some("Keep at least one tab".to_string());
+        if self.tab >= self.layout.tabs.len() {
             return;
         }
         self.layout.tabs.remove(self.tab);
-        self.tab = self.tab.min(self.layout.tabs.len() - 1);
+        self.tab = self.tab.min(self.layout.tabs.len().saturating_sub(1));
         self.slot = 0;
     }
 
@@ -781,13 +783,15 @@ mod tests {
     }
 
     #[test]
-    fn the_last_tab_cannot_be_deleted() {
+    fn the_last_tab_can_be_deleted_and_a_new_one_added() {
         let mut e = Editor::new(&Layout::classic(), 0);
 
-        e.key(KeyCode::Char('x'));
+        press_all(&mut e, "x");
+        let left = e.layout.tabs.len();
+        // Keys that act on a tab do nothing without one.
+        press_all(&mut e, "xadfwr<>HJKLhljkn");
 
-        assert_eq!(e.layout.tabs.len(), 1);
-        assert!(e.message.is_some());
+        assert_eq!((left, e.layout.tabs.len()), (0, 1));
     }
 
     #[test]

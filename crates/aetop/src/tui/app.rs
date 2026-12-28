@@ -552,7 +552,7 @@ impl App {
         }
     }
 
-    /// The panel ids of the selected tab. The layout is never empty, but a
+    /// The panel ids of the selected tab, none when there are no tabs. A
     /// stale index falls back to the first tab.
     pub fn tab_ids(&self) -> &[super::layout::PanelId] {
         self.layout
