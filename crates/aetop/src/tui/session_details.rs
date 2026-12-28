@@ -272,10 +272,15 @@ fn call_rows(
     } else {
         calls.len()
     };
-    let name_width = width.saturating_sub(MODEL_FIGURES).min(CALL_NAME);
+    let name_width = width.saturating_sub(CALL_COUNT);
     let mut out: Vec<Line> = calls[..shown]
         .iter()
-        .map(|(name, count)| Line::raw(format!("{:<name_width$}{count:>6}", fit(name, name_width))))
+        .map(|(name, count)| {
+            Line::raw(format!(
+                "{:<name_width$}{count:>CALL_COUNT$}",
+                fit(name, name_width)
+            ))
+        })
         .collect();
     if shown < calls.len() {
         out.push(Line::from(quiet(format!("{} more", calls.len() - shown))));
@@ -286,11 +291,13 @@ fn call_rows(
 /// The columns of a label and of the figure after it.
 const LABEL: usize = 11;
 const FIGURE: usize = 9;
-/// The blank columns between two figures on a line.
+/// The fewest blank columns between two figures on a line.
 const PAIR_GAP: usize = 2;
+/// The width the figures, the models and the calls share, so they end in one column.
+const TABLE_WIDTH: usize = 48;
 const MODEL_METER: usize = 12;
-/// The widest name of an agent or a skill, so its count stays near.
-const CALL_NAME: usize = 40;
+/// The columns of the count of an agent or a skill.
+const CALL_COUNT: usize = 6;
 /// The columns the figures of a model take beside its name.
 const MODEL_FIGURES: usize = 16;
 
@@ -333,7 +340,8 @@ fn lines(
         ("cache hit", percent(d.cache_hit())),
         ("unpriced", d.unpriced.to_string()),
     ];
-    let columns = if width >= 2 * (LABEL + FIGURE) + PAIR_GAP {
+    let table = width.min(TABLE_WIDTH);
+    let columns = if table >= 2 * (LABEL + FIGURE) + PAIR_GAP {
         2
     } else {
         1
@@ -342,7 +350,11 @@ fn lines(
     for row in figures[..shown].chunks(columns) {
         let mut spans = Vec::new();
         for (i, (name, value)) in row.iter().enumerate() {
-            let gap = if i == 0 { 0 } else { PAIR_GAP };
+            let gap = if i == 0 {
+                0
+            } else {
+                table - 2 * (LABEL + FIGURE)
+            };
             spans.push(quiet(format!("{:gap$}{name:<LABEL$}", "")));
             spans.push(Span::styled(format!("{value:>FIGURE$}"), bold));
         }
@@ -350,9 +362,9 @@ fn lines(
     }
 
     out.push(Line::default());
-    let wide = width >= 2 * (LABEL + FIGURE);
+    let wide = table >= 2 * (LABEL + FIGURE);
     let meter = if wide { MODEL_METER + 2 } else { 0 };
-    let name_width = width.saturating_sub(MODEL_FIGURES + meter);
+    let name_width = table.saturating_sub(MODEL_FIGURES + meter);
     for m in &d.models {
         let mut spans = vec![
             Span::raw(format!(
@@ -389,7 +401,7 @@ fn lines(
         if share >= LIST_ROWS {
             out.push(Line::default());
             out.push(Line::from(quiet((*name).to_string())));
-            out.extend(call_rows(calls, width, share - 2, &quiet));
+            out.extend(call_rows(calls, table, share - 2, &quiet));
             continue;
         }
         if i == 0 {
@@ -539,6 +551,23 @@ mod tests {
         assert!(rows.iter().any(|r| r.ends_with(" more")), "{rows:?}");
         for height in 12..60 {
             assert!(lines(&d, NOW, 60, height, &pal).len() <= height, "{height}");
+        }
+    }
+
+    #[test]
+    fn a_wide_panel_ends_the_figures_the_models_and_the_calls_in_one_column() {
+        let mut d = SessionDetails::of(&[event(NOW - 60, "opus", 3.0)]).unwrap();
+        d.agents = vec![("Explore".into(), 3)];
+        let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
+
+        let rows: Vec<String> = lines(&d, NOW, 150, 40, &pal)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+
+        for start in ["cost", "opus", "Explore"] {
+            let row = rows.iter().find(|r| r.starts_with(start)).unwrap();
+            assert_eq!(row.chars().count(), TABLE_WIDTH, "{row:?}");
         }
     }
 
