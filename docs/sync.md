@@ -15,7 +15,9 @@ aetop sync disable   # turn it off, keep local data
 aetop sync purge     # also remove this machine's rows from the remote
 ```
 
-The database token comes from the `AETOP_SYNC_TOKEN` environment variable. aetop does not store it. Run `aetop sync --help` for every option.
+The database token comes from the `AETOP_SYNC_TOKEN` environment variable. When it is set, `aetop sync enable` also saves it to `~/.ae/aetop/sync-token`, a file only you can read, and `aetop sync disable` deletes that file. The variable wins over the file.
+
+The background service then syncs on its own every 15 minutes. Change that with `aetop config set sync.intervalMinutes 60`, or set `0` to sync only when you run `aetop sync run`. `aetop sync status` shows the last result. Run `aetop sync --help` for every option.
 
 ## What leaves your machine
 

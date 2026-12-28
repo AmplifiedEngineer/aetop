@@ -20,6 +20,7 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 | `usage.ui.layout` | empty | the tabs and panels, see [Layout](#layout) |
 | `usage.ui.state` | empty | text aetop writes to restore the screen setup |
 | `history.days` | `30` | days aetop keeps a copy of each conversation, 0 to keep none and delete what it has |
+| `sync.intervalMinutes` | `15` | minutes between two syncs of the background service, 0 to sync only by command |
 | `collector.idleMinutes` | `30` | minutes of silence before the collector stops, 0 for never |
 | `limits.claude.command` | empty | path of the `claude` program for the probe, empty to search `PATH` |
 | `limits.claude.intervalMinutes` | `5` | minutes between two limit reads |

@@ -13,6 +13,7 @@ pub mod account_store;
 pub mod agent_names;
 pub mod aggregate;
 pub mod api;
+pub mod auto_sync;
 pub mod backfill;
 pub mod burnup;
 pub mod cli;

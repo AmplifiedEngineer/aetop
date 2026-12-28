@@ -183,7 +183,7 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         return ctx.fail(EXIT_FAILED, &error);
     }
     ctx.say(&format!(
-        "Sync is on. Set {} to your database token; aetop never stores it.",
+        "Sync is on. The database token is read from {}.",
         settings.token_env
     ));
     EXIT_OK

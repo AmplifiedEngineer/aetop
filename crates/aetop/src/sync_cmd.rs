@@ -12,6 +12,7 @@ use crate::run::Paths;
 use aetop_sync::cli::{run, Context, EXIT_OK};
 use aetop_sync::session::TransportFactory;
 use aetop_sync::settings::{Settings, SettingsStore};
+use aetop_sync::token::Token;
 use aetop_sync::transport::{HttpTransport, Transport};
 use serde_json::Value;
 use std::io::{BufRead, Write};
@@ -35,23 +36,74 @@ pub(crate) struct Io<'a> {
 /// stdout as it is produced, so a question is shown before it is read; a
 /// failure comes back as the text for stderr.
 pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, String> {
-    let transports = |remote: &str, token| {
-        let transport = HttpTransport::new(
-            agent_for(remote, http::proxy_from_process_env())?,
-            remote,
-            token,
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(Box::new(transport) as Box<dyn Transport>)
-    };
     let mut err = Vec::new();
     let io = Io {
         input: &mut std::io::stdin().lock(),
         out: &mut std::io::stdout(),
         err: &mut err,
     };
-    match run_with(paths, args, &transports, io) {
-        EXIT_OK => Ok(String::new()),
+    match run_with(paths, args, &remote_transport, io) {
+        EXIT_OK => keep_token(paths, args, &|name| std::env::var(name).ok()),
+        _ => Err(String::from_utf8_lossy(&err).trim_end().to_string()),
+    }
+}
+
+fn remote_transport(remote: &str, token: Token) -> Result<Box<dyn Transport>, String> {
+    let agent = agent_for(remote, http::proxy_from_process_env())?;
+    let transport = HttpTransport::new(agent, remote, token).map_err(|e| e.to_string())?;
+    Ok(Box::new(transport) as Box<dyn Transport>)
+}
+
+/// After `enable`, saves the token of this shell for the background service.
+/// After `disable`, deletes it. Returns the line that says so.
+fn keep_token(
+    paths: &Paths,
+    args: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    if args.iter().any(|a| a == "--help") {
+        return Ok(String::new());
+    }
+    match args.first().map(String::as_str) {
+        Some("enable") => {
+            let settings = ConfigSettings { home: &paths.home }.load()?;
+            let Some(token) = env(&settings.token_env).filter(|t| !t.trim().is_empty()) else {
+                return Ok(format!(
+                    "{} is not set, so no token was saved. Set it and run this again for automatic sync.",
+                    settings.token_env
+                ));
+            };
+            crate::auto_sync::save_token(paths, &token)?;
+            let minutes = crate::config::sync_interval_minutes(&paths.home);
+            Ok(format!(
+                "Saved the token to {}, readable only by you. The background service syncs every {minutes} minutes.",
+                crate::auto_sync::token_path(paths).display()
+            ))
+        }
+        Some("disable") if crate::auto_sync::forget_token(paths)? => {
+            Ok("Deleted the saved token.".to_string())
+        }
+        _ => Ok(String::new()),
+    }
+}
+
+/// Whether sync is turned on.
+pub(crate) fn is_on(home: &Path) -> bool {
+    ConfigSettings { home }
+        .load()
+        .is_ok_and(|s| s.active_remote().is_some())
+}
+
+/// Sends and receives with nothing printed, for the background service.
+pub(crate) fn run_quietly(paths: &Paths) -> Result<(), String> {
+    let mut err = Vec::new();
+    let io = Io {
+        input: &mut std::io::empty(),
+        out: &mut std::io::sink(),
+        err: &mut err,
+    };
+    match run_with(paths, &["run".to_string()], &remote_transport, io) {
+        EXIT_OK => Ok(()),
         _ => Err(String::from_utf8_lossy(&err).trim_end().to_string()),
     }
 }
@@ -78,7 +130,12 @@ pub(crate) fn run_with(
     io: Io<'_>,
 ) -> u8 {
     let settings = ConfigSettings { home: &paths.home };
-    let env = |name: &str| std::env::var(name).ok();
+    // The variable wins over the saved file.
+    let env = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .or_else(|| token_fallback(paths, &settings, name))
+    };
     let mut ctx = Context {
         data_dir: paths.db.parent().unwrap_or(Path::new(".")).to_path_buf(),
         settings: &settings,
@@ -90,6 +147,14 @@ pub(crate) fn run_with(
         err: io.err,
     };
     run(args, &mut ctx)
+}
+
+/// The saved token, when `name` is the variable that holds the token.
+fn token_fallback(paths: &Paths, settings: &ConfigSettings<'_>, name: &str) -> Option<String> {
+    let wanted = settings.load().ok()?.token_env;
+    (name == wanted)
+        .then(|| crate::auto_sync::saved_token(paths))
+        .flatten()
 }
 
 /// The sync settings, read from and written to `config.json`.
@@ -187,6 +252,24 @@ mod tests {
     use std::io::Cursor;
 
     const REMOTE: &str = "https://db.example.com";
+
+    #[test]
+    fn enable_saves_the_token_of_the_shell_and_disable_deletes_it() {
+        let paths = Paths::from_home(&crate::util::scratch_dir("sync-keep-token"));
+        std::fs::create_dir_all(paths.db.parent().unwrap()).unwrap();
+        let env = |_: &str| Some("secret".to_string());
+        let run = |command: &str| keep_token(&paths, &[command.to_string()], &env).unwrap();
+
+        let saved = run("enable");
+        let kept = crate::auto_sync::saved_token(&paths);
+        let deleted = run("disable");
+
+        assert!(saved.starts_with("Saved the token to "), "{saved}");
+        assert!(!saved.contains("secret"), "{saved}");
+        assert_eq!(kept.as_deref(), Some("secret"));
+        assert_eq!(deleted, "Deleted the saved token.");
+        assert_eq!(crate::auto_sync::saved_token(&paths), None);
+    }
 
     #[test]
     fn a_remote_on_this_machine_over_plain_http_is_reached() {
