@@ -20,16 +20,16 @@
 
 ╭─ Models ─────────────────────────────── today ─╮ ╭─ Tools ───────────────────────────── v tools ─╮
 │ model                       cost▼ share        │ │ No rows: the collector is not running.        │
-│                                                │ │ To start it:                                  │
-│ ■ opus-5                    $1.25 ━━━━━━━━━━━━ │ │ aetop collect                                 │
+│ ■ opus-5                    $1.25 ━━━━━━━━━━━━ │ │ To start it:                                  │
+│                                                │ │ aetop collect                                 │
 │                                                │ │                                               │
 │                                                │ │                                               │
 ╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
 
 ╭─ Live sessions ─────────────── 1 live, 0 idle ─╮ ╭─ Sessions per day ── today ── 1 live, 0 idle ─╮
 │   project     model        msgs idle▲     cost │ │ day   session    project   model        cost▼ │
-│                                                │ │ 09-03 * s-live   alpha     opus-5       $1.25 │
-│ * alpha       opus-5          2   20s    $1.25 │ │                                               │
+│ * alpha       opus-5          2   20s    $1.25 │ │ 09-03 * s-live   alpha     opus-5       $1.25 │
+│                                                │ │                                               │
 │                                                │ │                                               │
 │                                                │ │                                               │
 │                                                │ │                                               │

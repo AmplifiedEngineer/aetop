@@ -171,22 +171,10 @@ fn head(pal: &Palette, cols: &[Col], keep: &[bool], sort: Sort, sortable: bool) 
 struct Rows {
     /// The sort keys work on it, so the sorted column carries a mark.
     sortable: bool,
-    /// Its rows spread out when they all fit with a blank line between them.
-    airy: bool,
 }
 
-const SORTED: Rows = Rows {
-    sortable: true,
-    airy: false,
-};
-const SORTED_AIRY: Rows = Rows {
-    sortable: true,
-    airy: true,
-};
-const FIXED: Rows = Rows {
-    sortable: false,
-    airy: false,
-};
+const SORTED: Rows = Rows { sortable: true };
+const FIXED: Rows = Rows { sortable: false };
 
 /// Draws a table inside its panel box. `rows` gets the width in cells of every
 /// column (0 for a column that is left out) so it can cut text to fit, and
@@ -226,8 +214,6 @@ fn table<'a>(
     }
     let all = rows(&widths);
     let visible = visible_rows(area);
-    // A short list with room to spare gets a blank line between its rows.
-    let gap = u16::from(options.airy && all.len() * 2 <= visible);
     // Pinned slots of one panel share its selection, so a slot without the
     // focus starts at the top and no slot scrolls past its own rows.
     let selected = if app.focus == panel && !focused {
@@ -249,7 +235,6 @@ fn table<'a>(
                     .filter(|(_, k)| **k)
                     .map(|(c, _)| c),
             );
-            let row = row.bottom_margin(gap);
             if focused && i == selected && app.editor.is_none() {
                 row.style(selected_style(pal))
             } else {
@@ -257,7 +242,7 @@ fn table<'a>(
             }
         })
         .collect();
-    let header = head(pal, cols, &keep, app.sort(panel), options.sortable).bottom_margin(gap);
+    let header = head(pal, cols, &keep, app.sort(panel), options.sortable);
     frame.render_widget(
         Table::new(rows, constraints).header(header).block(block),
         area,
@@ -612,7 +597,7 @@ pub fn models(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palet
         focused,
         block,
         &cols,
-        SORTED_AIRY,
+        SORTED,
         |w| {
             sorted
                 .iter()
@@ -1168,7 +1153,7 @@ pub fn live(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette
         focused,
         block,
         &cols,
-        SORTED_AIRY,
+        SORTED,
         |w| {
             rows.iter()
                 .map(|s| {
