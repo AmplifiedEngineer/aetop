@@ -83,7 +83,7 @@ Press `e`. The dashboard stays on the screen with your own data, and each change
 | Split or join its row | press `f` |
 | Change its width | press `w`: half of the row, two thirds, one third |
 | Change tab | press `Tab`, press its number, or click its name |
-| Add, rename or delete a tab | press `n`, `r` or `x` |
+| Add, rename or delete a tab | press `n`, `r` or `x`. You can delete every tab, and the screen then says how to add one |
 | Reorder the tabs | press `<` or `>` |
 | Undo | press `u` |
 | Go back to the default layout | press `R`, then `y` |

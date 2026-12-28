@@ -250,6 +250,8 @@ pub const MAX_ROWS: usize = 4;
 /// removes panels from it.
 pub const MAX_TAB_PANELS: usize = 8;
 /// Separates the rows of an arranged tab in the config value.
+/// The stored text of a layout with every tab deleted. Empty text means the default.
+const NO_TABS: &str = "none";
 const ROW_SEPARATOR: char = '|';
 /// Follows the word of a panel that takes two of three columns.
 const WIDE_MARK: &str = ":2";
@@ -486,6 +488,9 @@ impl Layout {
     /// new row of one to three panels: `Name=spend,tokens|burnup`. A `:2` after a
     /// panel gives it two of three columns. The error says what is wrong.
     pub fn parse(text: &str) -> Result<Layout, String> {
+        if text.trim() == NO_TABS {
+            return Ok(Layout { tabs: Vec::new() });
+        }
         let mut tabs: Vec<Tab> = Vec::new();
         for part in text.split(';').filter(|p| !p.trim().is_empty()) {
             let (name, list) = part
@@ -524,6 +529,9 @@ impl Layout {
 
     /// The text form that `parse` reads back.
     pub fn to_text(&self) -> String {
+        if self.tabs.is_empty() {
+            return NO_TABS.to_string();
+        }
         self.tabs
             .iter()
             .map(|t| format!("{}={}", t.name, t.panel_text()))
@@ -685,6 +693,13 @@ mod tests {
         ] {
             assert!(Layout::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_layout_with_no_tabs_round_trips_through_its_text() {
+        let none = Layout { tabs: Vec::new() };
+
+        assert_eq!(Layout::parse(&none.to_text()), Ok(none));
     }
 
     #[test]

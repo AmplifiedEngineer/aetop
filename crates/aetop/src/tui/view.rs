@@ -279,6 +279,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     let body = p.body;
     let dots = burnup::braille_ok(app.icon, pal.mono, app.dots_off);
     match (&app.data, notice::body(app)) {
+        _ if app.layout.tabs.is_empty() => render_no_tabs(frame, body, app.editor.is_some()),
         (Some(data), None) => {
             for (id, rect) in &p.panels {
                 match id {
@@ -342,6 +343,37 @@ pub fn render(frame: &mut Frame, app: &App) {
     if app.reset_popup {
         super::reset_popup::render(frame, area, &pal);
     }
+}
+
+/// How to get a tab back, in the middle of a screen that has none.
+fn render_no_tabs(frame: &mut Frame, area: Rect, editing: bool) {
+    let tips = if editing {
+        [
+            "Press n to add a tab.",
+            "Press R to restore the default tabs.",
+        ]
+    } else {
+        [
+            "Press e, then n to add a tab.",
+            "Press e, then R to restore the default tabs.",
+        ]
+    };
+    let mut lines = vec![
+        Line::styled("No tabs", Style::default().add_modifier(Modifier::BOLD)),
+        Line::raw(""),
+    ];
+    lines.extend(tips.map(Line::raw));
+    let height = (lines.len() as u16).min(area.height);
+    let middle = Rect::new(
+        area.x,
+        area.y + (area.height - height) / 2,
+        area.width,
+        height,
+    );
+    frame.render_widget(
+        Paragraph::new(lines).alignment(ratatui::layout::Alignment::Center),
+        middle,
+    );
 }
 
 /// The width of one column of the help window.
@@ -1978,7 +2010,8 @@ mod tests {
         let mut app = tabbed_app();
         app.key(press(KeyCode::Char('e')));
         if let Some(editor) = app.editor.as_mut() {
-            editor.layout.tabs.clear();
+            let copy = editor.layout.tabs[0].clone();
+            editor.layout.tabs.push(copy);
         }
 
         // Act
@@ -1988,6 +2021,26 @@ mod tests {
         assert_eq!(effect, crate::tui::app::Effect::None);
         assert_eq!(app.layout, Layout::default());
         assert!(app.editor.is_some_and(|e| e.message.is_some()));
+    }
+
+    #[test]
+    fn deleting_every_tab_stores_it_and_shows_how_to_add_one() {
+        // Arrange
+        let mut app = tabbed_app();
+        app.key(press(KeyCode::Char('e')));
+
+        // Act
+        for _ in 0..app.layout.tabs.len() {
+            app.key(press(KeyCode::Char('x')));
+        }
+        let editing = screen(&app, 100, 30);
+        app.key(press(KeyCode::Esc));
+        let closed = screen(&app, 100, 30);
+
+        // Assert
+        assert!(app.layout.tabs.is_empty());
+        assert!(editing.contains("Press n to add a tab."), "{editing}");
+        assert!(closed.contains("Press e, then n to add a tab."), "{closed}");
     }
 
     #[test]
