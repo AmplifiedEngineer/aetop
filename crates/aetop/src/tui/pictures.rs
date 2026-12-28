@@ -12,8 +12,9 @@ use ratatui_image::sliced::SlicedProtocol;
 use std::collections::HashMap;
 use std::io::Cursor;
 
-/// The most rows an image takes, so the text around it stays in reach.
-const MAX_ROWS: u16 = 20;
+/// The most rows and columns an image takes, so the text around it stays in reach.
+const MAX_ROWS: u16 = 10;
+const MAX_COLUMNS: u16 = 60;
 /// The widest and the tallest image that is decoded, in pixels.
 const MAX_PIXELS: u32 = 8192;
 /// The most memory one decode may take.
@@ -49,6 +50,7 @@ fn decode(data: &str) -> Option<DynamicImage> {
 fn cells(pixels: (u32, u32), cell: (u16, u16), columns: u16) -> Size {
     let (width, height) = (f64::from(pixels.0.max(1)), f64::from(pixels.1.max(1)));
     let (cell_w, cell_h) = (f64::from(cell.0.max(1)), f64::from(cell.1.max(1)));
+    let columns = columns.min(MAX_COLUMNS);
     let scale = (f64::from(columns) * cell_w / width)
         .min(f64::from(MAX_ROWS) * cell_h / height)
         .min(1.0);
@@ -109,8 +111,8 @@ mod tests {
     fn a_large_image_shrinks_to_fit_and_a_small_one_keeps_its_size() {
         let cell = (10, 20);
 
-        assert_eq!(cells((2000, 1000), cell, 100), Size::new(80, 20));
-        assert_eq!(cells((2000, 200), cell, 100), Size::new(100, 5));
+        assert_eq!(cells((2000, 1000), cell, 100), Size::new(40, 10));
+        assert_eq!(cells((2000, 200), cell, 100), Size::new(60, 3));
         assert_eq!(cells((30, 40), cell, 100), Size::new(3, 2));
         assert_eq!(cells((0, 0), cell, 0), Size::new(1, 1));
     }
