@@ -17,8 +17,8 @@
 ╰─────│                                                                  │─────╯
 ╭─ Liv│  Periods                                                         │ays ─╮
 │   pr│  W          Show last week                                       │ost▼ │
-│     │  M          Show last month                                      │1.25 │
-│ * al│  r          Cycle today, this week, this month, all              │1.25 │
+│ * al│  M          Show last month                                      │1.25 │
+│     │  r          Cycle today, this week, this month, all              │1.25 │
 │     │  j/k scroll   any other key closes                               │0.55 │
 ╰─────╰──────────────────────────────────────────────────────────────────╯─────╯
  Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC
