@@ -6,17 +6,20 @@
 
 use super::frame::{self, Window};
 use super::markdown::{self, Kind, Piece};
+use super::pictures::Pictures;
 use super::theme::Palette;
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{clock, day_of, short_id, weekday};
 use crate::run::Paths;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
+use ratatui_image::picker::Picker;
+use ratatui_image::sliced::SlicedImage;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The column the text starts at, after the time.
@@ -48,6 +51,12 @@ enum RowKind {
     /// The first row of a turn, with its time and who speaks.
     Head(Speaker),
     Text(Speaker),
+    /// One row of the image of entry `entry`, `line` rows below its top.
+    Image {
+        entry: usize,
+        line: u16,
+        size: Size,
+    },
     Blank,
 }
 
@@ -72,6 +81,7 @@ pub(super) struct Reader {
     /// The rows of text on the screen.
     page: usize,
     tools: bool,
+    pictures: Pictures,
 }
 
 /// The columns a window holds on a screen of `area`.
@@ -106,11 +116,17 @@ fn day_text(at: i64) -> String {
 }
 
 /// The rows of a conversation at `width` columns of text.
-fn rows(entries: &[Entry], agent: &str, tools: bool, width: usize) -> Vec<Row> {
+fn rows(
+    entries: &[Entry],
+    agent: &str,
+    tools: bool,
+    width: usize,
+    pictures: &Pictures,
+) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
     let mut day = None;
     let mut last: Option<Speaker> = None;
-    for e in entries {
+    for (entry, e) in entries.iter().enumerate() {
         if e.speaker == Speaker::Tool && !tools {
             continue;
         }
@@ -130,12 +146,26 @@ fn rows(entries: &[Entry], agent: &str, tools: bool, width: usize) -> Vec<Row> {
         }
         // A reply and the calls it makes are one turn.
         let yours = e.speaker == Speaker::You;
-        if yours || last.is_none_or(|l| l == Speaker::You) {
+        // An image of a prompt stays under the head of its text.
+        let attached = yours && e.image.is_some() && last == Some(Speaker::You);
+        if (yours && !attached) || last.is_none_or(|l| l == Speaker::You && !yours) {
             let who = if yours { "You" } else { agent };
             let speaker = if yours { Speaker::You } else { Speaker::Agent };
             row(RowKind::Head(speaker), plain(who));
         }
         last = Some(e.speaker);
+        let columns = u16::try_from(width).unwrap_or(u16::MAX);
+        let size = e
+            .image
+            .as_ref()
+            .and_then(|data| pictures.size(data, columns));
+        if let Some(size) = size {
+            for line in 0..size.height {
+                row(RowKind::Image { entry, line, size }, Vec::new());
+            }
+            row(RowKind::Blank, Vec::new());
+            continue;
+        }
         let lines = if e.speaker == Speaker::Tool {
             e.text
                 .lines()
@@ -163,7 +193,7 @@ fn rows(entries: &[Entry], agent: &str, tools: bool, width: usize) -> Vec<Row> {
 }
 
 impl Reader {
-    pub(super) fn open(paths: Paths, id: String) -> Reader {
+    pub(super) fn open(paths: Paths, id: String, picker: Picker) -> Reader {
         let mut reader = Reader {
             paths,
             id,
@@ -174,6 +204,7 @@ impl Reader {
             top: 0,
             page: 1,
             tools: true,
+            pictures: Pictures::new(picker),
         };
         reader.start();
         reader
@@ -192,6 +223,7 @@ impl Reader {
             top: 0,
             page: 1,
             tools: true,
+            pictures: Pictures::new(Picker::halfblocks()),
         };
         reader.fit_to(area);
         reader
@@ -234,13 +266,27 @@ impl Reader {
         if let (true, Some(Ok(c))) = (self.cut_for != Some(cut), &self.loaded) {
             // The row at the top stays when the rows are cut again.
             let at = self.rows.get(self.top).map(|r| r.at);
-            self.rows = rows(&c.entries, &c.agent, self.tools, width);
+            self.pictures.clear();
+            self.rows = rows(&c.entries, &c.agent, self.tools, width, &self.pictures);
             self.top = at
                 .and_then(|at| self.rows.iter().position(|r| r.at >= at))
                 .unwrap_or(0);
             self.cut_for = Some(cut);
         }
         self.top = self.top.min(self.last_top());
+        self.prepare_pictures();
+    }
+
+    /// Readies the images that are on the screen now.
+    fn prepare_pictures(&mut self) {
+        let Some(Ok(c)) = &self.loaded else { return };
+        for row in self.rows.iter().skip(self.top).take(self.page) {
+            if let RowKind::Image { entry, size, .. } = row.kind {
+                if let Some(data) = c.entries.get(entry).and_then(|e| e.image.as_ref()) {
+                    self.pictures.prepare(entry, data, size);
+                }
+            }
+        }
     }
 
     fn last_top(&self) -> usize {
@@ -302,7 +348,7 @@ impl Reader {
         let pad = Span::raw(" ".repeat(INDENT));
         let text: String = row.pieces.iter().map(|(_, t)| t.as_str()).collect();
         match row.kind {
-            RowKind::Blank => Line::default(),
+            RowKind::Blank | RowKind::Image { .. } => Line::default(),
             RowKind::Day => Line::styled(text, bold(ink(pal.title))),
             RowKind::Head(speaker) => {
                 let who = if speaker == Speaker::You {
@@ -360,6 +406,34 @@ impl Reader {
                 .collect(),
         };
         screen.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), content);
+        self.render_pictures(screen, content, shown);
+    }
+
+    /// Draws each image with a row on the screen, cut where it leaves it.
+    fn render_pictures(&self, screen: &mut Frame, content: Rect, shown: usize) {
+        let page = u16::try_from(shown.saturating_sub(self.top)).unwrap_or(u16::MAX);
+        let area = Rect {
+            height: content.height.min(page),
+            ..content
+        };
+        let mut drawn = None;
+        for (at, row) in self.rows.iter().enumerate().take(shown).skip(self.top) {
+            let RowKind::Image { entry, line, .. } = row.kind else {
+                continue;
+            };
+            if drawn == Some(entry) {
+                continue;
+            }
+            drawn = Some(entry);
+            let Some(picture) = self.pictures.get(entry) else {
+                continue;
+            };
+            // Negative when the top of the image is above the window.
+            let above = i16::try_from(at - self.top).unwrap_or(i16::MAX);
+            let y = above.saturating_sub_unsigned(line);
+            let x = i16::try_from(INDENT).unwrap_or(0);
+            screen.render_widget(SlicedImage::new(picture, (x, y).into()), area);
+        }
     }
 }
 
@@ -374,6 +448,7 @@ mod tests {
             at: NOW + after,
             speaker,
             text: text.into(),
+            image: None,
         }
     }
 
@@ -474,11 +549,54 @@ mod tests {
         }
     }
 
+    /// A 40 by 80 pixel PNG with stripes of half a row.
+    fn png() -> String {
+        use base64::Engine;
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(40, 80, |_, y| {
+            image::Rgb([200 * u8::from(y / 10 % 2 == 0), 40, 40])
+        })
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+        base64::engine::general_purpose::STANDARD.encode(bytes.into_inner())
+    }
+
+    #[test]
+    fn an_image_takes_rows_and_is_cut_as_it_scrolls_out_of_view() {
+        let mut entries = vec![
+            entry(0, Speaker::You, "look"),
+            entry(0, Speaker::You, "[image]"),
+        ];
+        entries[1].image = Some(png());
+        entries.extend((1..9).map(|i| entry(i, Speaker::Agent, "after")));
+        let area = Rect::new(0, 0, 80, 12);
+        let mut r = reader(entries, area);
+
+        let top = draw(&r, 80, 12);
+        press(&mut r, KeyCode::End);
+        r.fit_to(area);
+        let end = draw(&r, 80, 12);
+
+        assert!(
+            top.contains('\u{2580}') || top.contains('\u{2584}'),
+            "{top}"
+        );
+        assert!(!top.contains("[image]"), "{top}");
+        assert_eq!(top.matches("You").count(), 1, "{top}");
+        assert!(end.contains("after"), "{end}");
+        for row in 0..r.rows.len() {
+            r.top = row.min(r.last_top());
+            r.fit_to(area);
+            draw(&r, 80, 12);
+        }
+    }
+
     #[test]
     fn a_missing_transcript_says_why() {
         let mut r = Reader::open(
             Paths::from_home(std::path::Path::new("/nowhere")),
             "abc".into(),
+            Picker::halfblocks(),
         );
         while !r.poll() {
             std::thread::sleep(std::time::Duration::from_millis(5));

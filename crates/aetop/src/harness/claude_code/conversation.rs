@@ -4,7 +4,9 @@
 //! The conversation in a Claude Code transcript, `<project>/<session>.jsonl`.
 
 use super::source::{parse_iso8601_utc, str_field};
-use crate::conversation::{block, call_line, text_of, without_blocks, Entry, Speaker};
+use crate::conversation::{
+    block, call_line, images_of, text_of, without_blocks, Entry, Speaker, IMAGE_LABEL,
+};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,8 @@ const NOT_TYPED: [&str; 3] = ["<task-notification>", "<local-command-", "<bash-"
 /// What the raw line of a tool result holds. Skipping those saves most of the
 /// parsing, since they are the bulk of a transcript.
 const TOOL_RESULT: &str = "\"type\":\"tool_result\"";
+/// A tool result with this on its line holds an image, such as a screenshot.
+const IMAGE: &str = "\"type\":\"image\"";
 
 /// The transcripts right under each project. The folders below them hold the
 /// sidechains of subagents.
@@ -34,7 +38,7 @@ pub(super) fn files(projects: &Path) -> Vec<(String, PathBuf)> {
 }
 
 pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
-    if line.contains(TOOL_RESULT) {
+    if line.contains(TOOL_RESULT) && !line.contains(IMAGE) {
         return Vec::new();
     }
     let Ok(value) = serde_json::from_str::<Value>(line) else {
@@ -64,12 +68,24 @@ fn line_entries(line: &Value, out: &mut Vec<Entry>) {
     let mut push = |speaker, text: String| {
         if !text.trim().is_empty() {
             let text = text.trim().to_string();
-            out.push(Entry { at, speaker, text });
+            out.push(Entry {
+                at,
+                speaker,
+                text,
+                image: None,
+            });
         }
     };
     let content = line.get("message").and_then(|m| m.get("content"));
     match (str_field(line, "type"), content) {
-        ("user", Some(content)) => push(Speaker::You, typed(&text_of(content, "text"))),
+        ("user", Some(content)) => {
+            push(Speaker::You, typed(&text_of(content, "text")));
+            out.extend(images_of(content).map(|data| picture(at, Speaker::You, data)));
+            for part in content.as_array().into_iter().flatten() {
+                let result = part.get("content").unwrap_or(&Value::Null);
+                out.extend(images_of(result).map(|data| picture(at, Speaker::Tool, data)));
+            }
+        }
         ("assistant", Some(content)) => {
             for part in content.as_array().into_iter().flatten() {
                 match str_field(part, "type") {
@@ -90,9 +106,19 @@ fn line_entries(line: &Value, out: &mut Vec<Entry>) {
             let queued = str_field(sent, "type") == "queued_command";
             if let Some(prompt) = sent.get("prompt").filter(|_| queued) {
                 push(Speaker::You, typed(&text_of(prompt, "text")));
+                out.extend(images_of(prompt).map(|data| picture(at, Speaker::You, data)));
             }
         }
         _ => {}
+    }
+}
+
+fn picture(at: i64, speaker: Speaker, data: &str) -> Entry {
+    Entry {
+        at,
+        speaker,
+        text: IMAGE_LABEL.to_string(),
+        image: Some(data.to_string()),
     }
 }
 
@@ -125,6 +151,40 @@ mod tests {
             line[key] = value.clone();
         }
         line.to_string()
+    }
+
+    #[test]
+    fn images_of_a_prompt_and_of_a_tool_result_are_entries_of_their_own() {
+        let image = json!({ "type": "image", "source": { "type": "base64", "data": "AAAA" } });
+        let prompt = line(
+            "user",
+            "u1",
+            1,
+            json!({ "message": { "content": [{ "type": "text", "text": "look" }, image] } }),
+        );
+        let result = json!({ "type": "tool_result", "content": [image] });
+        let tool = line(
+            "user",
+            "u2",
+            2,
+            json!({ "message": { "content": [result] } }),
+        );
+
+        let read: Vec<_> = [prompt, tool]
+            .iter()
+            .flat_map(|l| said(l))
+            .map(|(_, e)| (e.speaker, e.text, e.image.is_some()))
+            .collect();
+
+        let label = IMAGE_LABEL.to_string();
+        assert_eq!(
+            read,
+            [
+                (Speaker::You, "look".to_string(), false),
+                (Speaker::You, label.clone(), true),
+                (Speaker::Tool, label, true),
+            ]
+        );
     }
 
     #[test]

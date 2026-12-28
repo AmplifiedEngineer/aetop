@@ -21,6 +21,9 @@ pub struct Entry {
     pub at: i64,
     pub speaker: Speaker,
     pub text: String,
+    /// The base64 data of an image, whose text is `IMAGE_LABEL`. It is read
+    /// from the transcript and the kept copy holds only the label.
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +32,19 @@ pub struct Conversation {
     pub agent: String,
     /// Oldest first.
     pub entries: Vec<Entry>,
+}
+
+/// The text of an entry that is an image.
+pub const IMAGE_LABEL: &str = "[image]";
+
+/// The data of the images among the parts of a message of Claude Code.
+pub(crate) fn images_of(content: &Value) -> impl Iterator<Item = &str> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("image"))
+        .filter_map(|b| b.get("source")?.get("data")?.as_str())
 }
 
 /// The longest tool call line, in characters.

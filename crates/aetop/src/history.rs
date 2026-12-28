@@ -94,6 +94,7 @@ pub fn read(db: &Path, id: &str) -> Option<Conversation> {
                 at: r.get(1)?,
                 speaker: speaker(&r.get::<_, String>(2)?),
                 text: r.get(3)?,
+                image: None,
             };
             Ok((r.get::<_, String>(0)?, entry))
         })
