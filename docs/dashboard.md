@@ -35,7 +35,7 @@ Session details shows the whole life of that session, also when it started befor
 
 ### Read what was said
 
-Press `Enter` on a session to open its conversation in a large window over the dashboard: your prompts, the replies, and one line for each tool call.
+Press `Enter` on a session to open its conversation in a large window over the dashboard: your prompts, the replies, and one line for each tool call. It draws the Markdown of each message (headings, lists, tables, quotes and code), and colours the code in fenced blocks that name a language.
 
 | Key | Does |
 | --- | --- |
