@@ -82,6 +82,8 @@ pub(super) struct Reader {
     page: usize,
     tools: bool,
     pictures: Pictures,
+    /// Whether the view stays on the last row.
+    follow: bool,
 }
 
 /// The columns a window holds on a screen of `area`.
@@ -205,6 +207,7 @@ impl Reader {
             page: 1,
             tools: true,
             pictures: Pictures::new(picker),
+            follow: false,
         };
         reader.start();
         reader
@@ -224,12 +227,39 @@ impl Reader {
             page: 1,
             tools: true,
             pictures: Pictures::new(Picker::halfblocks()),
+            follow: false,
         };
         reader.fit_to(area);
         reader
     }
 
-    fn start(&mut self) {
+    /// A view of the last messages only, with no tool calls, for a panel.
+    pub(super) fn tail(paths: Paths, id: String, picker: Picker) -> Reader {
+        let mut reader = Reader::open(paths, id, picker);
+        reader.tools = false;
+        reader.follow = true;
+        reader
+    }
+
+    /// Makes a view that is already read behave as `tail` does.
+    #[cfg(test)]
+    pub(super) fn follow_the_end(&mut self) {
+        self.tools = false;
+        self.follow = true;
+        self.cut_for = None;
+    }
+
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Whether a read is on its way.
+    pub(super) fn busy(&self) -> bool {
+        self.reply.is_some()
+    }
+
+    /// Reads the transcript again.
+    pub(super) fn start(&mut self) {
         if self.reply.is_some() {
             return;
         }
@@ -260,8 +290,13 @@ impl Reader {
     pub(super) fn fit_to(&mut self, area: Rect) {
         // One row stays blank above the keys.
         let page = frame::window_rows(area, area.height).saturating_sub(1);
+        self.cut(content_width(area), page);
+    }
+
+    /// Cuts the conversation for `page` rows of `columns` columns.
+    pub(super) fn cut(&mut self, columns: u16, page: u16) {
         self.page = usize::from(page).max(1);
-        let width = usize::from(content_width(area)).saturating_sub(INDENT);
+        let width = usize::from(columns).saturating_sub(INDENT);
         let cut = (width, crate::tz::current());
         if let (true, Some(Ok(c))) = (self.cut_for != Some(cut), &self.loaded) {
             // The row at the top stays when the rows are cut again.
@@ -273,7 +308,10 @@ impl Reader {
                 .unwrap_or(0);
             self.cut_for = Some(cut);
         }
-        self.top = self.top.min(self.last_top());
+        self.top = match self.follow {
+            true => self.last_top(),
+            false => self.top.min(self.last_top()),
+        };
         self.prepare_pictures();
     }
 
@@ -395,6 +433,12 @@ impl Reader {
             keys: KEYS,
         };
         let content = frame::open(screen, area, pal, &window);
+        self.draw(screen, content, pal, true);
+    }
+
+    /// Draws the rows in view into `content`, with their images when `pictures`.
+    pub(super) fn draw(&self, screen: &mut Frame, content: Rect, pal: &Palette, pictures: bool) {
+        let shown = (self.top + self.page).min(self.rows.len());
         let say = |text: &str| vec![Line::from(frame::dim(pal, text))];
         let lines = match &self.loaded {
             None => say("Reading the transcript..."),
@@ -406,7 +450,9 @@ impl Reader {
                 .collect(),
         };
         screen.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), content);
-        self.render_pictures(screen, content, shown);
+        if pictures {
+            self.render_pictures(screen, content, shown);
+        }
     }
 
     /// Draws each image with a row on the screen, cut where it leaves it.

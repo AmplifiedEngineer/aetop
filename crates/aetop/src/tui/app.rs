@@ -218,6 +218,8 @@ pub struct App {
     pub note: Option<String>,
     /// The last session read for the Session details panel.
     pub session: Option<super::session_details::Loaded>,
+    /// The conversation the Conversation panel shows.
+    pub(super) preview: Option<super::preview::Preview>,
 }
 
 /// What the loop must do after a key.
@@ -297,6 +299,7 @@ impl App {
             editor: None,
             note: None,
             session: None,
+            preview: None,
         }
     }
 
@@ -695,13 +698,10 @@ impl App {
             return None;
         }
         let id = self.chart_slot(panel)?;
-        let area = view::panel_rect(
-            self.area,
-            self.tab_ids(),
-            self.tab_rows(),
-            self.tab_wide(),
-            id,
-        )?;
+        let (_, area) = view::placed(self.area, self)
+            .panels
+            .into_iter()
+            .find(|(p, _)| *p == id)?;
         Some(panels::chart_plot(area, data, panel))
     }
 

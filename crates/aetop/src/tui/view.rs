@@ -16,6 +16,7 @@ use super::keys::{self, HelpLine, Hint};
 use super::layout::{auto_rows, PanelId};
 use super::notice::{self, Notice};
 use super::panels;
+use super::preview;
 use super::session_details;
 use super::summary;
 use super::theme::Palette;
@@ -231,7 +232,40 @@ pub fn place(area: Rect, ids: &[PanelId], rows: Option<&[u8]>, wide: &[PanelId])
     }
 }
 
+/// The tab without the Conversation panel in a row of three that is too narrow
+/// for it, where a third row would squeeze the two other panels.
+fn without_preview(ids: &[PanelId], rows: &[u8], width: u16) -> (Vec<PanelId>, Vec<u8>) {
+    let mut rest = ids.iter();
+    let mut kept = Vec::new();
+    let rows = rows
+        .iter()
+        .map(|n| {
+            let mut row: Vec<PanelId> = rest.by_ref().take(usize::from(*n)).copied().collect();
+            if width < TRIPLE_WIDTH && row.len() > WRAPPED_ROW {
+                row.retain(|id| *id != PanelId::Conversation);
+            }
+            let left = u8::try_from(row.len()).unwrap_or(*n);
+            kept.extend(row);
+            left
+        })
+        .collect();
+    kept.extend(rest);
+    (kept, rows)
+}
+
+/// The places of the tab on the screen. The layout editor shows every panel.
+pub fn placed(area: Rect, app: &App) -> Placed {
+    match app.tab_rows() {
+        Some(rows) if app.editor.is_none() => {
+            let (ids, rows) = without_preview(app.tab_ids(), rows, area.width);
+            place(area, &ids, Some(&rows), app.tab_wide())
+        }
+        rows => place(area, app.tab_ids(), rows, app.tab_wide()),
+    }
+}
+
 /// The place of one panel of a tab on `area`, `None` when the tab lacks it.
+#[cfg(test)]
 pub fn panel_rect(
     area: Rect,
     ids: &[PanelId],
@@ -270,7 +304,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame.render_widget(Paragraph::new(msg), area);
         return;
     }
-    let p = place(area, app.tab_ids(), app.tab_rows(), app.tab_wide());
+    let p = placed(area, app);
     summary::title(frame, p.title, app, &pal);
     match &app.editor {
         Some(ed) => editor_view::controls(frame, p.boxes, ed, &pal, app.icon),
@@ -303,6 +337,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                     PanelId::Burnup => burnup::render(frame, *rect, data, &pal, dots),
                     PanelId::SessionList => panels::session_list(frame, *rect, app, data, &pal),
                     PanelId::Session => session_details::render(frame, *rect, app, data.now, &pal),
+                    PanelId::Conversation => preview::render(frame, *rect, app, &pal),
                     PanelId::Projection => {}
                 }
             }
@@ -1979,7 +2014,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details,session.conversation|"
                     .into()
             )
         );
