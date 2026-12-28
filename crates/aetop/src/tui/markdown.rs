@@ -37,6 +37,10 @@ const QUOTE_BAR: &str = "\u{2502} ";
 const BULLET: &str = "\u{2022} ";
 const COLUMN_BAR: &str = " \u{2502} ";
 const RULE: char = '\u{2500}';
+/// The language of a fenced block that is drawn as a chart.
+const MERMAID: &str = "mermaid";
+/// A longer chart stays as its source, since drawing it takes too long.
+const MAX_CHART_BYTES: usize = 4096;
 const RULE_CROSS: &str = "\u{2500}\u{253c}\u{2500}";
 
 /// The characters of `text` that are safe to print. A transcript may hold the
@@ -227,6 +231,8 @@ struct Builder {
     /// The columns of the marks of the open items.
     indents: Vec<usize>,
     code: Option<Highlighter>,
+    /// The source of a Mermaid block that is being read.
+    chart: Option<String>,
     table: Option<Vec<Vec<Row>>>,
     link: Option<(String, String)>,
 }
@@ -288,6 +294,23 @@ impl Builder {
         self.out.extend(cut(&pieces, &prefix, self.width));
     }
 
+    /// Draws a Mermaid chart, or shows its source when it cannot be drawn or
+    /// does not fit.
+    fn chart(&mut self, source: &str) {
+        let mut prefix = self.prefix(None);
+        push(&mut prefix, Kind::Text, CODE_INDENT);
+        let room = self.width.saturating_sub(row_width(&prefix));
+        let drawn = (source.len() <= MAX_CHART_BYTES)
+            .then(|| mermaid_text::render_with_width(source, Some(room)).ok())
+            .flatten()
+            .filter(|chart| chart.lines().all(|l| width_of(l.trim_end()) <= room));
+        for line in drawn.as_deref().unwrap_or(source).trim_end().lines() {
+            let text = printable(line.trim_end());
+            self.out
+                .extend(cut(&[(Kind::Text, text)], &prefix, self.width));
+        }
+    }
+
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => {
@@ -306,7 +329,11 @@ impl Builder {
                     CodeBlockKind::Fenced(lang) => lang.as_ref(),
                     CodeBlockKind::Indented => "",
                 };
-                self.code = Some(Highlighter::new(lang));
+                if lang.trim() == MERMAID {
+                    self.chart = Some(String::new());
+                } else {
+                    self.code = Some(Highlighter::new(lang));
+                }
             }
             Tag::BlockQuote(_) => {
                 self.block();
@@ -356,7 +383,12 @@ impl Builder {
                 self.flush();
                 self.styles.pop();
             }
-            TagEnd::CodeBlock => self.code = None,
+            TagEnd::CodeBlock => {
+                self.code = None;
+                if let Some(source) = self.chart.take() {
+                    self.chart(&source);
+                }
+            }
             TagEnd::BlockQuote(_) => {
                 self.flush();
                 self.quotes = self.quotes.saturating_sub(1);
@@ -399,6 +431,11 @@ impl Builder {
         match event {
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
+            Event::Text(text) if self.chart.is_some() => {
+                if let Some(chart) = &mut self.chart {
+                    chart.push_str(&text);
+                }
+            }
             Event::Text(text) if self.code.is_some() => {
                 for line in text.lines() {
                     self.code_line(line);
@@ -513,6 +550,17 @@ mod tests {
             ["<note>", "keep me", "</note>"]
         );
         assert_eq!(text("use Vec<String> here", 30), ["use Vec<String> here"]);
+    }
+
+    #[test]
+    fn a_mermaid_block_is_drawn_and_one_that_cannot_be_stays_as_source() {
+        let drawn = text("```mermaid\nflowchart TD\n  A[Start] --> B[Stop]\n```", 60);
+        let broken = text("```mermaid\nnot a chart\n```", 60);
+
+        assert!(drawn.iter().any(|r| r.contains('\u{250c}')), "{drawn:?}");
+        assert!(drawn.iter().any(|r| r.contains("Stop")), "{drawn:?}");
+        assert!(!drawn.iter().any(|r| r.contains("-->")), "{drawn:?}");
+        assert_eq!(broken, ["  not a chart"]);
     }
 
     #[test]

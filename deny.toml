@@ -18,3 +18,8 @@ ignore = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = ["https://github.com/amplifiedengineer/ae-tui"]
+
+[advisories]
+# RUSTSEC-2026-0543 says chrono is unmaintained and names no vulnerability. It comes in through
+# mermaid-text, which draws the reader's charts.
+ignore = ["RUSTSEC-2026-0543"]
