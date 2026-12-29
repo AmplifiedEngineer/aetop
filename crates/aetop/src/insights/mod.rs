@@ -256,57 +256,79 @@ mod tests {
         assert_eq!(read(&m.paths, "one"), None);
     }
 
-    #[test]
-    fn codex_writes_them_only_without_claude() {
-        let said = serde_json::json!({"type": "item.completed", "item": {
-            "type": "agent_message",
-            "text": serde_json::json!({"tips": one_tip()}).to_string(),
-        }});
-        let m = Machine::with("insights-codex", &["codex"], MIN_MESSAGES);
-        let runner = FakeRunner::printing(&format!("{{\"type\":\"turn.started\"}}\n{said}\n"));
-
-        m.update(&runner, NOW).unwrap();
-
-        assert_eq!(read(&m.paths, "one").unwrap().by, "GPT Luna");
-        assert!(runner.calls()[0].program.ends_with("codex"));
-        let both = Machine::with("insights-both", &["codex", "claude"], MIN_MESSAGES);
-        let runner = claude_says(&one_tip());
-        both.update(&runner, NOW).unwrap();
-        assert!(runner.calls()[0].program.ends_with("claude"));
+    /// Answers for `claude` and `codex`, or fails for one that is not set.
+    struct Agents {
+        calls: std::sync::Mutex<Vec<CommandSpec>>,
+        claude: bool,
+        lean_codex: bool,
     }
 
-    /// A runner whose `claude` is not logged in and whose `codex` answers.
-    struct OnlyCodexAnswers(FakeRunner);
-
-    impl CommandRunner for OnlyCodexAnswers {
+    impl CommandRunner for Agents {
         fn run(&self, spec: &CommandSpec) -> Result<Output, RunError> {
-            let answer = self.0.run(spec)?;
-            if spec.program.ends_with("claude") {
-                return Ok(Output {
-                    success: false,
-                    stdout: r#"{"is_error":true,"result":"Not logged in"}"#.into(),
-                });
-            }
-            Ok(answer)
+            self.calls.lock().unwrap().push(spec.clone());
+            let lean = spec.args.iter().any(|a| a == "--no-subagents");
+            let tips = serde_json::json!({"tips": one_tip()});
+            let (answers, stdout) = if spec.program.ends_with("claude") {
+                (self.claude, serde_json::json!({"structured_output": tips}))
+            } else {
+                let item = serde_json::json!({"type": "agent_message", "text": tips.to_string()});
+                (self.lean_codex || !lean, serde_json::json!({"item": item}))
+            };
+            let failed = r#"{"is_error":true,"result":"Not logged in"}"#;
+            Ok(Output {
+                success: answers,
+                stdout: if answers {
+                    stdout.to_string()
+                } else {
+                    failed.into()
+                },
+            })
         }
     }
 
+    /// Who wrote the tips and what each call read, on a machine with
+    /// `programs` of which some answer.
+    fn written_by(programs: &[&str], claude: bool, lean_codex: bool) -> (String, Vec<String>) {
+        let name = format!("insights-{}-{claude}-{lean_codex}", programs.join("-"));
+        let m = Machine::with(&name, programs, MIN_MESSAGES);
+        let agents = Agents {
+            calls: Default::default(),
+            claude,
+            lean_codex,
+        };
+        let done = update(&m.paths, &agents, m.bin.as_os_str(), || NOW);
+        let by = match done {
+            Ok(()) => read(&m.paths, "one").unwrap().by,
+            Err(why) => why,
+        };
+        let calls = agents.calls.into_inner().unwrap();
+        (by, calls.into_iter().filter_map(|c| c.input).collect())
+    }
+
     #[test]
-    fn codex_answers_when_claude_is_installed_and_cannot() {
-        let said = serde_json::json!({"item": {
-            "type": "agent_message",
-            "text": serde_json::json!({"tips": one_tip()}).to_string(),
-        }});
-        let fake = FakeRunner::printing(&said.to_string());
-        let runner = OnlyCodexAnswers(std::sync::Arc::into_inner(fake).unwrap());
-        let both = Machine::with("insights-fallback", &["codex", "claude"], MIN_MESSAGES);
-        let alone = Machine::with("insights-no-fallback", &["claude"], MIN_MESSAGES);
+    fn the_cheapest_agent_that_answers_writes_the_tips() {
+        let both = &["codex", "claude"][..];
 
-        update(&both.paths, &runner, both.bin.as_os_str(), || NOW).unwrap();
-        let failed = update(&alone.paths, &runner, alone.bin.as_os_str(), || NOW);
+        for (programs, claude, lean_codex, by, calls) in [
+            (both, true, true, "GPT Luna", 1),
+            (both, true, false, "Haiku", 2),
+            (both, false, false, "GPT Luna", 3),
+            (&["codex"][..], true, true, "GPT Luna", 1),
+            (&["claude"][..], true, true, "Haiku", 1),
+        ] {
+            let (wrote, inputs) = written_by(programs, claude, lean_codex);
+            assert_eq!((wrote.as_str(), inputs.len()), (by, calls), "{programs:?}");
+        }
+        let (why, _) = written_by(&["claude"], false, false);
+        assert!(why.contains("Not logged in"), "{why}");
+    }
 
-        assert_eq!(read(&both.paths, "one").unwrap().by, "GPT Luna");
-        assert!(failed.unwrap_err().contains("Not logged in"));
+    #[test]
+    fn only_the_plain_codex_call_gets_the_instructions_as_input() {
+        let (_, inputs) = written_by(&["codex"], false, false);
+
+        assert!(inputs[0].starts_with('{'), "{}", inputs[0]);
+        assert!(inputs[1].starts_with("You review"), "{}", inputs[1]);
     }
 
     #[test]

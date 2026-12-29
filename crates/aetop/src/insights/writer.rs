@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The model that writes the tips, run through the agent the user already has:
-//! Haiku through `claude`, or GPT Luna through `codex` when `claude` is missing
-//! or does not answer. The run has no tools, reads no settings and keeps no session.
+//! The model that writes the tips, run through an agent the user already has:
+//! GPT Luna through `codex` or Haiku through `claude`, the cheapest that
+//! answers. The run has no tools, reads no settings and keeps no session.
 
 use crate::hook::{PROBE_ON, PROBE_VAR};
 use crate::run::Paths;
@@ -20,6 +20,7 @@ use std::time::Duration;
 const PROMPT: &str = include_str!("prompt.txt");
 const SCHEMA: &str = include_str!("schema.json");
 const SCHEMA_FILE: &str = "schema.json";
+const PROMPT_FILE: &str = "prompt.txt";
 /// The folder the model runs in, under the usage database's folder. It holds
 /// no project, so no project's settings load.
 const RUN_DIR: &str = "insights";
@@ -49,9 +50,35 @@ struct Reply {
     tips: Vec<Said>,
 }
 
+/// Leaves out of `codex` what a run without tools does not need, about 12,000
+/// tokens of instructions and tool descriptions.
+const LEAN_CODEX: [&str; 15] = [
+    "web_search=\"disabled\"",
+    "include_permissions_instructions=false",
+    "include_apps_instructions=false",
+    "include_environment_context=false",
+    "skills.include_instructions=false",
+    "project_doc_max_bytes=0",
+    "features.shell_tool=false",
+    "features.unified_exec=false",
+    "features.apps=false",
+    "features.plugins=false",
+    "features.image_generation=false",
+    "features.view_image=false",
+    "features.goals=false",
+    "features.sleep_tool=false",
+    "features.tool_suggest=false",
+];
+
+/// The ways to ask, the cheapest first: about $0.0005, $0.0010 and $0.0014 a
+/// run on real sessions.
+#[derive(Clone, Copy, PartialEq)]
 enum Agent {
-    Claude,
     Codex,
+    Claude,
+    /// `codex` with its own instructions and tools, for a version that refuses
+    /// the settings of the lean run.
+    PlainCodex,
 }
 
 pub(super) struct Writer {
@@ -84,94 +111,109 @@ fn program_in(search: &OsStr, name: &str) -> Option<PathBuf> {
 }
 
 impl Writer {
-    /// The agents of this machine, the cheapest first. Both models have the same
-    /// price, but `codex` adds about 15,000 tokens of its own to a run.
+    /// The agents of this machine, in the order to try them.
     pub(super) fn all(paths: &Paths, search: &OsStr) -> Vec<Writer> {
-        let claude = crate::config::claude_command(&paths.home)
-            .or_else(|| program_in(search, "claude"))
-            .map(|program| (Agent::Claude, program));
-        let codex = program_in(search, "codex").map(|program| (Agent::Codex, program));
+        let codex = program_in(search, "codex");
+        let claude =
+            crate::config::claude_command(&paths.home).or_else(|| program_in(search, "claude"));
         let data = paths.db.parent().unwrap_or_else(|| Path::new("."));
-        let found = claude.into_iter().chain(codex);
-        found
-            .map(|(agent, program)| Writer {
+        [
+            (Agent::Codex, codex.clone()),
+            (Agent::Claude, claude),
+            (Agent::PlainCodex, codex),
+        ]
+        .into_iter()
+        .filter_map(|(agent, program)| {
+            Some(Writer {
                 agent,
-                program,
+                program: program?,
                 workdir: data.join(RUN_DIR),
             })
-            .collect()
+        })
+        .collect()
     }
 
     fn name(&self) -> &'static str {
         match self.agent {
             Agent::Claude => "Haiku",
-            Agent::Codex => "GPT Luna",
+            Agent::Codex | Agent::PlainCodex => "GPT Luna",
         }
     }
 
-    fn args(&self) -> Vec<String> {
-        let schema = self.workdir.join(SCHEMA_FILE);
-        let effort = format!("model_reasoning_effort=\"{EFFORT}\"");
-        let schema = schema.to_string_lossy();
-        let args: &[&str] = match self.agent {
-            Agent::Claude => &[
-                "-p",
-                "--model",
-                HAIKU,
-                "--effort",
-                EFFORT,
-                "--tools",
-                "",
-                "--strict-mcp-config",
-                "--setting-sources",
-                "",
-                "--disable-slash-commands",
-                "--no-session-persistence",
-                "--output-format",
-                "json",
-                "--json-schema",
-                SCHEMA,
-                "--system-prompt",
-                PROMPT,
-                "--settings",
-                CLAUDE_SETTINGS,
-            ],
-            Agent::Codex => &[
-                "exec",
-                "--model",
-                LUNA,
-                "--config",
-                &effort,
-                "--sandbox",
-                "read-only",
-                "--ephemeral",
-                "--ignore-user-config",
-                "--ignore-rules",
-                "--skip-git-repo-check",
-                "--output-schema",
-                &schema,
-                "--json",
-                "-",
-            ],
-        };
-        args.iter().map(ToString::to_string).collect()
+    fn claude_args() -> Vec<String> {
+        let args = [
+            "-p",
+            "--model",
+            HAIKU,
+            "--effort",
+            EFFORT,
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--output-format",
+            "json",
+            "--json-schema",
+            SCHEMA,
+            "--system-prompt",
+            PROMPT,
+            "--settings",
+            CLAUDE_SETTINGS,
+        ];
+        args.map(String::from).to_vec()
     }
 
-    /// Sends `packet` and gives back the tips.
-    fn ask<R: CommandRunner>(&self, runner: &R, packet: &str) -> Result<Vec<Said>, String> {
-        ensure_private_dir(&self.workdir).map_err(|e| e.to_string())?;
-        let input = match self.agent {
-            Agent::Claude => packet.to_string(),
-            Agent::Codex => {
-                std::fs::write(self.workdir.join(SCHEMA_FILE), SCHEMA)
-                    .map_err(|e| e.to_string())?;
-                format!("{PROMPT}\nThe JSON:\n{packet}")
+    fn codex_args(&self) -> Vec<String> {
+        let schema = self.workdir.join(SCHEMA_FILE);
+        let effort = format!("model_reasoning_effort=\"{EFFORT}\"");
+        let mut args: Vec<String> = [
+            "exec",
+            "--model",
+            LUNA,
+            "--config",
+            &effort,
+            "--sandbox",
+            "read-only",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--skip-git-repo-check",
+            "--output-schema",
+            &schema.to_string_lossy(),
+            "--json",
+        ]
+        .map(String::from)
+        .to_vec();
+        if self.agent == Agent::Codex {
+            let prompt = self.workdir.join(PROMPT_FILE);
+            // A JSON string is a TOML string too.
+            let prompt = Value::from(prompt.to_string_lossy());
+            args.push("--no-subagents".into());
+            args.extend([
+                "--config".into(),
+                format!("model_instructions_file={prompt}"),
+            ]);
+            for setting in LEAN_CODEX {
+                args.extend(["--config".into(), setting.into()]);
             }
-        };
+        }
+        args.push("-".into());
+        args
+    }
+
+    fn run<R: CommandRunner>(
+        &self,
+        runner: &R,
+        args: Vec<String>,
+        input: String,
+    ) -> Result<Vec<Said>, String> {
         let output = runner
             .run(&CommandSpec {
                 program: self.program.clone(),
-                args: self.args(),
+                args,
                 env: vec![(PROBE_VAR.to_string(), PROBE_ON.to_string())],
                 cwd: Some(self.workdir.clone()),
                 timeout: TIMEOUT,
@@ -180,13 +222,30 @@ impl Writer {
             .map_err(|e| format!("`{}`: {e}", self.program.display()))?;
         let reply = match self.agent {
             Agent::Claude => claude_reply(&output.stdout),
-            Agent::Codex => codex_reply(&output.stdout),
+            Agent::Codex | Agent::PlainCodex => codex_reply(&output.stdout),
         };
         match reply {
             Some(reply) if output.success => Ok(reply.tips),
             _ => {
                 let why = reason(&output.stdout).map_or_else(String::new, |r| format!(": {r}"));
                 Err(format!("{} gave no answer{why}", self.name()))
+            }
+        }
+    }
+
+    /// Sends `packet` and gives back the tips.
+    fn ask<R: CommandRunner>(&self, runner: &R, packet: &str) -> Result<Vec<Said>, String> {
+        ensure_private_dir(&self.workdir).map_err(|e| e.to_string())?;
+        for (name, text) in [(SCHEMA_FILE, SCHEMA), (PROMPT_FILE, PROMPT)] {
+            std::fs::write(self.workdir.join(name), text).map_err(|e| e.to_string())?;
+        }
+        let packet = packet.to_string();
+        match self.agent {
+            Agent::Codex => self.run(runner, self.codex_args(), packet),
+            Agent::Claude => self.run(runner, Self::claude_args(), packet),
+            Agent::PlainCodex => {
+                let input = format!("{PROMPT}\nThe JSON:\n{packet}");
+                self.run(runner, self.codex_args(), input)
             }
         }
     }

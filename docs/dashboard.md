@@ -57,7 +57,7 @@ About once an hour, the background service asks a small model for tips on each a
 aetop config set insights.enabled false
 ```
 
-- **Who writes them:** the cheapest model you have. That is Haiku through your `claude` program, at about $0.0010 a run in our test. Without Claude Code, or when it cannot answer, it is GPT Luna through `codex`, at about $0.0014. They run on your own plan or key.
+- **Who writes them:** the cheapest model you have, whichever agent the session ran in. With Codex installed, that is GPT Luna through `codex`, at about $0.0005 a run in our test. Without it, or when it cannot answer, it is Haiku through `claude`, at about $0.0010. They run on your own plan or key.
 - **When:** a session gets tips when it has at least 20 messages and one of them is less than 2 hours old. aetop asks again after an hour, and only when the session went on.
 - **What it sends:** the name of the project, the figures of the session as counts and shares of the cost, and up to 24 of your prompts, each cut to 200 characters. It takes out text that looks like a password or a key, and that check can miss one. It does not send replies or the output of tools.
 - **What it keeps:** the tips stay in `history.db` on this machine for `history.days`, and sync does not send them. With `history.days` at `0` there are no insights.
