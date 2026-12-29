@@ -45,6 +45,13 @@ pub enum Mark {
     Context(i64, u64),
 }
 
+/// What a transcript line says about a tool call. The output is left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolCall {
+    Made { id: String, tool: String, at: i64 },
+    Failed { id: String },
+}
+
 /// A conversation with its marks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marked {

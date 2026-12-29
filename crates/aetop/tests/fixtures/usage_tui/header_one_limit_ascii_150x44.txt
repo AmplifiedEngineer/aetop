@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard                          1 Charts  2 History  3 Breakdown  4 Sessions           last 30 days   Aug 5 to Sep 3   01:46 UTC
+ AE  Agent Budget Dashboard                    1 Charts  2 History  3 Breakdown  4 Sessions  5 Insights     last 30 days   Aug 5 to Sep 3   01:46 UTC
 
 ╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Monthly budget ────────────────────────────────────────────────────────────────────────── i 1 note ─╮
 │ ~$20.27              │ │ $1.25            │ │ 24% used  $120 of $500                                                                     $380 left │

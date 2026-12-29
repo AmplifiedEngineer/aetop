@@ -206,7 +206,7 @@ pub(crate) fn one_line(text: &str) -> String {
 }
 
 /// The prompts of a conversation, oldest first.
-fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
+pub(crate) fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
     conversation
         .entries
         .iter()

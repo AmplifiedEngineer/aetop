@@ -15,6 +15,7 @@ use super::icon::Cue;
 use super::keys::{self, HelpLine, Hint};
 use super::layout::{auto_rows, PanelId};
 use super::notice::{self, Notice};
+use super::overview_panels;
 use super::panels;
 use super::preview;
 use super::session_details;
@@ -339,6 +340,14 @@ pub fn render(frame: &mut Frame, app: &App) {
                     PanelId::SessionList => panels::session_list(frame, *rect, app, data, &pal),
                     PanelId::Session => session_details::render(frame, *rect, app, data.now, &pal),
                     PanelId::Conversation => preview::render(frame, *rect, app, &pal),
+                    PanelId::Savings => overview_panels::savings(frame, *rect, app, data, &pal),
+                    PanelId::TopPrompts => overview_panels::prompts(frame, *rect, app, data, &pal),
+                    PanelId::FailedTools => {
+                        overview_panels::failed_tools(frame, *rect, app, data, &pal)
+                    }
+                    PanelId::TopSessions => {
+                        overview_panels::sessions(frame, *rect, app, data, &pal)
+                    }
                     PanelId::Projection => {}
                 }
             }
@@ -1814,7 +1823,7 @@ mod tests {
         let number = app.tab;
         app.key(press(KeyCode::F(3)));
 
-        assert_eq!((second, wrapped, number, app.tab), (1, 3, 1, 2));
+        assert_eq!((second, wrapped, number, app.tab), (1, 4, 1, 2));
     }
 
     #[test]
@@ -1850,10 +1859,10 @@ mod tests {
     #[test]
     fn a_press_on_a_tab_name_finds_that_tab() {
         let app = tabbed_app();
-        for width in [80, 140] {
+        for width in [100, 140] {
             let text = screen(&app, width, 30);
             let title = text.lines().next().unwrap();
-            for (i, name) in ["Charts", "History", "Breakdown", "Sessions"]
+            for (i, name) in ["Charts", "History", "Breakdown", "Sessions", "Insights"]
                 .iter()
                 .enumerate()
             {
@@ -1992,7 +2001,7 @@ mod tests {
         let mut app = tabbed_app();
         app.go_tab(1);
 
-        app.key(press(KeyCode::F(5)));
+        app.key(press(KeyCode::F(6)));
 
         assert_eq!(app.tab, 1);
     }
@@ -2119,11 +2128,11 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2"
                     .into()
             )
         );
-        assert_eq!(app.layout.tabs.len(), 3);
+        assert_eq!(app.layout.tabs.len(), 4);
         assert_eq!(app.tab, 0);
         assert!(app.editor.is_some());
     }
@@ -2141,7 +2150,7 @@ mod tests {
         // Assert
         assert!(app.editor.is_none());
         assert_eq!(effect, crate::tui::app::Effect::None);
-        assert_eq!(app.layout.tabs.len(), 3);
+        assert_eq!(app.layout.tabs.len(), 4);
     }
 
     #[test]

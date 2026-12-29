@@ -20,7 +20,7 @@ const TEXT_ROWS: usize = 2;
 const MIN_WIDTH: usize = 40;
 
 /// `text` in rows of at most `width`, the last one cut when it is too long.
-fn wrapped(text: &str, width: usize, rows: usize) -> Vec<String> {
+pub(super) fn wrapped(text: &str, width: usize, rows: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in text.split(' ') {
         let fits = |row: &String| row.chars().count() + 1 + word.chars().count() <= width;

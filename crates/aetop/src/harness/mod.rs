@@ -8,7 +8,7 @@ pub mod claude_code;
 pub mod codex;
 pub mod telemetry;
 
-use crate::conversation::{Entry, Mark};
+use crate::conversation::{Entry, Mark, ToolCall};
 use crate::ingest::IngestStats;
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -59,6 +59,9 @@ pub trait Harness {
     fn said(&self, line: &str) -> Vec<(String, Entry)>;
     /// What one transcript line marks beside what was said, keyed like `said`.
     fn marks(&self, line: &str) -> Vec<(String, Mark)>;
+    /// The tool calls one transcript line makes or reports as failed. Empty for
+    /// a harness whose transcript does not say which calls failed.
+    fn tool_calls(&self, line: &str) -> Vec<ToolCall>;
     /// Whether `marks` names the tool calls that failed.
     fn marks_failures(&self) -> bool;
 }

@@ -51,5 +51,9 @@ Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|
 | `session.list` | the active sessions, then the others of the period, with their total cost and tokens |
 | `session.details` | the figures of the session selected in a list of sessions, and its prompts with what each one cost |
 | `session.conversation` | the last messages of the session selected in a list of sessions. In a row of 3, a screen under 120 columns leaves it out |
+| `insights.savings` | what long pauses and large contexts added to the cost |
+| `insights.prompts` | the costliest prompts across sessions |
+| `insights.tools` | the tools with failed calls |
+| `insights.sessions` | the costliest sessions, with what each could save |
 | `breakdown` | projects, agents, skills, tools or health, `v` switches |
 | `breakdown.projects`, `breakdown.agents`, `breakdown.skills`, `breakdown.tools`, `breakdown.health` | one breakdown view |

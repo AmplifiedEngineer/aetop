@@ -13,7 +13,7 @@ pub mod telemetry_env;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::account_label;
-use crate::conversation::{Entry, Mark};
+use crate::conversation::{Entry, Mark, ToolCall};
 use crate::ingest::{ingest_claude, IngestStats};
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -82,6 +82,10 @@ impl Harness for ClaudeCode {
 
     fn marks(&self, line: &str) -> Vec<(String, Mark)> {
         conversation::marks(line)
+    }
+
+    fn tool_calls(&self, line: &str) -> Vec<ToolCall> {
+        conversation::tool_calls(line)
     }
 
     fn marks_failures(&self) -> bool {

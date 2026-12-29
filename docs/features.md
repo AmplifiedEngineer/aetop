@@ -91,6 +91,12 @@ Press `Enter` on a session to read what was said: your prompts, the replies, and
 
 aetop keeps its own copy of the last 30 days, so a session stays readable after Claude Code or Codex deletes its transcript. The copy leaves out the output of the tools and stays on your machine. [Settings](settings.md) says how to keep more days, or none.
 
+## Insights
+
+What to change to spend less, across every session of the period: the cost of long pauses and large contexts, your costliest prompts and sessions, and the tools that fail most. Press `Enter` on a prompt or a session to read its conversation. The figures come from the files on your machine, and no model reads them. [Find what costs too much](dashboard.md#find-what-costs-too-much) explains each panel.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/insights-light.svg"><img alt="The Insights tab: what could be saved, the costliest prompts and sessions, and the failed tool calls" src="images/aetop/insights-dark.svg"></picture>
+
 ## Your own layout
 
 Press `e` to edit the dashboard in place. Move a panel with `Shift` and an arrow, or drag it with the mouse. The screen has 3 equal columns, and `w` changes how many a panel takes.

@@ -10,6 +10,7 @@ mod findings;
 mod store;
 mod writer;
 
+pub(crate) use findings::{large_saving, pause_saving, LARGE_CONTEXT};
 pub use store::read;
 
 use crate::conversation::read_marked;
