@@ -110,8 +110,7 @@ fn snapshot(conn: &crate::util::store::Connection, paths: &Paths, query: &Query)
             }
             d.sync = crate::sync_cmd::last_run(conn, &paths.home);
             // A limits failure never hides the rest of the view.
-            if let Ok(l) = data::load_limits(conn, paths, query.0, d.accounts.key.as_deref(), d.now)
-            {
+            if let Ok(l) = data::load_limits(conn, paths, query.0, &d.accounts, d.now) {
                 d.limits = l;
             }
             Update::Data(Box::new(d))

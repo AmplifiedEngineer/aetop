@@ -609,15 +609,27 @@ pub fn load_limits(
     conn: &Connection,
     paths: &Paths,
     range: Range,
-    account: Option<&str>,
+    accounts: &account::AccountsView,
     now: i64,
 ) -> Result<LimitsView, String> {
     let week = crate::entry::configured_week_start();
     let since = limits_source::events_since(now, week);
     let mut events = db::load_account_events_since(conn, since)?;
-    account::keep(&mut events, account);
+    account::keep(&mut events, accounts.key.as_deref());
     let sources = crate::run::limit_sources(paths, conn, since, now);
     let mut view = LimitsView::build(&sources, &events, now, week, range);
+    if accounts.login != accounts.key {
+        // The spend counts every event shown, the plan limits only the login's.
+        account::keep(&mut events, accounts.login.as_deref());
+        let of_login = LimitsView::build(&sources, &events, now, week, range);
+        view = LimitsView {
+            burn: view.burn,
+            previous: view.previous,
+            recent_cost_24h: view.recent_cost_24h,
+            spend_only: view.spend_only,
+            ..of_login
+        };
+    }
     view.all_machines = crate::sync_tables::has_remote_rows(conn);
     Ok(view)
 }
@@ -640,6 +652,15 @@ mod tests {
             output_tokens: 5,
             cost_usd: cost,
             ..UsageEvent::default()
+        }
+    }
+
+    fn one(account: &str) -> account::AccountsView {
+        let key = Some(account.to_string());
+        account::AccountsView {
+            login: key.clone(),
+            key,
+            ..account::AccountsView::default()
         }
     }
 
@@ -968,7 +989,7 @@ mod tests {
             NOW,
         )
         .unwrap();
-        let limits = load_limits(&conn, &paths, Range::LastDays(30), Some("acct0"), NOW).unwrap();
+        let limits = load_limits(&conn, &paths, Range::LastDays(30), &one("acct0"), NOW).unwrap();
 
         let pick = |sel: MachineSel| {
             let account = AccountSel::Key("acct0".into());
@@ -996,7 +1017,7 @@ mod tests {
         let recent = |machines: usize| {
             let conn = fleet(machines, 1);
             let paths = crate::util::scratch_paths(&format!("data-limits-fleet-{machines}"));
-            load_limits(&conn, &paths, Range::LastDays(30), Some("acct0"), NOW)
+            load_limits(&conn, &paths, Range::LastDays(30), &one("acct0"), NOW)
                 .unwrap()
                 .recent_cost_24h
         };
@@ -1036,9 +1057,15 @@ mod tests {
         let conn = two_accounts();
         let paths = crate::util::scratch_paths("data-accounts-limits");
         let recent = |account: Option<&str>| {
-            load_limits(&conn, &paths, Range::LastDays(30), account, NOW)
-                .unwrap()
-                .recent_cost_24h
+            load_limits(
+                &conn,
+                &paths,
+                Range::LastDays(30),
+                &account.map_or_else(Default::default, one),
+                NOW,
+            )
+            .unwrap()
+            .recent_cost_24h
         };
 
         let (work, home, all) = (recent(Some("work")), recent(Some("home")), recent(None));

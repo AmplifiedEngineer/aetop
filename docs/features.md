@@ -109,7 +109,7 @@ Press `t` to change the colors: `default`, `spectrum`, `dark`, `light`, `mono`, 
 
 ## Accounts and machines
 
-- **Accounts:** press `u` to show one account or all of them. `aetop account` names an account, or moves events to another one.
+- **Accounts:** with one Claude login, the dashboard adds up that login and Codex. With several logins it opens on the newest one. Press `u` to show one account or all of them. Codex names no account, so its usage is under `unknown`. `aetop account` names an account, or moves events to another one.
 - **Machines:** [Sync](sync.md) adds up the usage of your machines through a database you own, and the footer says when it last worked. It is off until you turn it on. It sends token counts, costs and salted hashes, and never your prompts.
 
 ## Always up to date
