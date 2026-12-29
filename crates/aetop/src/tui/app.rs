@@ -218,6 +218,8 @@ pub struct App {
     pub note: Option<String>,
     /// The last session read for the Session details panel.
     pub session: Option<super::session_details::Loaded>,
+    /// The prompts of the last session read for that panel.
+    pub session_prompts: Option<super::session_details::LoadedPrompts>,
     /// The conversation the Conversation panel shows.
     pub(super) preview: Option<super::preview::Preview>,
 }
@@ -299,6 +301,7 @@ impl App {
             editor: None,
             note: None,
             session: None,
+            session_prompts: None,
             preview: None,
         }
     }

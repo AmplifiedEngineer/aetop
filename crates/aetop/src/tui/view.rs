@@ -2014,7 +2014,7 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details,session.conversation|"
+                "History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|"
                     .into()
             )
         );

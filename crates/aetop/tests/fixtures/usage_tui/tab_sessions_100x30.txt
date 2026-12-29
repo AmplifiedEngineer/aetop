@@ -19,7 +19,7 @@
 │ Thu 08-20 beta                 23.8K     $0.70 │ │ agents                                        │
 │ Wed 08-19 gamma                23.8K     $0.00 │ │ Explore                                     4 │
 │ Mon 08-17 beta                 23.8K     $1.30 │ │                                               │
-│ Sun 08-16 gamma                23.8K     $0.01 │ │                                               │
+│ Sun 08-16 gamma                23.8K     $0.01 │ │ Reading the prompts...                        │
 │ Sat 08-15 alpha                23.8K     $1.90 │ │                                               │
 │ Fri 08-14 beta                 23.8K     $0.15 │ │                                               │
 │           gamma                23.8K     $0.10 │ │                                               │

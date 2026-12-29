@@ -3,8 +3,9 @@
 
 //! The Session details panel: the figures of the session selected in the Live
 //! sessions or the Sessions panel, over its whole life and not only the range.
-//! The read runs on a thread of its own, so moving through the sessions never
-//! waits on the store.
+//! Beside them are its prompts, each with what it cost. Both reads run on
+//! threads of their own, so moving through the sessions never waits on the
+//! store, and the figures never wait on a long transcript.
 
 use super::app::App;
 use super::fmt::{compact, fit, money, month_day, percent};
@@ -12,16 +13,18 @@ use super::frame;
 use super::panels::{age, short_model, METER, METER_THIN};
 use super::theme::{Ink, Palette};
 use crate::aggregate::date_key;
+use crate::conversation::{Conversation, Speaker, IMAGE_LABEL};
 use crate::query::{clock, day_of, short_id};
+use crate::run::Paths;
 use crate::util::store::Connection;
 use crate::UsageEvent;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -62,6 +65,56 @@ pub struct SessionDetails {
     /// The agents and the skills the session called, the most used first.
     pub agents: Vec<(String, u64)>,
     pub skills: Vec<(String, u64)>,
+    /// The time and the cost of each message, oldest first.
+    pub spent: Vec<(i64, f64)>,
+}
+
+/// The characters kept of a prompt, more than one row can show.
+const PROMPT_TEXT: usize = 300;
+
+/// What Claude Code writes in the user's place when a reply is stopped.
+const INTERRUPTED: &str = "[Request interrupted by user";
+
+/// One prompt of a session, on one line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prompt {
+    pub at: i64,
+    pub text: String,
+}
+
+/// `text` with each run of blanks and line ends as one space, and without the
+/// control characters that could move the cursor of the terminal.
+fn one_line(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").replace(char::is_control, "")
+}
+
+/// The prompts of a conversation, oldest first.
+pub fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
+    conversation
+        .entries
+        .iter()
+        .filter(|e| e.speaker == Speaker::You && e.text != IMAGE_LABEL)
+        .filter(|e| !e.text.starts_with(INTERRUPTED))
+        .map(|e| Prompt {
+            at: e.at,
+            text: fit(&one_line(&e.text), PROMPT_TEXT),
+        })
+        .collect()
+}
+
+/// What each prompt cost: the messages from it until the next one. Both lists
+/// are oldest first, and messages before the first prompt count for none.
+fn prompt_costs(prompts: &[Prompt], spent: &[(i64, f64)]) -> Vec<f64> {
+    let from = |at: i64| spent.partition_point(|(ts, _)| *ts < at);
+    prompts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let end = prompts.get(i + 1).map_or(spent.len(), |next| from(next.at));
+            spent[from(p.at)..end].iter().map(|(_, cost)| cost).sum()
+        })
+        .collect()
 }
 
 fn prompt_tokens(e: &UsageEvent) -> u64 {
@@ -92,6 +145,8 @@ impl SessionDetails {
                 .then(b.messages.cmp(&a.messages))
         });
         let sum = |f: fn(&UsageEvent) -> u64| events.iter().map(f).sum();
+        let mut spent: Vec<_> = events.iter().map(|e| (e.timestamp, e.cost_usd)).collect();
+        spent.sort_by_key(|(at, _)| *at);
         Some(SessionDetails {
             agent: newest.agent.clone(),
             repo: newest.repo.clone(),
@@ -109,6 +164,7 @@ impl SessionDetails {
             models,
             agents: Vec::new(),
             skills: Vec::new(),
+            spent,
         })
     }
 
@@ -121,6 +177,9 @@ impl SessionDetails {
 
 /// A session with what was read for it, or why nothing was.
 pub type Loaded = (String, Result<SessionDetails, String>);
+
+/// A session with its prompts, or why there are none.
+pub type LoadedPrompts = (String, Result<Vec<Prompt>, String>);
 
 /// The session to show, and the account the figures belong to.
 #[derive(Debug, Clone, PartialEq)]
@@ -158,49 +217,68 @@ fn read(db: &Path, wanted: &Wanted) -> Result<SessionDetails, String> {
     Ok(details)
 }
 
-/// Reads the selected session, one read at a time.
+/// Reads the selected session, with one read of each kind at a time.
 pub(super) struct Reader {
-    db: PathBuf,
+    paths: Paths,
     asked: Option<Wanted>,
     reply: Option<Receiver<Loaded>>,
+    /// The session and its newest message when its prompts were last read. A
+    /// transcript can be over 100 MB, so it is read again only for a new one.
+    prompts_asked: Option<(String, i64)>,
+    prompts_reply: Option<Receiver<LoadedPrompts>>,
+}
+
+/// The answer on `reply`, which is dropped once it came or its thread ended.
+fn take<T>(reply: &mut Option<Receiver<T>>) -> Option<T> {
+    match reply.as_ref()?.try_recv() {
+        Ok(answer) => {
+            *reply = None;
+            Some(answer)
+        }
+        Err(TryRecvError::Disconnected) => {
+            *reply = None;
+            None
+        }
+        Err(TryRecvError::Empty) => None,
+    }
 }
 
 impl Reader {
-    pub(super) fn new(db: PathBuf) -> Reader {
+    pub(super) fn new(paths: Paths) -> Reader {
         Reader {
-            db,
+            paths,
             asked: None,
             reply: None,
+            prompts_asked: None,
+            prompts_reply: None,
         }
     }
 
     /// Whether a read is on its way.
     pub(super) fn busy(&self) -> bool {
-        self.reply.is_some()
+        self.reply.is_some() || self.prompts_reply.is_some()
     }
 
-    /// Puts a finished read on `app` and starts the next one when the screen
-    /// shows another session or newer data. True when `app` changed.
+    /// Puts the finished reads on `app` and starts the next ones when the
+    /// screen shows another session or newer data. True when `app` changed.
     pub(super) fn poll(&mut self, app: &mut App) -> bool {
         let mut changed = false;
-        if let Some(rx) = &self.reply {
-            match rx.try_recv() {
-                Ok(loaded) => {
-                    app.session = Some(loaded);
-                    self.reply = None;
-                    changed = true;
-                }
-                Err(TryRecvError::Disconnected) => self.reply = None,
-                Err(TryRecvError::Empty) => return false,
-            }
+        if let Some(loaded) = take(&mut self.reply) {
+            app.session = Some(loaded);
+            changed = true;
+        }
+        if let Some(prompts) = take(&mut self.prompts_reply) {
+            app.session_prompts = Some(prompts);
+            changed = true;
         }
         let Some(wanted) = wanted(app) else {
             return changed;
         };
-        if self.asked.as_ref() != Some(&wanted) {
+        self.ask_prompts(app, &wanted.id);
+        if self.reply.is_none() && self.asked.as_ref() != Some(&wanted) {
             self.asked = Some(wanted.clone());
             let (tx, rx) = std::sync::mpsc::channel();
-            let db = self.db.clone();
+            let db = self.paths.db.clone();
             std::thread::spawn(move || {
                 let details = read(&db, &wanted);
                 let _ = tx.send((wanted.id, details));
@@ -208,6 +286,26 @@ impl Reader {
             self.reply = Some(rx);
         }
         changed
+    }
+
+    /// Reads the prompts of session `id` once its figures are there.
+    fn ask_prompts(&mut self, app: &App, id: &str) {
+        let last = match &app.session {
+            Some((of, Ok(d))) if of == id => d.last,
+            _ => return,
+        };
+        let asked = Some((id.to_string(), last));
+        if self.prompts_reply.is_some() || self.prompts_asked == asked {
+            return;
+        }
+        self.prompts_asked = asked;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (paths, id) = (self.paths.clone(), id.to_string());
+        std::thread::spawn(move || {
+            let prompts = crate::conversation::read(&paths, &id).map(|c| prompts_of(&c));
+            let _ = tx.send((id, prompts));
+        });
+        self.prompts_reply = Some(rx);
     }
 }
 
@@ -419,6 +517,132 @@ fn lines(
     out
 }
 
+/// The blank columns between the figures and the prompts beside them.
+const PROMPTS_GAP: u16 = 4;
+/// The fewest columns the prompts need to stand beside the figures.
+const PROMPTS_WIDTH: u16 = 48;
+/// The fewest rows worth giving the prompts under the figures.
+const PROMPTS_ROWS: usize = 4;
+/// A panel this tall keeps a third of its rows for the prompts under the
+/// figures, so a long list of agents and skills leaves them their room.
+const STACKED_ROWS: usize = 24;
+/// The columns of the day, the time and the cost of a prompt.
+const PROMPT_DAY: usize = 7;
+const PROMPT_TIME: usize = 5;
+const PROMPT_COST: usize = 10;
+const PROMPT_METER: usize = 8;
+/// The fewest columns of text a prompt keeps before it gives up its meter.
+const PROMPT_WORDS: usize = 30;
+
+/// The prompts with what each one cost, newest first, in `rows` rows.
+fn prompt_lines(
+    prompts: &[Prompt],
+    spent: &[(i64, f64)],
+    width: usize,
+    rows: usize,
+    pal: &Palette,
+) -> Vec<Line<'static>> {
+    let fg = |ink: Ink| Style::default().fg(pal.color(ink));
+    let quiet = |text: String| Span::styled(text, fg(pal.inactive));
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let costs = prompt_costs(prompts, spent);
+    let dearest = costs.iter().copied().fold(0.0, f64::max);
+    let mut out = vec![Line::from(quiet(format!(
+        "prompts  {}, newest first",
+        prompts.len()
+    )))];
+    let room = rows.saturating_sub(out.len());
+    let shown = if prompts.len() > room {
+        room.saturating_sub(1)
+    } else {
+        prompts.len()
+    };
+    let fixed = PROMPT_DAY + PROMPT_TIME + PROMPT_COST + 2;
+    let metered = width >= fixed + PROMPT_METER + 2 + PROMPT_WORDS;
+    let words = width.saturating_sub(fixed + if metered { PROMPT_METER + 2 } else { 0 });
+    let mut day = String::new();
+    for (prompt, cost) in prompts.iter().zip(&costs).rev().take(shown) {
+        let of = month_day(&date_key(day_of(prompt.at)));
+        let label = if of == day { "" } else { of.as_str() };
+        let mut spans = vec![
+            quiet(format!(
+                "{label:<PROMPT_DAY$}{:<PROMPT_TIME$}",
+                &clock(prompt.at)[..PROMPT_TIME]
+            )),
+            Span::styled(format!("{:>PROMPT_COST$}  ", money(*cost)), bold),
+        ];
+        if metered {
+            let share = if dearest > 0.0 { cost / dearest } else { 0.0 };
+            let on = ((share * PROMPT_METER as f64).round() as usize).min(PROMPT_METER);
+            spans.push(Span::styled(METER.repeat(on), fg(pal.hi)));
+            spans.push(Span::styled(
+                format!("{}  ", METER_THIN.repeat(PROMPT_METER - on)),
+                fg(pal.track),
+            ));
+        }
+        spans.push(Span::raw(fit(&prompt.text, words)));
+        out.push(Line::from(spans));
+        day = of;
+    }
+    if shown < prompts.len() {
+        out.push(Line::from(quiet(format!("{} more", prompts.len() - shown))));
+    }
+    out
+}
+
+/// The prompts of session `id`, or one line that says why there are none.
+fn prompts_or_note(
+    app: &App,
+    id: &str,
+    d: &SessionDetails,
+    width: usize,
+    rows: usize,
+    pal: &Palette,
+) -> Vec<Line<'static>> {
+    let note = |text: &str| vec![Line::from(frame::dim(pal, fit(text, width)))];
+    match app.session_prompts.as_ref().filter(|(of, _)| of == id) {
+        Some((_, Ok(prompts))) => prompt_lines(prompts, &d.spent, width, rows, pal),
+        Some((_, Err(why))) => note(why),
+        None => note("Reading the prompts..."),
+    }
+}
+
+/// Draws the figures with the prompts beside them, or under them in a panel
+/// too narrow for both.
+fn render_session(
+    screen: &mut Frame,
+    inner: Rect,
+    app: &App,
+    (id, d): (&str, &SessionDetails),
+    now: i64,
+    pal: &Palette,
+) {
+    let figures = TABLE_WIDTH as u16;
+    let rows = usize::from(inner.height);
+    if inner.width >= figures + PROMPTS_GAP + PROMPTS_WIDTH {
+        let [left, _, right] = Layout::horizontal([
+            Constraint::Length(figures),
+            Constraint::Length(PROMPTS_GAP),
+            Constraint::Min(PROMPTS_WIDTH),
+        ])
+        .areas(inner);
+        let text = lines(d, now, left.width.into(), rows, pal);
+        screen.render_widget(Paragraph::new(text), left);
+        let text = prompts_or_note(app, id, d, right.width.into(), rows, pal);
+        screen.render_widget(Paragraph::new(text), right);
+        return;
+    }
+    let width = usize::from(inner.width);
+    let kept = if rows >= STACKED_ROWS { rows / 3 } else { 0 };
+    let mut text = lines(d, now, width, rows - kept, pal);
+    let left = rows.saturating_sub(text.len() + 1);
+    if left >= PROMPTS_ROWS {
+        text.push(Line::default());
+        text.extend(prompts_or_note(app, id, d, width, left, pal));
+    }
+    screen.render_widget(Paragraph::new(text), inner);
+}
+
 pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &Palette) {
     let id = app.selected_session();
     let loaded = app
@@ -443,14 +667,17 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
     }
     let block = frame::panel(pal, area, "Session details", notes, false);
     let inner = block.inner(area);
-    let text = match (&id, loaded) {
-        (_, Some(Ok(d))) => lines(d, now, inner.width.into(), inner.height.into(), pal),
-        (_, Some(Err(why))) => vec![Line::from(frame::dim(pal, why.clone()))],
-        (Some(_), None) => vec![Line::from(frame::dim(pal, "Reading the session..."))],
-        (None, None) => vec![Line::from(frame::dim(pal, "No session to show."))],
+    screen.render_widget(block, area);
+    let note = match (&id, loaded) {
+        (Some(id), Some(Ok(d))) => {
+            return render_session(screen, inner, app, (id, d), now, pal);
+        }
+        (_, Some(Err(why))) => why.clone(),
+        (Some(_), None) => "Reading the session...".to_string(),
+        (None, _) => "No session to show.".to_string(),
     };
-    let text = Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: false });
-    screen.render_widget(text.block(block), area);
+    let text = Paragraph::new(Line::from(frame::dim(pal, note)));
+    screen.render_widget(text.wrap(ratatui::widgets::Wrap { trim: false }), inner);
 }
 
 #[cfg(test)]
@@ -571,6 +798,102 @@ mod tests {
         }
     }
 
+    fn prompt(at: i64, text: &str) -> Prompt {
+        Prompt {
+            at,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_prompt_costs_the_messages_until_the_next_one() {
+        let prompts = [prompt(10, "a"), prompt(20, "b"), prompt(30, "c")];
+        let spent = [(5, 9.0), (10, 1.0), (19, 2.0), (20, 4.0), (40, 8.0)];
+
+        assert_eq!(prompt_costs(&prompts, &spent), [3.0, 4.0, 8.0]);
+        assert_eq!(prompt_costs(&prompts, &[]), [0.0, 0.0, 0.0]);
+        assert!(prompt_costs(&[], &spent).is_empty());
+    }
+
+    #[test]
+    fn the_prompts_are_what_the_user_wrote_each_on_one_line() {
+        let said = |speaker, text: &str| crate::conversation::Entry {
+            at: NOW,
+            speaker,
+            text: text.into(),
+            image: None,
+        };
+        let conversation = Conversation {
+            agent: "Claude".into(),
+            entries: vec![
+                said(Speaker::You, "fix\n\n  this"),
+                said(Speaker::You, IMAGE_LABEL),
+                said(Speaker::You, "[Request interrupted by user for tool use]"),
+                said(Speaker::Agent, "done"),
+                said(Speaker::Tool, "Bash  ls"),
+            ],
+        };
+
+        assert_eq!(prompts_of(&conversation), [prompt(NOW, "fix this")]);
+    }
+
+    #[test]
+    fn the_prompts_run_newest_first_and_stay_in_their_room() {
+        let prompts: Vec<Prompt> = (0..20)
+            .map(|i| {
+                prompt(
+                    NOW + i * MINUTE,
+                    &format!("question {i} {}", "word ".repeat(40)),
+                )
+            })
+            .collect();
+        let spent = [(NOW, 2.0), (NOW + 19 * MINUTE, 1.0)];
+        let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
+
+        for (width, rows) in [(40, 5), (60, 10), (120, 40)] {
+            let text = prompt_lines(&prompts, &spent, width, rows, &pal);
+            let text: Vec<String> = text.iter().map(ToString::to_string).collect();
+            assert!(text.len() <= rows, "{text:?}");
+            assert!(text.iter().all(|r| r.chars().count() <= width), "{text:?}");
+            assert!(text[1].contains("$1.00") && text[1].contains("question 19"));
+            assert_eq!(text.last().unwrap().ends_with(" more"), rows < 21);
+        }
+    }
+
+    #[test]
+    fn a_wide_panel_puts_the_prompts_beside_the_figures_and_a_narrow_one_under_them() {
+        let events = [event(NOW - 60, "opus", 3.0)];
+        let mut app = App::new(crate::query::Range::All);
+        let live = Default::default();
+        app.data = Some(crate::tui::data::Data::build(
+            &events, live, NOW, app.range, "",
+        ));
+        app.layout = Layout::parse("A=session.list,session.details").unwrap();
+        let details = SessionDetails::of(&events).unwrap();
+        app.session = Some(("one".into(), Ok(details)));
+        let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
+        let screen = |app: &App, width| {
+            let backend = ratatui::backend::TestBackend::new(width, 30);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| render(f, f.area(), app, NOW, &pal))
+                .unwrap();
+            format!("{}", terminal.backend())
+        };
+
+        let reading = screen(&app, 140);
+        app.session_prompts = Some(("one".into(), Ok(vec![prompt(NOW - 90, "fix it")])));
+        let (wide, narrow) = (screen(&app, 140), screen(&app, 70));
+
+        assert!(reading.contains("Reading the prompts"), "{reading}");
+        let row_of = |screen: &str, text: &str| screen.lines().position(|l| l.contains(text));
+        assert!(row_of(&wide, "fix it") < row_of(&wide, "cost "), "{wide}");
+        assert!(
+            row_of(&narrow, "fix it") > row_of(&narrow, "opus"),
+            "{narrow}"
+        );
+    }
+
     fn wait_for(reader: &mut Reader, app: &mut App) {
         const TRIES: usize = 500;
         for _ in 0..TRIES {
@@ -586,7 +909,9 @@ mod tests {
     fn the_reader_loads_the_selected_session_with_the_agents_it_called() {
         // Arrange
         let dir = crate::util::scratch_dir("session-details");
-        let db = dir.join("usage.db");
+        let mut paths = Paths::from_home(&dir);
+        paths.db = dir.join("usage.db");
+        let db = paths.db.clone();
         let conn = crate::db::open_db(&db).unwrap();
         crate::db::upsert_usage_event(&conn, &event(NOW - 60, "claude-opus-5", 0.0)).unwrap();
         for id in ["1", "2"] {
@@ -603,12 +928,13 @@ mod tests {
         let live = crate::query::load_live(&conn, NOW, Default::default()).unwrap();
         let mut app = App::new(crate::query::Range::All);
         app.data = Some(crate::tui::data::Data::build(&[], live, NOW, app.range, ""));
-        let mut reader = Reader::new(db);
+        let mut reader = Reader::new(paths);
 
         // Act
         app.layout = Layout::parse("A=live").unwrap();
         let without_the_panel = (reader.poll(&mut app), reader.busy());
         app.layout = Layout::parse("A=live,session.details").unwrap();
+        wait_for(&mut reader, &mut app);
         wait_for(&mut reader, &mut app);
         let _ = std::fs::remove_dir_all(&dir);
 
@@ -616,8 +942,10 @@ mod tests {
         assert_eq!(without_the_panel, (false, false));
         assert!(
             !reader.poll(&mut app) && !reader.busy(),
-            "one read is enough"
+            "one read of each kind is enough"
         );
+        let (of, prompts) = app.session_prompts.unwrap();
+        assert!(of == "one" && prompts.is_err(), "there is no transcript");
         let (id, details) = app.session.unwrap();
         let details = details.unwrap();
         assert_eq!((id.as_str(), details.messages), ("one", 1));

@@ -130,7 +130,7 @@ impl PanelId {
             PanelId::Burnup => "how much of a limit is used over its period, with a projection",
             PanelId::Hourly => "cost per hour over the last 24 hours as a chart, with the total",
             PanelId::SessionList => "active sessions first, then the others, with their totals",
-            PanelId::Session => "the figures of the session selected in another panel",
+            PanelId::Session => "the figures and prompts of the session selected in another panel",
             PanelId::Conversation => "the last messages of the session selected in another panel",
             PanelId::SpendTotal => "total cost per day as a chart, always this view",
             PanelId::SpendModel => "cost per model per day as a chart, always this view",
@@ -319,18 +319,12 @@ impl Default for Layout {
                 ],
             )
         };
-        // Every session, with the selected one beside the list: its figures, then
-        // its last messages.
+        // Every session, with the figures and the prompts of the selected one
+        // beside the list.
         let sessions = Tab {
-            rows: Some(vec![3]),
-            ..tab(
-                "Sessions",
-                &[
-                    PanelId::SessionList,
-                    PanelId::Session,
-                    PanelId::Conversation,
-                ],
-            )
+            rows: Some(vec![2]),
+            wide: vec![PanelId::Session],
+            ..tab("Sessions", &[PanelId::SessionList, PanelId::Session])
         };
         Layout {
             tabs: vec![charts, history, breakdown, sessions],
@@ -668,7 +662,7 @@ mod tests {
         assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details,session.conversation|";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,breakdown.tools:2|breakdown.agents,breakdown.projects,breakdown.skills|models;Sessions=session.list,session.details:2|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

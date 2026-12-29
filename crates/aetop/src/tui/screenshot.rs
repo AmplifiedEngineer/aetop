@@ -15,7 +15,6 @@ use super::reader::Reader;
 use super::sample;
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
-use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{live_view, Range, WeekStart};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -187,31 +186,27 @@ fn sessions(app: &mut App) {
         d
     });
     app.session = details.map(|d| (id.clone(), Ok(d)));
-    let said = |after: i64, speaker, text: &str| Entry {
-        at: NOW - 600 + after,
-        speaker,
-        text: text.into(),
-        image: None,
-    };
-    let conversation = Conversation {
-        agent: "Claude".into(),
-        entries: vec![
-            said(0, Speaker::You, "Why does the nightly import fail?"),
-            said(
-                60,
-                Speaker::Agent,
-                "The import reads the file **before** the upload ends.\n\n- It checks the name only.\n- A partial file has the same name.\n\nWrite to a temporary name, then rename it.",
-            ),
-            said(120, Speaker::You, "Do that, and add a test."),
-            said(
-                300,
-                Speaker::Agent,
-                "Done. The test uploads a partial file and the import skips it.",
-            ),
-        ],
-    };
-    let reader = super::reader::Reader::showing(&id, conversation, app.area);
-    super::preview::show(app, reader);
+    // One prompt before each part of the session's messages.
+    let texts = [
+        "Why does the nightly import fail?",
+        "Write to a temporary name, then rename it. Add a test.",
+        "The test is slow. Can it use a smaller file?",
+        "Review the change before I merge it.",
+        "Commit it and open a pull request.",
+    ];
+    let (first, last) = events
+        .iter()
+        .map(|e| e.timestamp)
+        .fold((NOW, 0), |(a, b), at| (a.min(at), b.max(at)));
+    let step = (last - first) / texts.len() as i64;
+    let prompts: Vec<_> = (0..)
+        .zip(texts)
+        .map(|(i, text)| super::session_details::Prompt {
+            at: first + i * step,
+            text: text.into(),
+        })
+        .collect();
+    app.session_prompts = Some((id, Ok(prompts)));
 }
 
 fn help(app: &mut App) {
@@ -271,7 +266,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "sessions",
-        label: "AE Agent Budget Dashboard Sessions tab: the active sessions, then the earlier ones, beside the details of the selected one",
+        label: "AE Agent Budget Dashboard Sessions tab: the active sessions, then the earlier ones, beside the figures and the prompts of the selected one",
         setup: sessions,
         reading: false,
     },
