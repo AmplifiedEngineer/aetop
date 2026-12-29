@@ -35,6 +35,8 @@ const AXIS: u16 = 6;
 const GAUGE_ROWS: u16 = 3;
 const GAUGE_GAP: u16 = 4;
 const TABLE_ROWS: u16 = 8;
+/// The fewest rows for tips: the heading and one tip.
+const TIPS_ROWS: u16 = 4;
 const TABLE_GAP: u16 = 3;
 /// The columns of the name and of the figure of a table row.
 const NAME: usize = 13;
@@ -597,33 +599,12 @@ pub(super) fn render(
     const HEADING_ROWS: u16 = 3;
     const GAPS: u16 = 4;
     let activity = loaded.and_then(|a| a.as_ref().ok());
+    // The sizes come from the panel alone, so a part never moves when another
+    // session is selected.
     let fixed = HEADING_ROWS + CHART_FRAME + GAUGE_ROWS + TABLE_ROWS + GAPS;
-    let prompts_rows = PROMPTS_ROWS as u16;
-    let free = inner.height.saturating_sub(fixed + prompts_rows);
-    let tips = d.insights.as_ref().map_or_else(Vec::new, |i| {
-        let lines = |rows: u16| {
-            let room = rows.saturating_sub(*CHART_ROWS.start() + 1);
-            session_insights::lines(i, now, inner.width.into(), room.into(), pal)
-        };
-        let beside_prompts = lines(free);
-        if beside_prompts.is_empty() {
-            lines(free + prompts_rows)
-        } else {
-            beside_prompts
-        }
-    });
-    let tips_rows = tips.len() as u16;
-    let tips_gap = tips_rows.min(1);
-    // A small screen has room for a tip or for the prompts.
-    let crowded = tips_rows + tips_gap + *CHART_ROWS.start() > free;
-    let (prompts_rows, free) = if crowded && tips_rows > 0 {
-        (0, free + prompts_rows)
-    } else {
-        (prompts_rows, free)
-    };
-    let free = free.saturating_sub(tips_rows + tips_gap);
-    let chart = (free / 2).clamp(*CHART_ROWS.start(), *CHART_ROWS.end());
-    let [head, _, context, _, bars, _, tables, _, insights, _, prompts] = Layout::vertical([
+    let spare = inner.height.saturating_sub(fixed + PROMPTS_ROWS as u16);
+    let chart = (spare / 2).clamp(*CHART_ROWS.start(), *CHART_ROWS.end());
+    let [head, _, context, _, bars, _, tables, _, below] = Layout::vertical([
         Constraint::Length(HEADING_ROWS),
         Constraint::Length(1),
         Constraint::Length(CHART_FRAME + chart),
@@ -632,11 +613,14 @@ pub(super) fn render(
         Constraint::Length(1),
         Constraint::Length(TABLE_ROWS),
         Constraint::Length(1),
-        Constraint::Length(tips_rows),
-        Constraint::Length(tips_gap),
-        Constraint::Min(prompts_rows),
+        Constraint::Min(0),
     ])
     .areas(inner);
+    let (prompts, tips_area) = prompts_and_tips(below);
+    let tips = |area: Rect| {
+        let lines = |i| session_insights::lines(i, now, area.width.into(), area.height.into(), pal);
+        d.insights.as_ref().map_or_else(Vec::new, lines)
+    };
     let mut put = |text: Vec<Line<'static>>, area: Rect| {
         screen.render_widget(Paragraph::new(text), area);
     };
@@ -667,9 +651,41 @@ pub(super) fn render(
     put(when_table(d, days.width.into(), pal), days);
     put(paid_table(d, paid.width.into(), pal), paid);
     put(models_table(d, activity, models.width.into(), pal), models);
-    put(tips, insights);
-    let text = prompts_or_note(loaded, d, prompts.width.into(), prompts.height.into(), pal);
-    put(text, prompts);
+    let (replaced, prompts) = match tips_area {
+        // Without tips the prompts take their rows too.
+        Some(area) => {
+            let tips = tips(area);
+            let prompts = if tips.is_empty() { below } else { prompts };
+            put(tips, area);
+            (false, prompts)
+        }
+        None => {
+            let tips = tips(below);
+            let shown = !tips.is_empty();
+            put(tips, below);
+            (shown, below)
+        }
+    };
+    if !replaced {
+        let text = prompts_or_note(loaded, d, prompts.width.into(), prompts.height.into(), pal);
+        put(text, prompts);
+    }
+}
+
+/// The rows of the prompts and, under them, of the tips. A small panel has no
+/// rows for both, and a tip then takes the place of the prompts.
+fn prompts_and_tips(below: Rect) -> (Rect, Option<Rect>) {
+    let least = PROMPTS_ROWS as u16;
+    if below.height < least + 1 + TIPS_ROWS {
+        return (below, None);
+    }
+    let [prompts, _, tips] = Layout::vertical([
+        Constraint::Length((below.height / 3).max(least)),
+        Constraint::Length(1),
+        Constraint::Min(TIPS_ROWS),
+    ])
+    .areas(below);
+    (prompts, Some(tips))
 }
 
 #[cfg(test)]
@@ -975,16 +991,16 @@ mod tests {
             ..Activity::default()
         });
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
-        let screen = |height| {
+        let screen = |d: &SessionDetails, height| {
             let backend = ratatui::backend::TestBackend::new(110, height);
             let mut terminal = ratatui::Terminal::new(backend).unwrap();
             terminal
-                .draw(|f| render(f, f.area(), &d, Some(&activity), NOW, true, &pal))
+                .draw(|f| render(f, f.area(), d, Some(&activity), NOW, true, &pal))
                 .unwrap();
             format!("{}", terminal.backend())
         };
 
-        let (tall, short) = (screen(50), screen(MIN_HEIGHT));
+        let (tall, short) = (screen(&d, 50), screen(&d, MIN_HEIGHT));
 
         assert!(
             tall.contains("second tip") && tall.contains("fix it"),
@@ -995,5 +1011,17 @@ mod tests {
             "{short}"
         );
         assert!(short.contains("Context now") && short.contains("What you paid for"));
+
+        // Selecting a session without tips moves nothing.
+        d.insights = None;
+        let row = |text: &str, part: &str| text.lines().position(|l| l.contains(part));
+        for (height, with_tips) in [(50, tall), (MIN_HEIGHT, short)] {
+            let without = screen(&d, height);
+            for part in ["Context now", "What you paid for", "Costliest prompts"] {
+                let before = row(&with_tips, part);
+                assert!(before.is_none() || before == row(&without, part), "{part}");
+            }
+            assert!(without.contains("fix it"), "{without}");
+        }
     }
 }

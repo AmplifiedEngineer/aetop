@@ -38,8 +38,8 @@ Session details shows the whole life of that session, also when it started befor
 - **Cost by day**, or by hour for a session of one day.
 - **What you paid for** splits the cost. `cache writes` is new context, `rereading` is context the cache already held, and `answers` is what the agent wrote. A warning counts the breaks of an hour or more after which the agent wrote the cache again, and what that cost.
 - **Models**, with the agents, skills and tools the session used.
-- **Insights** gives up to four tips on how to spend less, see [Insights](#insights).
 - **Costliest prompts** lists your prompts, dearest first. The cost of a prompt is every message from it until your next prompt, with the agents it started.
+- **Insights** gives up to four tips on how to spend less, see [Insights](#insights).
 
 The live sessions are read ahead in the background, a few at a time, so their details are ready when you select them. Another session shows its figures first and its transcript a moment later.
 
