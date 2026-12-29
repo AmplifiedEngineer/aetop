@@ -17,7 +17,7 @@ use super::sort::{
     self, cost_change, group_rows, group_tokens, pair_rows, session_day_rows, session_list_rows,
     session_rows, Panel, Sort,
 };
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use super::view::{visible_rows, window_start};
 use crate::aggregate::date_key;
 use crate::period::Change;

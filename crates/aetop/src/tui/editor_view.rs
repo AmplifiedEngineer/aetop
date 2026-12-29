@@ -11,7 +11,7 @@ use super::editor::Editor;
 use super::frame;
 use super::icon::{Cue, Icon};
 use super::layout::PanelId;
-use super::theme::Palette;
+use super::theme::{Palette, PaletteExt};
 use super::view::Hidden;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};

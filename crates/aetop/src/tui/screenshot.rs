@@ -14,7 +14,7 @@ use super::data::{Data, LimitsView};
 use super::reader::Reader;
 use super::sample;
 use super::session_details::{Activity, Prompt, SessionDetails};
-use super::theme::{ColorDepth, Theme};
+use super::theme::{ColorDepth, PaletteExt, Theme};
 use super::view::render;
 use crate::query::{live_view, Range, WeekStart};
 use ratatui::backend::TestBackend;

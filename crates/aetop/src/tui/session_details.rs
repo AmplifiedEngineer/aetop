@@ -14,7 +14,7 @@ use super::fmt::{compact, fit, money, month_day, percent};
 use super::frame;
 use super::panels::{age, short_model, METER, METER_THIN};
 use super::session_charts;
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Mark, Marked, Speaker, IMAGE_LABEL};
 use crate::price_table::CostParts;

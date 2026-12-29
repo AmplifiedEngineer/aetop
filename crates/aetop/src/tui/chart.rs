@@ -14,7 +14,7 @@
 use super::data::{DayPoint, Slots};
 use super::fmt::{axis_money_for_step, axis_tokens, compact, fit, money, WEEKDAYS};
 use super::scale::{Axis, ROW_EIGHTHS};
-use super::theme::{Ink, Palette, SERIES};
+use super::theme::{Ink, Palette, PaletteExt, SERIES};
 use crate::aggregate::date_key;
 use crate::query::weekday;
 use ratatui::buffer::Buffer;

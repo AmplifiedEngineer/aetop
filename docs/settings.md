@@ -9,7 +9,7 @@ Read and change them with `aetop config get|set|list`, for example `aetop config
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `usage.theme` | `default` | `default`, `spectrum`, `safe` (colors that stay apart with color blindness), `dark`, `light`, `mono` |
+| `usage.theme` | `default` | `default`, `spectrum`, `safe` (colors that stay apart with color blindness), `dark`, `light` (white panels on a gray page), `mono` |
 | `usage.maskAccount` | `true` | true or false |
 | `usage.weekStart` | `monday` | `monday`, `sunday`, `saturday` |
 | `usage.timeZone` | `local` | `local`, `utc` |

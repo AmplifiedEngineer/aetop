@@ -9,7 +9,7 @@
 //! open, and draws it instead of the panels.
 
 use super::fmt::fit;
-use super::theme::Palette;
+use super::theme::{Palette, PaletteExt};
 use crate::query::{clock, short_id};
 use crate::session_view::{age, tokens, Record, State};
 use crate::tz::Zone;

@@ -48,7 +48,11 @@ pub mod sessions_view;
 mod snapshots;
 pub mod sort;
 mod summary;
-pub use aekit::theme;
+/// The shared themes, with the traits that turn their inks into colors.
+pub mod theme {
+    pub use aekit::theme::*;
+    pub use aekit::tui::{PaletteExt, RgbExt};
+}
 pub mod ui_state;
 pub mod view;
 pub mod worker;
