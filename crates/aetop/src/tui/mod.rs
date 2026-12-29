@@ -43,6 +43,7 @@ pub mod scale;
 mod screenshot;
 mod session_charts;
 pub mod session_details;
+pub mod session_reader;
 pub mod sessions_view;
 #[cfg(test)]
 mod snapshots;
@@ -253,7 +254,7 @@ fn event_loop(
     );
     let mut sessions = SessionsLoop::new(paths.clone());
     let mut reader: Option<reader::Reader> = None;
-    let mut details = session_details::Reader::new(paths.clone());
+    let mut details = session_reader::Reader::new(paths.clone());
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
     let mut drawn_at = 0;

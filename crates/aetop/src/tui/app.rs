@@ -217,9 +217,9 @@ pub struct App {
     /// A line that replaces the footer hints until the next key.
     pub note: Option<String>,
     /// The last session read for the Session details panel.
-    pub session: Option<super::session_details::Loaded>,
+    pub session: Option<super::session_reader::Loaded>,
     /// What the transcript of the last session read for that panel shows.
-    pub session_activity: Option<super::session_details::LoadedActivity>,
+    pub session_activity: Option<super::session_reader::LoadedActivity>,
     /// The conversation the Conversation panel shows.
     pub(super) preview: Option<super::preview::Preview>,
 }
