@@ -40,6 +40,8 @@ Session details shows the whole life of that session, also when it started befor
 - **Models**, with the agents, skills and tools the session used.
 - **Costliest prompts** lists your prompts, dearest first. The cost of a prompt is every message from it until your next prompt, with the agents it started.
 
+The live sessions are read ahead in the background, a few at a time, so their details are ready when you select them. Another session shows its figures first and its transcript a moment later.
+
 The charts need a panel of about 94 columns by 32 rows. A smaller panel shows the main figures as text, with the prompts under them.
 
 To see the last messages on the dashboard as well, add the Conversation panel in the [layout editor](#edit-the-layout).

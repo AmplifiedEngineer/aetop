@@ -4,9 +4,7 @@
 //! The Session details panel: the figures of the session selected in the Live
 //! sessions or the Sessions panel, over its whole life and not only the range.
 //! Under them are its prompts, each with what it cost. A large panel draws the
-//! charts of `session_charts` instead. The store and the transcript are read on
-//! threads of their own, so moving through the sessions never waits on the
-//! store, and the figures never wait on a long transcript.
+//! charts of `session_charts` instead. `session_reader` reads what it shows.
 
 use super::app::App;
 use super::burnup::braille_ok;
@@ -19,8 +17,6 @@ use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Mark, Marked, Speaker, IMAGE_LABEL};
 use crate::price_table::CostParts;
 use crate::query::{clock, day_of, short_id};
-use crate::run::Paths;
-use crate::util::store::Connection;
 use crate::UsageEvent;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -28,12 +24,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Duration;
 
-/// How long a read waits on a writer before it gives up.
-const READ_WAIT: Duration = Duration::from_millis(300);
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
@@ -296,152 +287,6 @@ impl SessionDetails {
         let prompt = self.input_tokens + self.cache_write_tokens + self.cache_read_tokens;
         self.cache_read_tokens as f64 / prompt.max(1) as f64
     }
-}
-
-/// A session with what was read for it, or why nothing was.
-pub type Loaded = (String, Result<SessionDetails, String>);
-
-/// A session with what its transcript shows, or why nothing was read.
-pub type LoadedActivity = (String, Result<Activity, String>);
-
-/// The session to show, and the account the figures belong to.
-#[derive(Debug, Clone, PartialEq)]
-struct Wanted {
-    id: String,
-    account: Option<String>,
-    /// The time of the snapshot on the screen, so a new one reads again.
-    at: i64,
-}
-
-fn calls(conn: &Connection, id: &str, kind: crate::ToolKind) -> Result<Vec<(String, u64)>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT name, COUNT(*) FROM tool_invocation_events
-             WHERE session_id = ?1 AND kind = ?2 GROUP BY name ORDER BY COUNT(*) DESC, name",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([id, kind.as_str()], |r| {
-            Ok((r.get(0)?, r.get::<_, i64>(1)?.unsigned_abs()))
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
-}
-
-fn read(db: &Path, wanted: &Wanted) -> Result<SessionDetails, String> {
-    let conn = crate::db::open_read_only(db, READ_WAIT)?;
-    let mut events =
-        crate::db::load_usage_events_of_sessions(&conn, std::slice::from_ref(&wanted.id))?;
-    super::account::keep(&mut events, wanted.account.as_deref());
-    let mut details = SessionDetails::of(&events)
-        .ok_or("This machine does not have the messages of the session.")?;
-    details.agents = calls(&conn, &wanted.id, crate::ToolKind::Agent)?;
-    details.skills = calls(&conn, &wanted.id, crate::ToolKind::Skill)?;
-    Ok(details)
-}
-
-/// Reads the selected session, with one read of each kind at a time.
-pub(super) struct Reader {
-    paths: Paths,
-    asked: Option<Wanted>,
-    reply: Option<Receiver<Loaded>>,
-    /// The session and its newest message when its prompts were last read. A
-    /// transcript can be over 100 MB, so it is read again only for a new one.
-    prompts_asked: Option<(String, i64)>,
-    prompts_reply: Option<Receiver<LoadedActivity>>,
-}
-
-/// The answer on `reply`, which is dropped once it came or its thread ended.
-fn take<T>(reply: &mut Option<Receiver<T>>) -> Option<T> {
-    match reply.as_ref()?.try_recv() {
-        Ok(answer) => {
-            *reply = None;
-            Some(answer)
-        }
-        Err(TryRecvError::Disconnected) => {
-            *reply = None;
-            None
-        }
-        Err(TryRecvError::Empty) => None,
-    }
-}
-
-impl Reader {
-    pub(super) fn new(paths: Paths) -> Reader {
-        Reader {
-            paths,
-            asked: None,
-            reply: None,
-            prompts_asked: None,
-            prompts_reply: None,
-        }
-    }
-
-    /// Whether a read is on its way.
-    pub(super) fn busy(&self) -> bool {
-        self.reply.is_some() || self.prompts_reply.is_some()
-    }
-
-    /// Puts the finished reads on `app` and starts the next ones when the
-    /// screen shows another session or newer data. True when `app` changed.
-    pub(super) fn poll(&mut self, app: &mut App) -> bool {
-        let mut changed = false;
-        if let Some(loaded) = take(&mut self.reply) {
-            app.session = Some(loaded);
-            changed = true;
-        }
-        if let Some(prompts) = take(&mut self.prompts_reply) {
-            app.session_activity = Some(prompts);
-            changed = true;
-        }
-        let Some(wanted) = wanted(app) else {
-            return changed;
-        };
-        self.ask_prompts(app, &wanted.id);
-        if self.reply.is_none() && self.asked.as_ref() != Some(&wanted) {
-            self.asked = Some(wanted.clone());
-            let (tx, rx) = std::sync::mpsc::channel();
-            let db = self.paths.db.clone();
-            std::thread::spawn(move || {
-                let details = read(&db, &wanted);
-                let _ = tx.send((wanted.id, details));
-            });
-            self.reply = Some(rx);
-        }
-        changed
-    }
-
-    /// Reads the prompts of session `id` once its figures are there.
-    fn ask_prompts(&mut self, app: &App, id: &str) {
-        let last = match &app.session {
-            Some((of, Ok(d))) if of == id => d.last,
-            _ => return,
-        };
-        let asked = Some((id.to_string(), last));
-        if self.prompts_reply.is_some() || self.prompts_asked == asked {
-            return;
-        }
-        self.prompts_asked = asked;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (paths, id) = (self.paths.clone(), id.to_string());
-        std::thread::spawn(move || {
-            let activity = crate::conversation::read_marked(&paths, &id).map(|m| Activity::of(&m));
-            let _ = tx.send((id, activity));
-        });
-        self.prompts_reply = Some(rx);
-    }
-}
-
-fn wanted(app: &App) -> Option<Wanted> {
-    if !app.tab_ids().contains(&super::layout::PanelId::Session) {
-        return None;
-    }
-    let data = app.data.as_ref()?;
-    Some(Wanted {
-        id: app.selected_session()?,
-        account: data.accounts.key.clone(),
-        at: data.now,
-    })
 }
 
 /// `3d 8h`, `2h 5m`, `12m`: how long a session went on.
@@ -780,7 +625,6 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
 mod tests {
     use super::*;
     use crate::tui::layout::Layout;
-    use crate::ToolKind;
 
     const NOW: i64 = 1_788_400_000;
 
@@ -1066,64 +910,5 @@ mod tests {
             (vec![3, 9], vec![(7, 50)])
         );
         assert_eq!(Activity::of(&marked).failed, None);
-    }
-
-    fn wait_for(reader: &mut Reader, app: &mut App) {
-        const TRIES: usize = 500;
-        for _ in 0..TRIES {
-            if reader.poll(app) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the session was never read");
-    }
-
-    #[test]
-    fn the_reader_loads_the_selected_session_with_the_agents_it_called() {
-        // Arrange
-        let dir = crate::util::scratch_dir("session-details");
-        let mut paths = Paths::from_home(&dir);
-        paths.db = dir.join("usage.db");
-        let db = paths.db.clone();
-        let conn = crate::db::open_db(&db).unwrap();
-        crate::db::upsert_usage_event(&conn, &event(NOW - 60, "claude-opus-5", 0.0)).unwrap();
-        for id in ["1", "2"] {
-            let call = crate::ToolInvocationEvent {
-                event_id: id.into(),
-                timestamp: NOW - 60,
-                session_id: "one".into(),
-                account: "a".into(),
-                kind: ToolKind::Agent,
-                name: "Explore".into(),
-            };
-            crate::db::insert_tool_event(&conn, &call).unwrap();
-        }
-        let live = crate::query::load_live(&conn, NOW, Default::default()).unwrap();
-        let mut app = App::new(crate::query::Range::All);
-        app.data = Some(crate::tui::data::Data::build(&[], live, NOW, app.range, ""));
-        let mut reader = Reader::new(paths);
-
-        // Act
-        app.layout = Layout::parse("A=live").unwrap();
-        let without_the_panel = (reader.poll(&mut app), reader.busy());
-        app.layout = Layout::parse("A=live,session.details").unwrap();
-        wait_for(&mut reader, &mut app);
-        wait_for(&mut reader, &mut app);
-        let _ = std::fs::remove_dir_all(&dir);
-
-        // Assert
-        assert_eq!(without_the_panel, (false, false));
-        assert!(
-            !reader.poll(&mut app) && !reader.busy(),
-            "one read of each kind is enough"
-        );
-        let (of, activity) = app.session_activity.unwrap();
-        assert!(of == "one" && activity.is_err(), "there is no transcript");
-        let (id, details) = app.session.unwrap();
-        let details = details.unwrap();
-        assert_eq!((id.as_str(), details.messages), ("one", 1));
-        assert_eq!(details.agents, [("Explore".to_string(), 2)]);
-        assert!(details.skills.is_empty());
     }
 }
