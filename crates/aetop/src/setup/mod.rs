@@ -21,6 +21,9 @@ use serde_json::Value;
 use consent::Consent;
 use manifest::Setup;
 
+/// A harness reads its telemetry settings once, when a session starts.
+pub(crate) const RESTART_HINT: &str = "restart each Claude Code or Codex session opened before `aetop setup`: it sends telemetry only after a restart";
+
 /// Everything one harness's setup touches, handed in so a test can point it
 /// at a scratch home with scripted answers.
 pub struct SetupContext<'a, 'p> {

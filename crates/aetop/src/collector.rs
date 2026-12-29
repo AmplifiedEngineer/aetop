@@ -26,6 +26,7 @@ use super::heartbeat::Pulse;
 use super::receiver::{bind, serve, Config, IDLE_POLL};
 use super::run::Paths;
 use super::telemetry_db::{migrate_up, prune, Pruned, Retention};
+use super::telemetry_status::Mode;
 use crate::limits::activity::{keep_alive_while_open, Activity};
 use crate::limits::poller::{Poller, LIMITS_POLL, LIMITS_TICK};
 use crate::limits::source::LimitsSource;
@@ -46,6 +47,12 @@ pub const DEFAULT_PORT: u16 = 47328;
 /// still releasing. It stays under the 1.5 second wait `cc` gives a new
 /// collector to come up.
 const BIND_RETRY: Duration = Duration::from_secs(1);
+
+/// How far back `aetop status` looks for sessions that send no telemetry.
+const SILENT_WINDOW_SECS: i64 = 3_600;
+
+/// A request this new may reach the transcript before its telemetry arrives.
+const SILENT_GRACE_SECS: i64 = 60;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct State {
@@ -282,6 +289,27 @@ pub struct Status {
     /// How telemetry is configured, in words, and the one-line fix if any.
     pub telemetry: String,
     pub telemetry_fix: Option<String>,
+    /// Claude Code sessions active in the last hour that sent no telemetry in
+    /// it. 0 while no collector runs, because then no session can send any.
+    pub silent_sessions: i64,
+}
+
+/// Counts the Claude Code sessions with a transcript request in the window
+/// and no telemetry request in it.
+fn silent_sessions(conn: &crate::util::store::Connection, now: i64) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(DISTINCT u.session_id) FROM usage_events u
+         WHERE u.agent = ?1 AND u.timestamp BETWEEN ?2 AND ?3
+           AND NOT EXISTS (SELECT 1 FROM telemetry_requests t
+                           WHERE t.session_id = u.session_id AND t.timestamp >= ?2)",
+        (
+            super::harness::claude_code::ID,
+            now - SILENT_WINDOW_SECS,
+            now - SILENT_GRACE_SECS,
+        ),
+        |r| r.get(0),
+    )
+    .map_err(|e| format!("failed to count sessions without telemetry: {e}"))
 }
 
 /// The time of the newest stored telemetry event, unix seconds. Opens the
@@ -320,6 +348,7 @@ pub fn status(paths: &Paths, retention: Retention) -> Result<Status, String> {
     let live = state.as_ref().filter(|s| running(s));
     let (mut requests, mut tool_calls, mut api_errors, mut metric_points, mut last_event) =
         (0, 0, 0, 0, None);
+    let mut silent = 0;
     if paths.db.exists() {
         let conn = super::db::open_db(&paths.db)?;
         let count = |table: &str| -> Result<(i64, Option<i64>), String> {
@@ -336,6 +365,9 @@ pub fn status(paths: &Paths, retention: Retention) -> Result<Status, String> {
         let (m, tm) = count("telemetry_metrics")?;
         (requests, tool_calls, api_errors, metric_points) = (r, t, e, m);
         last_event = [tr, tt, te, tm].into_iter().flatten().max();
+        if live.is_some() && matches!(mode, Mode::OnReceiving | Mode::OnRunning) {
+            silent = silent_sessions(&conn, crate::util::time::now_secs())?;
+        }
     }
     Ok(Status {
         running: live.is_some(),
@@ -351,6 +383,7 @@ pub fn status(paths: &Paths, retention: Retention) -> Result<Status, String> {
         last_event,
         telemetry: mode.text().to_string(),
         telemetry_fix: mode.fix().map(str::to_string),
+        silent_sessions: silent,
     })
 }
 
@@ -407,6 +440,13 @@ impl Status {
             ),
             None => "last event: none".to_string(),
         });
+        if self.silent_sessions > 0 {
+            lines.push(format!(
+                "sessions without telemetry: {} Claude Code in the last hour (totals still count them)",
+                self.silent_sessions
+            ));
+            lines.push(format!("fix: {}", super::setup::RESTART_HINT));
+        }
         lines.join("\n")
     }
 }
@@ -1577,6 +1617,60 @@ pub(crate) mod tests {
         );
         let json = serde_json::to_string(&s).unwrap();
         assert!(!text.contains("supersecret") && !json.contains("supersecret"));
+    }
+
+    #[test]
+    fn status_names_the_sessions_that_send_no_telemetry() {
+        use crate::telemetry_db::{insert_request, TelemetryRequest};
+        const NOW: i64 = 1_760_000_000;
+        let recent = NOW - SILENT_GRACE_SECS - 1;
+        let p = paths("collector-status-silent");
+        std::fs::create_dir_all(p.db.parent().unwrap()).unwrap();
+        let conn = crate::db::open_db(&p.db).unwrap();
+        let claude = crate::harness::claude_code::ID;
+        for (session, agent, timestamp) in [
+            ("silent", claude, recent),
+            ("sends", claude, recent),
+            ("stopped-sending", claude, recent),
+            ("just-asked", claude, NOW),
+            ("long-ago", claude, NOW - SILENT_WINDOW_SECS - 1),
+            ("other-agent", crate::harness::codex::ID, recent),
+        ] {
+            let event = crate::UsageEvent {
+                event_id: session.into(),
+                session_id: session.into(),
+                agent: agent.into(),
+                timestamp,
+                ..Default::default()
+            };
+            crate::db::upsert_usage_event(&conn, &event).unwrap();
+        }
+        for (session, timestamp) in [
+            ("sends", recent),
+            ("stopped-sending", NOW - SILENT_WINDOW_SECS - 1),
+        ] {
+            let request = TelemetryRequest {
+                session_id: session.into(),
+                request_id: session.into(),
+                timestamp,
+                ..TelemetryRequest::default()
+            };
+            insert_request(&conn, &request).unwrap();
+        }
+
+        assert_eq!(silent_sessions(&conn, NOW).unwrap(), 2);
+
+        drop(conn);
+        let mut s = status(&p, Retention::default()).unwrap();
+        assert_eq!(s.silent_sessions, 0, "no collector runs");
+        assert!(!s.text(NOW).contains("sessions without telemetry"));
+        s.silent_sessions = 2;
+        let text = s.text(NOW);
+        assert!(
+            text.contains("sessions without telemetry: 2 Claude Code")
+                && text.contains(crate::setup::RESTART_HINT),
+            "{text}"
+        );
     }
 
     #[test]

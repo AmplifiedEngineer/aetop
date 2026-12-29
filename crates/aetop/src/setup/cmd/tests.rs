@@ -551,5 +551,6 @@ fn a_machine_that_cannot_start_the_service_still_finishes_setup() {
     .expect("setup succeeds");
 
     assert!(out.contains("set up claude"), "{out}");
+    assert!(out.contains(crate::setup::RESTART_HINT), "{out}");
     assert!(out.contains("background service"), "{out}");
 }

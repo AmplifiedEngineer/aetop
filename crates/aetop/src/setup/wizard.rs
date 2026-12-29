@@ -294,6 +294,14 @@ impl Wizard {
             lines.push(format!("{}: {text}", part.title));
         }
         lines.extend(self.notes.iter().cloned());
+        let harness_set_up = self
+            .parts
+            .iter()
+            .zip(&self.marks)
+            .any(|(part, mark)| part.id.harness().is_some() && matches!(mark, Mark::Done(_)));
+        if harness_set_up {
+            lines.push(super::RESTART_HINT.to_string());
+        }
         lines.join("\n")
     }
 
@@ -973,6 +981,9 @@ mod tests {
         assert!(!before.contains(UNDO_COMMAND));
         assert!(after.contains(UNDO_COMMAND), "{after}");
         assert_eq!(w.key(KeyCode::Enter), Step::Quit);
+        assert!(w.summary().contains(crate::setup::RESTART_HINT));
+        w.marks[0] = Mark::Skipped;
+        assert!(!w.summary().contains(crate::setup::RESTART_HINT));
     }
 
     #[test]
