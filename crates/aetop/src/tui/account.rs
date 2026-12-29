@@ -3,7 +3,8 @@
 
 //! Which account the view shows. Usage events carry an account key, and the
 //! totals, the chart and the budget panel all read the events of one account,
-//! so a second login does not add to the first one's numbers.
+//! so a second login does not add to the first one's numbers. Codex names no
+//! account, so with one login its events are shown beside those of the login.
 
 use crate::account::UNKNOWN_ACCOUNT;
 use crate::account_store::header_label;
@@ -16,7 +17,7 @@ const ALL_ACCOUNTS: &str = "all accounts";
 /// What the user picked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AccountSel {
-    /// The account of the newest event.
+    /// Every account while at most one has a name, else the newest named one.
     #[default]
     Latest,
     Key(String),
@@ -36,6 +37,9 @@ pub struct AccountsView {
     pub masked: String,
     /// Every account with events as `(key, name)`, newest activity first.
     pub choices: Vec<(String, String)>,
+    /// The account whose plan limits apply: `key`, or the one login shown with
+    /// events that name no account.
+    pub login: Option<String>,
 }
 
 impl AccountsView {
@@ -50,18 +54,25 @@ impl AccountsView {
 }
 
 impl AccountSel {
-    /// The key to show among `choices`. `Latest` skips the `unknown` label
-    /// that Codex events carry, when another account exists.
+    /// The key to show among `choices`, `None` for all of them.
     pub fn resolve(&self, choices: &[(String, String)]) -> Option<String> {
         let has = |k: &str| choices.iter().any(|(c, _)| c == k);
         match self {
             AccountSel::All => None,
             AccountSel::Key(k) if has(k) => Some(k.clone()),
-            _ => choices
-                .iter()
-                .find(|(k, _)| k != UNKNOWN_ACCOUNT)
-                .or(choices.first())
-                .map(|(k, _)| k.clone()),
+            _ if choices.len() == 1 => Some(choices[0].0.clone()),
+            _ => {
+                let mut named = named(choices);
+                let newest = named.next();
+                newest.filter(|_| named.next().is_some())
+            }
+        }
+    }
+
+    fn login(&self, key: Option<&String>, choices: &[(String, String)]) -> Option<String> {
+        match self {
+            AccountSel::All => None,
+            _ => key.cloned().or_else(|| named(choices).next()),
         }
     }
 
@@ -72,21 +83,40 @@ impl AccountSel {
             return self.clone();
         }
         let Some(current) = shown else {
-            return AccountSel::Latest;
+            return self.first(choices);
         };
         match choices.iter().position(|(k, _)| k == current) {
             Some(i) if i + 1 < choices.len() => AccountSel::Key(choices[i + 1].0.clone()),
+            _ if AccountSel::Latest.resolve(choices).is_none() => AccountSel::Latest,
             _ => AccountSel::All,
         }
     }
 
+    /// The first pick after all accounts. When the default shows them all, it
+    /// is the newest account.
+    fn first(&self, choices: &[(String, String)]) -> AccountSel {
+        match (AccountSel::Latest.resolve(choices), choices.first()) {
+            (None, Some((key, _))) => AccountSel::Key(key.clone()),
+            _ => AccountSel::Latest,
+        }
+    }
+
     /// The all accounts key: all, or back to the newest.
-    pub fn toggle_all(&self) -> AccountSel {
+    pub fn toggle_all(&self, choices: &[(String, String)]) -> AccountSel {
+        let default_is_all = AccountSel::Latest.resolve(choices).is_none();
         match self {
-            AccountSel::All => AccountSel::Latest,
+            AccountSel::All => self.first(choices),
+            AccountSel::Latest if default_is_all => self.first(choices),
+            _ if default_is_all => AccountSel::Latest,
             _ => AccountSel::All,
         }
     }
+}
+
+/// The keys of the accounts with a name, newest activity first.
+fn named(choices: &[(String, String)]) -> impl Iterator<Item = String> + '_ {
+    let keys = choices.iter().map(|(k, _)| k);
+    keys.filter(|k| *k != UNKNOWN_ACCOUNT).cloned()
 }
 
 /// Resolves `sel` against the accounts in the store.
@@ -106,6 +136,7 @@ pub fn view(conn: &Connection, sel: &AccountSel) -> Result<AccountsView, String>
         }
     };
     Ok(AccountsView {
+        login: sel.login(key.as_ref(), &choices),
         key,
         shown,
         masked,
@@ -150,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_account_is_the_default_and_unknown_never_wins_it() {
+    fn the_newest_of_several_logins_is_the_default_and_unknown_never_wins_it() {
         assert_eq!(
             AccountSel::Latest.resolve(&choices()).as_deref(),
             Some("work")
@@ -162,9 +193,30 @@ mod tests {
         );
         let lead_unknown = [choices()[2].clone(), choices()[1].clone()];
         assert_eq!(
-            AccountSel::Latest.resolve(&lead_unknown).as_deref(),
-            Some("home")
+            AccountSel::Latest.resolve(&lead_unknown),
+            None,
+            "one login and Codex are shown together"
         );
+        let login = |sel: AccountSel| sel.login(None, &lead_unknown);
+        assert_eq!(login(AccountSel::Latest).as_deref(), Some("home"));
+        assert_eq!(login(AccountSel::All), None);
+    }
+
+    #[test]
+    fn with_one_login_and_codex_the_cycle_and_the_all_key_reach_every_view() {
+        let c = [choices()[2].clone(), choices()[1].clone()];
+        let mut sel = AccountSel::Latest;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let shown = sel.resolve(&c);
+            sel = sel.next(shown.as_deref(), &c);
+            seen.push(shown);
+        }
+        let key = |k: &str| Some(k.to_string());
+        assert_eq!(seen, [None, key("unknown"), key("home"), None]);
+        let one = AccountSel::Latest.toggle_all(&c);
+        assert_eq!(one, AccountSel::Key("unknown".into()));
+        assert_eq!(one.toggle_all(&c), AccountSel::Latest);
     }
 
     #[test]
@@ -212,9 +264,12 @@ mod tests {
 
     #[test]
     fn the_all_key_toggles_between_all_and_the_newest() {
-        assert_eq!(AccountSel::Latest.toggle_all(), AccountSel::All);
-        assert_eq!(AccountSel::Key("home".into()).toggle_all(), AccountSel::All);
-        assert_eq!(AccountSel::All.toggle_all(), AccountSel::Latest);
+        assert_eq!(AccountSel::Latest.toggle_all(&choices()), AccountSel::All);
+        assert_eq!(
+            AccountSel::Key("home".into()).toggle_all(&choices()),
+            AccountSel::All
+        );
+        assert_eq!(AccountSel::All.toggle_all(&choices()), AccountSel::Latest);
     }
 
     #[test]

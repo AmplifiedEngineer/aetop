@@ -1082,7 +1082,7 @@ impl App {
             Cmd::Account => {
                 let (shown, choices) = self.accounts_shown();
                 let next = if code == KeyCode::Char('U') {
-                    self.account.toggle_all()
+                    self.account.toggle_all(&choices)
                 } else {
                     self.account.next(shown.as_deref(), &choices)
                 };
