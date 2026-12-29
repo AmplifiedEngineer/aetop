@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The fake server is shared; this file only needs the settings store.
+#[path = "support/sqlite_fake.rs"]
+mod sqlite_fake;
 #[allow(dead_code)]
 mod support;
 
@@ -68,13 +70,15 @@ fn pb(
             .then(|| token.map(str::to_string))
             .flatten()
     };
-    let no_transport = |_: &str, _| Err("settings commands build no transport".to_string());
+    let transports = |_: &str, _| {
+        Ok(Box::new(sqlite_fake::SqliteFake::new()) as Box<dyn aetop_sync::transport::Transport>)
+    };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut input = Cursor::new(stdin.as_bytes().to_vec());
     let mut ctx = Context {
         data_dir: dir.to_path_buf(),
         settings: store,
-        transports: &no_transport,
+        transports: &transports,
         env: &env,
         now: &|| NOW,
         input: &mut input,

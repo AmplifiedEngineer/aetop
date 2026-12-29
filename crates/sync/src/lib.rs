@@ -8,6 +8,7 @@
 
 pub mod cli;
 pub mod local_schema;
+pub mod names;
 pub mod privacy;
 pub mod pull;
 pub mod purge;

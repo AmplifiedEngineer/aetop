@@ -108,6 +108,7 @@ fn snapshot(conn: &crate::util::store::Connection, paths: &Paths, query: &Query)
             if let Some(name) = this_machine_name(conn) {
                 d.machines.name_local(&name);
             }
+            d.sync = crate::sync_cmd::last_run(conn, &paths.home);
             // A limits failure never hides the rest of the view.
             if let Ok(l) = data::load_limits(conn, paths, query.0, d.accounts.key.as_deref(), d.now)
             {

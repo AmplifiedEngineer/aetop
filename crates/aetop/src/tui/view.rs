@@ -24,6 +24,7 @@ use crate::aggregate::date_key;
 use crate::period::{elapsed_text, Comparison, Span as TimeSpan};
 use crate::query::{clock, day_of, Range};
 use crate::telemetry_status::Mode;
+use aetop_sync::sync_cmd::LastRun;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -617,9 +618,42 @@ fn refresh_status(app: &App, pal: &Palette, area_width: u16) -> Line<'static> {
         let text = format!("{}{}   ", app.icon.mark(cue), mode.footer());
         spans.push(Span::styled(text, ink(color)));
     }
+    if let Some(run) = d.sync.as_ref().filter(|_| area_width >= TELEMETRY_WIDTH) {
+        let (cue, color) = match (&run.problem, run.success) {
+            (Some(_), _) => (Cue::Watch, pal.warn),
+            (None, Some(_)) => (Cue::Fine, pal.live),
+            (None, None) => (Cue::Unknown, pal.inactive),
+        };
+        let text = format!("{}sync: {}   ", app.icon.mark(cue), sync_word(run, d.now));
+        spans.push(Span::styled(text, ink(color)));
+    }
     let text = format!("updated {} {} ", clock(d.now), crate::tz::short(d.now));
     spans.push(Span::styled(text, ink(pal.inactive)));
     Line::from(spans)
+}
+
+fn sync_word(run: &LastRun, now: i64) -> String {
+    match (&run.problem, run.success) {
+        (Some(_), _) => "failed".to_string(),
+        (None, Some(at)) => format!("{} ago", panels::age(now - at)),
+        (None, None) => "not yet".to_string(),
+    }
+}
+
+/// The sync line of the details: when it last worked, and why it fails now.
+fn sync_note(run: &LastRun, now: i64) -> String {
+    let worked = run
+        .success
+        .map(|at| format!("{} ago", panels::age(now - at)));
+    match (&run.problem, worked) {
+        (None, None) => "Sync is on and has not run yet".to_string(),
+        (None, Some(ago)) => format!("Sync worked {ago}"),
+        (Some(why), worked) => format!(
+            "Sync failed: {} (last worked: {})",
+            why.replace(char::is_control, " "),
+            worked.as_deref().unwrap_or("never")
+        ),
+    }
 }
 
 /// `Aug 31`, the date of a day number without its year.
@@ -876,6 +910,8 @@ const BUDGET_MIN: usize = 44;
 /// comparison with the previous period and the budget.
 struct Details {
     top: Line<'static>,
+    /// How sync goes, None while it is off.
+    sync: Option<Line<'static>>,
     /// Cost, tokens and messages.
     left: Vec<Line<'static>>,
     /// The budget, drawn beside the metrics when `split` is set and under
@@ -896,18 +932,29 @@ impl Details {
         let room = split.map_or(width, |side| width - side - COLUMN_GAP);
         Details {
             top: context_row(d, pal, width),
+            sync: d.sync.as_ref().map(|run| {
+                let ink = if run.problem.is_some() {
+                    pal.warn
+                } else {
+                    pal.inactive
+                };
+                let text = fit(&sync_note(run, d.now), width);
+                Line::styled(text, Style::default().fg(pal.color(ink)))
+            }),
             left,
             right: budget::lines(d, pal, app.icon, room),
             split,
         }
     }
 
-    /// The rows it takes: the first line, whose usage it is, and the columns.
+    /// The rows it takes: the first line, whose usage it is, sync and the
+    /// columns.
     fn rows(&self) -> usize {
-        3 + match self.split {
-            Some(_) => self.left.len().max(self.right.len()),
-            None => self.left.len() + self.right.len(),
-        }
+        3 + usize::from(self.sync.is_some())
+            + match self.split {
+                Some(_) => self.left.len().max(self.right.len()),
+                None => self.left.len() + self.right.len(),
+            }
     }
 }
 
@@ -931,9 +978,10 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
         keys: &[("any key", "closes")],
     };
     let content = super::frame::open(frame, area, pal, &window);
-    let [top, zone, _, rest] = Layout::vertical([
+    let [top, zone, sync, _, rest] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
+        Constraint::Length(u16::from(details.sync.is_some())),
         Constraint::Length(1),
         Constraint::Min(0),
     ])
@@ -941,6 +989,9 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
     frame.render_widget(Paragraph::new(details.top), top);
     let whose = Line::from(super::frame::dim(pal, zone_note(app)));
     frame.render_widget(Paragraph::new(whose), zone);
+    if let Some(line) = details.sync {
+        frame.render_widget(Paragraph::new(line), sync);
+    }
     let Some(side) = details.split else {
         let mut lines = details.left;
         lines.extend(details.right);
@@ -1347,6 +1398,43 @@ mod tests {
         assert!(!screen(&app, 80, 24).contains("telemetry:"));
         app.telemetry = Some(Mode::OnRunning);
         assert!(screen(&app, 150, 30).contains("telemetry: on, collector running"));
+    }
+
+    fn sync_app(run: Option<LastRun>) -> App {
+        let mut app = app_with(&[event("opus", "alpha", 2.0)]);
+        app.telemetry = Some(crate::telemetry_status::Mode::OnReceiving);
+        app.data.as_mut().unwrap().sync = run;
+        app
+    }
+
+    #[test]
+    fn the_footer_says_how_sync_goes_only_while_it_is_on() {
+        let now = sync_app(None).data.unwrap().now;
+        let worked = LastRun {
+            success: Some(now - 300),
+            problem: None,
+        };
+        let failed = LastRun {
+            problem: Some("no token".into()),
+            ..worked.clone()
+        };
+        assert!(!screen(&sync_app(None), 150, 30).contains("sync:"));
+        let ran = screen(&sync_app(Some(worked)), TELEMETRY_WIDTH, 30);
+        assert!(ran.contains("sync: 5m ago"), "{ran}");
+        assert!(ran.contains("updated 01:46:40 UTC"), "{ran}");
+        assert!(screen(&sync_app(Some(failed)), 150, 30).contains("sync: failed"));
+    }
+
+    #[test]
+    fn the_details_name_the_last_sync_and_its_error() {
+        let mut app = sync_app(Some(LastRun {
+            success: None,
+            problem: Some("no token\u{1b}".into()),
+        }));
+        app.details = true;
+        let text = screen(&app, 150, 40);
+        assert!(text.contains("Sync failed: no token"), "{text}");
+        assert!(text.contains("last worked: never"), "{text}");
     }
 
     #[test]

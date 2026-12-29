@@ -9,9 +9,11 @@
 use crate::config;
 use crate::http::{self, Redirects, SchemePolicy};
 use crate::run::Paths;
+use crate::util::store::Connection;
 use aetop_sync::cli::{run, Context, EXIT_OK};
 use aetop_sync::session::TransportFactory;
 use aetop_sync::settings::{Settings, SettingsStore};
+use aetop_sync::sync_cmd::LastRun;
 use aetop_sync::token::Token;
 use aetop_sync::transport::{HttpTransport, Transport};
 use serde_json::Value;
@@ -21,6 +23,7 @@ use std::path::Path;
 const REMOTE_KEY: &str = "sync.remote";
 const ENABLED_KEY: &str = "sync.enabled";
 const ACCOUNTS_KEY: &str = "sync.accounts";
+const NAME_KEY: &str = "sync.name";
 const TOKEN_ENV_KEY: &str = "sync.tokenEnv";
 const RESET_WATERMARK_KEY: &str = "sync.resetWatermark";
 const PLAIN_HTTP: &str = "http://";
@@ -92,6 +95,11 @@ pub(crate) fn is_on(home: &Path) -> bool {
     ConfigSettings { home }
         .load()
         .is_ok_and(|s| s.active_remote().is_some())
+}
+
+/// How the last sync ended, None while sync is off.
+pub(crate) fn last_run(conn: &Connection, home: &Path) -> Option<LastRun> {
+    is_on(home).then(|| aetop_sync::sync_cmd::last_run(conn).unwrap_or_default())
 }
 
 /// Sends and receives with nothing printed, for the background service.
@@ -205,12 +213,13 @@ impl SettingsStore for ConfigSettings<'_> {
             remote,
             enabled,
             accounts,
+            name: self.text(NAME_KEY)?,
             token_env: self.text(TOKEN_ENV_KEY)?.unwrap_or(defaults.token_env),
             reset_watermark,
         })
     }
 
-    /// All five keys land in one atomic write, so a failure never leaves a
+    /// Every key lands in one atomic write, so a failure never leaves a
     /// half-written set of settings.
     fn save(&self, settings: &Settings) -> Result<(), String> {
         config::update(self.home, |doc| {
@@ -220,6 +229,10 @@ impl SettingsStore for ConfigSettings<'_> {
                 None => config::remove(doc, REMOTE_KEY),
             }
             config::insert(doc, ACCOUNTS_KEY, Value::from(settings.accounts.clone()));
+            match &settings.name {
+                Some(name) => config::insert(doc, NAME_KEY, Value::from(name.clone())),
+                None => config::remove(doc, NAME_KEY),
+            }
             config::insert(doc, TOKEN_ENV_KEY, Value::from(settings.token_env.clone()));
             config::insert(
                 doc,
@@ -363,13 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn save_writes_all_five_keys_in_one_call() {
+    fn save_writes_every_key_in_one_call() {
         // Arrange
         let paths = paths("sync-save-all");
         let settings = Settings {
             remote: Some(REMOTE.to_string()),
             enabled: true,
             accounts: vec!["a".to_string()],
+            name: Some("laptop".to_string()),
             token_env: "TOKEN_VAR".to_string(),
             reset_watermark: true,
         };
@@ -387,6 +401,7 @@ mod tests {
             stored(&paths, TOKEN_ENV_KEY),
             Some(Value::from("TOKEN_VAR"))
         );
+        assert_eq!(stored(&paths, NAME_KEY), Some(Value::from("laptop")));
         assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
     }
 
@@ -395,6 +410,7 @@ mod tests {
             remote: Some(REMOTE.to_string()),
             enabled: true,
             accounts: accounts.iter().map(|a| a.to_string()).collect(),
+            name: None,
             token_env: "TOKEN_VAR".to_string(),
             reset_watermark: true,
         }

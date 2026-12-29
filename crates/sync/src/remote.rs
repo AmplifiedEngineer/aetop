@@ -98,6 +98,18 @@ fn remote_version(transport: &dyn Transport) -> Result<Option<u32>, RemoteError>
         .transpose()
 }
 
+/// Checks that the remote answers and that this binary understands it. Reads
+/// only, so nothing changes on the remote.
+pub fn check(transport: &dyn Transport) -> Result<(), RemoteError> {
+    match remote_version(transport)? {
+        Some(remote) if remote > REMOTE_SCHEMA_VERSION => Err(RemoteError::RemoteNewer {
+            remote,
+            local: REMOTE_SCHEMA_VERSION,
+        }),
+        _ => Ok(()),
+    }
+}
+
 fn create_table_sql(table: &TableDef) -> String {
     let mut columns = vec![format!("{COLUMN_MACHINE} TEXT NOT NULL")];
     columns.extend(table.columns.iter().map(|c| {

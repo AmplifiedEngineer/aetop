@@ -5,29 +5,85 @@ SPDX-License-Identifier: Apache-2.0
 
 # Sync
 
-Sync copies usage between your machines through a database you own. It is off until you turn it on, and until then none of your usage leaves the machine.
+Sync adds up the usage of all your machines. Each machine sends its own numbers to a database you own, and copies the numbers of the others back. It is off until you turn it on, and until then none of your usage leaves the machine.
 
-```sh
-aetop sync enable --remote <url> --account <key>
-aetop sync run       # send this machine's usage, then get the others'
-aetop sync status    # on or off, and the last result
-aetop sync disable   # turn it off, keep local data
-aetop sync purge     # also remove this machine's rows from the remote
-```
+## When it helps
 
-The database token comes from the `AETOP_SYNC_TOKEN` environment variable. When it is set, `aetop sync enable` also saves it to `~/.ae/aetop/sync-token`, a file only you can read, and `aetop sync disable` deletes that file. The variable wins over the file.
+- **One plan, two computers.** Your plan limit counts both. Without sync, the cost panels on your laptop miss what your desktop spent.
+- **A remote or cloud machine.** See what the agents there cost without a login to it.
+- **A new computer.** The history of the old one shows up after the first sync.
 
-The background service then syncs on its own every 15 minutes. Change that with `aetop config set sync.intervalMinutes 60`, or set `0` to sync only when you run `aetop sync run`. `aetop sync status` shows the last result. Run `aetop sync --help` for every option.
+Skip it when you work on one machine. aetop needs no database for that.
+
+## Set it up
+
+You need a [Turso](https://turso.tech) database. aetop creates its own tables in it.
+
+1. Create the database, then read its URL and make a token:
+
+   ```sh
+   brew install tursodatabase/tap/turso
+   turso auth login
+   turso db create aetop
+   turso db show --url aetop
+   turso db tokens create aetop
+   ```
+
+2. On each machine, find the key of the account to sync:
+
+   ```sh
+   aetop account list
+   ```
+
+3. On each machine, turn sync on:
+
+   ```sh
+   export AETOP_SYNC_TOKEN=<token>
+   aetop sync enable --remote <url> --account <key> --name laptop
+   ```
+
+   aetop first tests the database. When the test fails, it says why and saves nothing. `--name` is optional: it is what your other machines call this one.
+
+4. Send and receive for the first time:
+
+   ```sh
+   aetop sync run
+   ```
+
+The background service then syncs every 15 minutes. `aetop setup` installs that service.
+
+The token stays in `~/.ae/aetop/sync-token`, a file only you can read. The service needs it there, because a service does not see the variables of your shell. When `AETOP_SYNC_TOKEN` is set, it wins over the file.
+
+## See it work
+
+- **In the dashboard:** the footer shows `sync: 5m ago`, or `sync: failed`, on a screen at least 130 columns wide. Press `i` to read the error.
+- **Switch machine:** press `x` to show another machine, or all of them. A machine without a name shows the start of its id.
+- **In the shell:** `aetop sync status` shows the settings and the last result. `aetop sync test` connects to the database and changes nothing.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `aetop sync enable` | tests the database and turns sync on. Run it again to change the accounts or the name |
+| `aetop sync test` | checks that the database answers and the token works |
+| `aetop sync run` | sends the new usage of this machine, then gets the others' |
+| `aetop sync status` | on or off, and the last result |
+| `aetop sync disable` | turns sync off, deletes the saved token and keeps local data |
+| `aetop sync purge` | turns sync off and removes the rows and the name of this machine from the database |
+
+Change how often the service syncs with `aetop config set sync.intervalMinutes 60`. With `0`, sync runs only when you run `aetop sync run`. Add `--help` after a command for its options.
 
 ## What leaves your machine
 
-Sync sends these columns of each usage row, and nothing else:
+Sync sends these columns of each usage row:
 
 - event id, time, model, effort and the harness id (for example `codex`)
 - the token counts and the cost
 - the account and the repo, as salted hashes
 
-Session ids, branches, paths and emails never leave.
+It also sends the random id of the machine, and the name when you set one with `--name`. The hostname and the name from `aetop machine --name` stay on the machine. Pass `--name ""` to remove a name you sent.
+
+Prompts, replies, insights, session ids, branches, paths and emails never leave.
 
 The salt is in the same database. Anyone who can read that database can test a guessed email or repo name against a hash.
 

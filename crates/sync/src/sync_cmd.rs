@@ -7,10 +7,12 @@ use crate::store::{params, Connection};
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use crate::local_schema;
+use crate::names;
 use crate::privacy::random_salt;
 use crate::pull::{pull, PullSettings};
 use crate::push::{
     backoff_seconds, push, read_state, record_failure, write_state, PushSettings, KEY_FAILURES,
+    KEY_LAST_SUCCESS,
 };
 use crate::remote::{ensure_salt, ensure_schema, KEY_SALT};
 use crate::session::{connect, machine_id, open_local, NO_MACHINE, NO_USAGE_DB};
@@ -20,6 +22,8 @@ use crate::transport::Transport;
 
 const SYNC_OFF: &str = "sync is off: run `aetop sync enable --remote URL` to turn it on";
 const KEY_LAST_ATTEMPT: &str = "last_attempt";
+/// Why the newest run failed, empty after one that worked.
+const KEY_PROBLEM: &str = "last_problem";
 const BACKING_OFF: &str = "backing off after recent failures: use --force to try now";
 const SALT_MISMATCH: &str =
     "the shared salt changed on the remote: run `aetop sync purge` on this machine, then enable sync again";
@@ -79,7 +83,10 @@ pub fn run(kind: Kind, args: &[String], ctx: &mut Context) -> u8 {
             ctx.say(&line);
             EXIT_OK
         }
-        Err(message) => ctx.fail(EXIT_FAILED, &message),
+        Err(message) => {
+            keep_problem(ctx, &message);
+            ctx.fail(EXIT_FAILED, &message)
+        }
     }
 }
 
@@ -104,8 +111,10 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
     let mut totals = Totals::default();
     if kind != Kind::Pull {
         totals.pushed = push_tables(&local, &*transport, &settings, ctx, &machine, &salt)?;
+        names::push(&local, &*transport, &machine, settings.name.as_deref())?;
     }
     if kind != Kind::Push {
+        names::pull(&local, &*transport)?;
         let pull_settings = PullSettings {
             machine: machine.clone(),
             salt,
@@ -117,10 +126,37 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
             totals.overlaps += stats.overlaps;
         }
     }
+    write_state(&local, KEY_LAST_SUCCESS, &now.to_string()).map_err(|e| e.to_string())?;
+    write_state(&local, KEY_PROBLEM, "").map_err(|e| e.to_string())?;
     Ok(format!(
         "pushed {} rows, pulled {} rows, {} overlaps",
         totals.pushed, totals.pulled, totals.overlaps
     ))
+}
+
+/// Keeps why the run failed for the dashboard. A run that never reached the
+/// remote, such as one without a token, counts too.
+fn keep_problem(ctx: &Context, message: &str) {
+    if let Ok(Some(local)) = open_local(&ctx.data_dir) {
+        let _ = write_state(&local, KEY_PROBLEM, message);
+    }
+}
+
+/// How the last runs ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastRun {
+    /// When sync last worked, in unix seconds.
+    pub success: Option<i64>,
+    /// Why the newest run failed, None when it worked.
+    pub problem: Option<String>,
+}
+
+pub fn last_run(local: &Connection) -> Result<LastRun, String> {
+    let read = |key: &str| read_state(local, key).map_err(|e| e.to_string());
+    Ok(LastRun {
+        success: read(KEY_LAST_SUCCESS)?.and_then(|at| at.parse().ok()),
+        problem: read(KEY_PROBLEM)?.filter(|text| !text.is_empty()),
+    })
 }
 
 fn backing_off(local: &Connection, now: i64) -> Result<bool, String> {

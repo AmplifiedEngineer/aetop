@@ -305,6 +305,8 @@ pub struct Data {
     /// Limits and burn rate. Empty (limit unknown) until `load_limits` reads
     /// them.
     pub limits: LimitsView,
+    /// How the last sync ended, None while sync is off. The worker sets it.
+    pub sync: Option<aetop_sync::sync_cmd::LastRun>,
     /// The whole store, set by `load`.
     pub store: StoreSpan,
     /// The account shown and the accounts to pick from, set by `load`.
@@ -478,6 +480,7 @@ impl Data {
             telemetry_rows: false,
             health: query::HealthView::default(),
             limits: LimitsView::default(),
+            sync: None,
             store: StoreSpan::default(),
             accounts: AccountsView::default(),
             machines: MachinesView::default(),

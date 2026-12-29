@@ -16,6 +16,8 @@ pub struct Settings {
     pub enabled: bool,
     /// Local account keys that may sync. Empty means nothing syncs.
     pub accounts: Vec<String>,
+    /// What the other machines call this one. None sends no name.
+    pub name: Option<String>,
     pub token_env: String,
     /// Set when the account list changed: the next push re-sends every row.
     pub reset_watermark: bool,
@@ -27,6 +29,7 @@ impl Default for Settings {
             remote: None,
             enabled: false,
             accounts: Vec::new(),
+            name: None,
             token_env: DEFAULT_TOKEN_ENV.to_string(),
             reset_watermark: false,
         }
