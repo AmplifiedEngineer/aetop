@@ -419,7 +419,7 @@ fn status_reads_the_local_sync_state_and_counts_pending_rows() {
 
     // Assert
     assert_eq!(outcome.code, EXIT_OK, "{}", outcome.stderr);
-    assert!(outcome.stdout.contains("last success: 1799999000"));
+    assert!(outcome.stdout.contains("last success: 16 minutes ago"));
     assert!(outcome.stdout.contains("last error: not started"));
     assert!(outcome.stdout.contains("failures: 2"));
     assert!(

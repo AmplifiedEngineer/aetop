@@ -585,6 +585,7 @@ pub fn load(
         None => db::load_account_events(conn)?,
     };
     account::keep(&mut window, accounts.key.as_deref());
+    machine::name_synced(conn, &mut window)?;
     let live = query::load_live(conn, now, scope)?;
     let mut data = Data::build(&window, live, now, range, filter);
     if machine.is_some() {
@@ -969,7 +970,21 @@ mod tests {
         .unwrap();
         let limits = load_limits(&conn, &paths, Range::LastDays(30), Some("acct0"), NOW).unwrap();
 
+        let pick = |sel: MachineSel| {
+            let account = AccountSel::Key("acct0".into());
+            load(&conn, Range::LastDays(30), "", &account, &sel, NOW).unwrap()
+        };
+        let far = pick(MachineSel::Key("far".into()));
+        let all = pick(MachineSel::All);
+
         // Assert
+        assert_eq!(d.machines.choices.last().map(String::as_str), Some("far"));
+        assert_eq!(far.machines.key.as_deref(), Some("far"));
+        let projects = |d: &Data| d.repos.iter().map(|r| r.key.clone()).collect::<Vec<_>>();
+        assert_eq!(projects(&far), ["far (synced)"]);
+        assert_eq!(projects(&all).len(), 2);
+        assert!(far.sessions.is_empty() && far.session_list.is_empty());
+        assert!(all.session_list.iter().all(|s| !s.id.is_empty()));
         assert_eq!(d.totals.messages, 2);
         assert!(limits.all_machines);
         assert!(limits.recent_cost_24h > 0.0);

@@ -12,7 +12,7 @@ use crate::privacy::random_salt;
 use crate::pull::{pull, PullSettings};
 use crate::push::{
     backoff_seconds, push, read_state, record_failure, write_state, PushSettings, KEY_FAILURES,
-    KEY_LAST_SUCCESS,
+    KEY_LAST_ERROR, KEY_LAST_SUCCESS,
 };
 use crate::remote::{ensure_salt, ensure_schema, KEY_SALT};
 use crate::session::{connect, machine_id, open_local, NO_MACHINE, NO_USAGE_DB};
@@ -22,8 +22,6 @@ use crate::transport::Transport;
 
 const SYNC_OFF: &str = "sync is off: run `aetop sync enable --remote URL` to turn it on";
 const KEY_LAST_ATTEMPT: &str = "last_attempt";
-/// Why the newest run failed, empty after one that worked.
-const KEY_PROBLEM: &str = "last_problem";
 const BACKING_OFF: &str = "backing off after recent failures: use --force to try now";
 const SALT_MISMATCH: &str =
     "the shared salt changed on the remote: run `aetop sync purge` on this machine, then enable sync again";
@@ -127,7 +125,7 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
         }
     }
     write_state(&local, KEY_LAST_SUCCESS, &now.to_string()).map_err(|e| e.to_string())?;
-    write_state(&local, KEY_PROBLEM, "").map_err(|e| e.to_string())?;
+    write_state(&local, KEY_LAST_ERROR, "").map_err(|e| e.to_string())?;
     Ok(format!(
         "pushed {} rows, pulled {} rows, {} overlaps",
         totals.pushed, totals.pulled, totals.overlaps
@@ -138,7 +136,7 @@ fn execute(kind: Kind, force: bool, ctx: &mut Context) -> Result<String, String>
 /// remote, such as one without a token, counts too.
 fn keep_problem(ctx: &Context, message: &str) {
     if let Ok(Some(local)) = open_local(&ctx.data_dir) {
-        let _ = write_state(&local, KEY_PROBLEM, message);
+        let _ = write_state(&local, KEY_LAST_ERROR, message);
     }
 }
 
@@ -155,7 +153,7 @@ pub fn last_run(local: &Connection) -> Result<LastRun, String> {
     let read = |key: &str| read_state(local, key).map_err(|e| e.to_string());
     Ok(LastRun {
         success: read(KEY_LAST_SUCCESS)?.and_then(|at| at.parse().ok()),
-        problem: read(KEY_PROBLEM)?.filter(|text| !text.is_empty()),
+        problem: read(KEY_LAST_ERROR)?.filter(|text| !text.is_empty()),
     })
 }
 

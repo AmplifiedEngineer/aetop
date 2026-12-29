@@ -11,7 +11,7 @@ Run `aetop` once to see your history. It needs no setup to read transcripts. To 
 aetop setup
 ```
 
-In a terminal, setup is a wizard: choose the parts, confirm the files it changes, watch it apply, then read the result. It asks one more question when a harness already sends telemetry somewhere else. Without a terminal, or with `--yes`, `--harness` or `--daemon`, setup asks plain questions or none. It makes these changes:
+In a terminal, setup is a wizard: choose the parts, confirm the files it changes, watch it apply, then read the result. It asks one more question when a harness already sends telemetry somewhere else. The Sync part is off until you choose it. Without a terminal, or with `--yes`, `--harness` or `--daemon`, setup asks plain questions or none. It makes these changes:
 
 - Claude Code: in `~/.claude/settings.json` it adds the telemetry `env` keys that point at aetop's local collector, and five hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and `SessionEnd`) that run `aetop hook`.
 - Codex: in `~/.codex/config.toml` it sets `notify` to `aetop hook turn`, and fills `[otel]` so Codex sends its logs to the collector. It turns the trace exporter off and keeps prompt logging off.
@@ -48,6 +48,10 @@ While a collector of the same version runs, it reads the transcripts for the das
 
 `aetop uninstall` stops and removes the service.
 
+## Sync
+
+Choose **Sync** in the wizard to add up the usage of several machines. It asks for the database URL, the token, a name for this machine and the accounts to send. A saved token works only for the database it belongs to. It tests the database before it goes on, so a wrong token shows on that screen. [Sync](sync.md) explains how to make the database and what leaves the machine. `aetop sync disable` turns it off.
+
 ## Setup in a script
 
 ```sh
@@ -57,6 +61,8 @@ aetop setup --yes --keep-telemetry  # leave telemetry that goes elsewhere
 aetop setup --daemon                # service on, no question
 aetop setup --dry-run               # print what would change, change nothing
 ```
+
+`--yes` leaves sync as it is. To turn it on from a script, run `aetop sync enable --yes` with the options in [Sync](sync.md#set-it-up).
 
 Without a terminal and without `--yes`, the service stays off unless you pass `--daemon`.
 

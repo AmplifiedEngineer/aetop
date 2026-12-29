@@ -508,11 +508,16 @@ pub fn short_id(id: &str) -> String {
     id.chars().take(8).collect()
 }
 
+/// A synced event of another machine carries no session.
+fn has_session(event: &UsageEvent) -> bool {
+    !event.session_id.is_empty()
+}
+
 /// Groups events by day and session, newest day first and the dearest session
 /// first within a day. Ties fall back to the session id so the order is stable.
 pub fn session_days(events: &[UsageEvent]) -> Vec<SessionDay> {
     let mut groups: BTreeMap<(i64, &str), Vec<&UsageEvent>> = BTreeMap::new();
-    for e in events {
+    for e in events.iter().filter(|e| has_session(e)) {
         groups
             .entry((day_of(e.timestamp), e.session_id.as_str()))
             .or_default()
@@ -574,7 +579,7 @@ pub struct SessionTotal {
 /// The active sessions, then the other sessions of `events`.
 pub fn session_totals(events: &[UsageEvent], active: &[ActiveSession]) -> Vec<SessionTotal> {
     let mut past: BTreeMap<&str, Vec<&UsageEvent>> = BTreeMap::new();
-    for e in events {
+    for e in events.iter().filter(|e| has_session(e)) {
         past.entry(e.session_id.as_str()).or_default().push(e);
     }
     let mut rows = Vec::new();

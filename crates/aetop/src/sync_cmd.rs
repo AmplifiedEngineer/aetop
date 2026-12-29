@@ -51,7 +51,7 @@ pub fn run_from_command_line(paths: &Paths, args: &[String]) -> Result<String, S
     }
 }
 
-fn remote_transport(remote: &str, token: Token) -> Result<Box<dyn Transport>, String> {
+pub(crate) fn remote_transport(remote: &str, token: Token) -> Result<Box<dyn Transport>, String> {
     let agent = agent_for(remote, http::proxy_from_process_env())?;
     let transport = HttpTransport::new(agent, remote, token).map_err(|e| e.to_string())?;
     Ok(Box::new(transport) as Box<dyn Transport>)
@@ -116,6 +116,81 @@ pub(crate) fn run_quietly(paths: &Paths) -> Result<(), String> {
     }
 }
 
+/// What the setup wizard asks about sync.
+#[derive(Clone, Default, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub(crate) struct SyncChoice {
+    pub(crate) remote: String,
+    /// Empty uses the token this machine has.
+    pub(crate) token: String,
+    /// Empty sends no name.
+    pub(crate) name: String,
+    pub(crate) accounts: Vec<String>,
+}
+
+impl SyncChoice {
+    /// The choice in use, without its token.
+    pub(crate) fn current(home: &Path) -> Result<Self, String> {
+        let settings = ConfigSettings { home }.load()?;
+        Ok(Self {
+            remote: settings.remote.unwrap_or_default(),
+            token: String::new(),
+            name: settings.name.unwrap_or_default(),
+            accounts: settings.accounts,
+        })
+    }
+}
+
+/// The token of `choice`, else the one this machine has.
+fn chosen_token(paths: &Paths, choice: &SyncChoice) -> Option<String> {
+    let typed = Some(choice.token.clone()).filter(|t| !t.is_empty());
+    typed.or_else(|| known_token(paths))
+}
+
+/// The token in the variable the settings name, else the saved one.
+pub(crate) fn known_token(paths: &Paths) -> Option<String> {
+    let settings = ConfigSettings { home: &paths.home }.load().ok()?;
+    let set = std::env::var(settings.token_env).ok();
+    set.filter(|t| !t.trim().is_empty())
+        .or_else(|| crate::auto_sync::saved_token(paths))
+}
+
+/// Connects to the database of `choice` and changes nothing.
+pub(crate) fn test_choice(paths: &Paths, choice: &SyncChoice) -> Result<(), String> {
+    let env = |_: &str| chosen_token(paths, choice);
+    let token_env = Settings::default().token_env;
+    aetop_sync::cli::try_remote(&choice.remote, &token_env, &env, &remote_transport)
+}
+
+/// Turns sync on with `choice`: the same steps as `aetop sync enable --yes`,
+/// then the token file for the background service.
+pub(crate) fn enable_choice(
+    paths: &Paths,
+    choice: &SyncChoice,
+    transports: &TransportFactory<'_>,
+) -> Result<(), String> {
+    let token = chosen_token(paths, choice).ok_or("sync has no token")?;
+    let token_env = ConfigSettings { home: &paths.home }.load()?.token_env;
+    let mut args: Vec<String> = ["enable", "--yes", "--remote", &choice.remote]
+        .map(String::from)
+        .to_vec();
+    args.extend(["--token-env".to_string(), token_env]);
+    args.extend(["--name".to_string(), choice.name.clone()]);
+    for account in &choice.accounts {
+        args.extend(["--account".to_string(), account.clone()]);
+    }
+    let mut err = Vec::new();
+    let io = Io {
+        input: &mut std::io::empty(),
+        out: &mut std::io::sink(),
+        err: &mut err,
+    };
+    match run_in(paths, &args, transports, &|_| Some(token.clone()), io) {
+        EXIT_OK => crate::auto_sync::save_token(paths, &token),
+        _ => Err(String::from_utf8_lossy(&err).trim_end().to_string()),
+    }
+}
+
 /// The agent for `remote`. Plain http is allowed only because the transport
 /// refuses an http remote that is not on this machine before any request, and
 /// such a remote never goes through a proxy, so the token stays on this machine.
@@ -144,11 +219,22 @@ pub(crate) fn run_with(
             .ok()
             .or_else(|| token_fallback(paths, &settings, name))
     };
+    run_in(paths, args, transports, &env, io)
+}
+
+fn run_in(
+    paths: &Paths,
+    args: &[String],
+    transports: &TransportFactory<'_>,
+    env: &dyn Fn(&str) -> Option<String>,
+    io: Io<'_>,
+) -> u8 {
+    let settings = ConfigSettings { home: &paths.home };
     let mut ctx = Context {
         data_dir: paths.db.parent().unwrap_or(Path::new(".")).to_path_buf(),
         settings: &settings,
         transports,
-        env: &env,
+        env,
         now: &crate::util::time::now_secs,
         input: io.input,
         out: io.out,
@@ -403,6 +489,64 @@ mod tests {
         );
         assert_eq!(stored(&paths, NAME_KEY), Some(Value::from("laptop")));
         assert_eq!(stored(&paths, RESET_WATERMARK_KEY), Some(Value::from(true)));
+    }
+
+    fn choice(token: &str) -> SyncChoice {
+        SyncChoice {
+            remote: REMOTE.to_string(),
+            token: token.to_string(),
+            name: "desk".to_string(),
+            accounts: vec!["a".to_string()],
+        }
+    }
+
+    /// A database that answers every statement with no rows.
+    struct Empty;
+
+    impl Transport for Empty {
+        fn execute(
+            &self,
+            statements: &[aetop_sync::transport::Statement],
+        ) -> Result<
+            Vec<aetop_sync::transport::StatementResult>,
+            aetop_sync::transport::TransportError,
+        > {
+            let empty = || aetop_sync::transport::StatementResult {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                affected_rows: 0,
+            };
+            Ok(statements.iter().map(|_| empty()).collect())
+        }
+    }
+
+    #[test]
+    fn the_choice_of_the_wizard_saves_the_settings_and_the_token() {
+        // Arrange
+        let paths = paths("sync-choice");
+        std::fs::create_dir_all(paths.db.parent().unwrap()).unwrap();
+        // Act
+        let saved = enable_choice(&paths, &choice("secret"), &|_, _| Ok(Box::new(Empty)));
+        // Assert
+        assert_eq!(saved, Ok(()));
+        assert!(is_on(&paths.home));
+        assert_eq!(SyncChoice::current(&paths.home), Ok(choice("")));
+        assert_eq!(
+            crate::auto_sync::saved_token(&paths).as_deref(),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn a_choice_the_database_refuses_saves_nothing() {
+        let paths = paths("sync-choice-refused");
+        let refuse: &TransportFactory<'_> = &|_, _| Err("refused".to_string());
+
+        let saved = enable_choice(&paths, &choice("secret"), refuse);
+
+        assert!(saved.unwrap_err().contains("refused"));
+        assert!(!is_on(&paths.home));
+        assert_eq!(crate::auto_sync::saved_token(&paths), None);
     }
 
     fn pushed_with_reset(accounts: &[&str]) -> Settings {

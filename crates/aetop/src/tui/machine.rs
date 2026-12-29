@@ -6,8 +6,10 @@
 //! projects follow the pick, while the account panels count every machine.
 
 use crate::query::short_id;
+use crate::sync_tables::NOT_SYNCED;
 use crate::util::store::Connection;
 use crate::UsageEvent;
+use std::collections::HashMap;
 
 /// What the user picked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,7 +107,7 @@ pub fn view(conn: &Connection, sel: &MachineSel) -> Result<MachinesView, String>
     let shown = match &key {
         None => ALL_MACHINES.to_string(),
         Some(k) if *k == local => THIS_MACHINE.to_string(),
-        Some(k) => sent_name(conn, k)?.unwrap_or_else(|| short_id(k)),
+        Some(k) => display(&sent_names(conn)?, k),
     };
     Ok(MachinesView {
         key,
@@ -115,18 +117,41 @@ pub fn view(conn: &Connection, sel: &MachineSel) -> Result<MachinesView, String>
     })
 }
 
-/// What `machine` calls itself, None until it sends a name.
-fn sent_name(conn: &Connection, machine: &str) -> Result<Option<String>, String> {
-    aetop_sync::names::known(conn)
-        .map(|mut names| names.remove(machine))
-        .map_err(|e| format!("failed to read the machine names: {e}"))
+/// What the other machines call themselves, by id.
+fn sent_names(conn: &Connection) -> Result<HashMap<String, String>, String> {
+    aetop_sync::names::known(conn).map_err(|e| format!("failed to read the machine names: {e}"))
+}
+
+fn display(names: &HashMap<String, String>, machine: &str) -> String {
+    let name = names.get(machine).cloned();
+    name.unwrap_or_else(|| short_id(machine))
+}
+
+/// Puts the machine where a synced event has no repo, so the projects list
+/// the cost of each other machine.
+pub fn name_synced(conn: &Connection, events: &mut [UsageEvent]) -> Result<(), String> {
+    let mut synced = events
+        .iter_mut()
+        .filter(|e| e.repo == NOT_SYNCED)
+        .peekable();
+    if synced.peek().is_none() {
+        return Ok(());
+    }
+    let names = sent_names(conn)?;
+    for event in synced {
+        event.repo = format!("{} (synced)", display(&names, &event.machine));
+    }
+    Ok(())
 }
 
 /// The other machines that wrote events, newest activity first.
 fn others(conn: &Connection, local: &str) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT machine FROM usage_events WHERE machine <> '' AND machine <> ?1
+            "SELECT machine FROM (
+                 SELECT machine, timestamp FROM usage_events
+                 UNION ALL SELECT machine, timestamp FROM usage_events_remote)
+             WHERE machine <> '' AND machine <> ?1
              GROUP BY machine ORDER BY MAX(timestamp) DESC, machine",
         )
         .map_err(|e| format!("failed to read the machines: {e}"))?;
@@ -198,14 +223,14 @@ mod tests {
     #[test]
     fn another_machine_shows_the_name_it_sent_or_its_short_id() {
         let conn = Connection::open_in_memory().unwrap();
-        assert_eq!(sent_name(&conn, "b"), Ok(None));
+        let shown = |machine: &str| display(&sent_names(&conn).unwrap(), machine);
+        assert_eq!(shown("0123456789abc"), short_id("0123456789abc"));
         conn.execute_batch(
             "CREATE TABLE machine_names (machine TEXT PRIMARY KEY, name TEXT NOT NULL);
              INSERT INTO machine_names VALUES ('b', 'desk');",
         )
         .unwrap();
-        assert_eq!(sent_name(&conn, "b"), Ok(Some("desk".to_string())));
-        assert_eq!(sent_name(&conn, "c"), Ok(None));
+        assert_eq!(shown("b"), "desk");
     }
 
     #[test]
