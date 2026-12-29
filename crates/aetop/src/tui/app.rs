@@ -12,13 +12,14 @@ use super::layout::PanelId;
 use super::machine::MachineSel;
 use super::panels;
 use super::sort::{
-    day_rows, group_rows, pair_rows, session_day_rows, session_list_rows, session_rows, Panel,
-    Sort, PANELS,
+    day_rows, group_rows, pair_rows, session_day_rows, session_list_rows, session_rows,
+    top_prompt_rows, top_session_rows, Panel, Sort, PANELS,
 };
 use super::theme::{ColorDepth, Theme};
 use super::view;
 use super::worker::REFRESH_SECONDS;
 
+use crate::overview::Overview;
 use crate::period::pair_groups;
 use crate::query::{Range, WeekStart};
 use ratatui::crossterm::event::{
@@ -220,6 +221,8 @@ pub struct App {
     pub session: Option<super::session_reader::Loaded>,
     /// What the transcript of the last session read for that panel shows.
     pub session_activity: Option<super::session_reader::LoadedActivity>,
+    /// What the Insights panels show, `None` until it is read.
+    pub overview: Option<Result<Overview, String>>,
     /// The conversation the Conversation panel shows.
     pub(super) preview: Option<super::preview::Preview>,
 }
@@ -302,6 +305,7 @@ impl App {
             note: None,
             session: None,
             session_activity: None,
+            overview: None,
             preview: None,
         }
     }
@@ -357,6 +361,10 @@ impl App {
         self.data.as_ref().is_some_and(|d| d.comparison.is_some())
     }
 
+    fn overview(&self) -> Option<&Overview> {
+        self.overview.as_ref()?.as_ref().ok()
+    }
+
     /// How many rows the panel's table has.
     fn rows(&self, panel: Panel) -> usize {
         let Some(d) = &self.data else { return 0 };
@@ -378,6 +386,8 @@ impl App {
             Panel::Live => d.live.active.len(),
             Panel::Sessions => d.sessions.len(),
             Panel::SessionList => d.session_list.len(),
+            Panel::TopPrompts => self.overview().map_or(0, |o| o.prompts.len()),
+            Panel::TopSessions => self.overview().map_or(0, |o| o.sessions.len()),
             Panel::Spend if self.spend_slot_view() == SpendView::Daily => {
                 let today = crate::tz::day_of(d.now);
                 d.series.iter().filter(|p| p.day <= today).count()
@@ -443,9 +453,9 @@ impl App {
             .filter(|p| p.lists_sessions())
             .find_map(|p| {
                 let row = self.row_ids(p).into_iter().nth(self.selection(p))?;
-                // A row of the past list is a session on one day.
+                // A row of these lists is one day or one prompt of a session.
                 let id = match p {
-                    Panel::Sessions => row.split_once('/')?.1.to_string(),
+                    Panel::Sessions | Panel::TopPrompts => row.split_once('/')?.1.to_string(),
                     _ => row,
                 };
                 Some(id)
@@ -497,6 +507,18 @@ impl App {
                 .iter()
                 .map(|s| s.id.clone())
                 .collect(),
+            Panel::TopPrompts => self.overview().map_or_else(Vec::new, |o| {
+                top_prompt_rows(&o.prompts, sort)
+                    .iter()
+                    .map(|p| format!("{}/{}", p.at, p.session))
+                    .collect()
+            }),
+            Panel::TopSessions => self.overview().map_or_else(Vec::new, |o| {
+                top_session_rows(&o.sessions, sort)
+                    .iter()
+                    .map(|s| s.id.clone())
+                    .collect()
+            }),
             Panel::Sessions => session_day_rows(&d.sessions, sort)
                 .iter()
                 .map(|s| format!("{}/{}", s.day, s.id))
@@ -536,6 +558,12 @@ impl App {
             Panel::Sessions => session_day_rows(&d.sessions, sort)
                 .get(at)
                 .map(|s| s.id.clone()),
+            Panel::TopPrompts => top_prompt_rows(&self.overview()?.prompts, sort)
+                .get(at)
+                .map(|p| p.session.clone()),
+            Panel::TopSessions => top_session_rows(&self.overview()?.sessions, sort)
+                .get(at)
+                .map(|s| s.id.clone()),
             Panel::Spend | Panel::Tokens => None,
         }
     }
@@ -545,12 +573,21 @@ impl App {
     /// and the scroll that follows it stay on the same row when the rows
     /// reorder. The cursor, focus, sorts and view are not touched.
     pub fn refresh(&mut self, data: Data) {
+        self.keep_rows(|app| app.data = Some(data));
+        self.error = None;
+    }
+
+    /// Shows a newer overview, with the selection kept like `refresh` does.
+    pub fn show_overview(&mut self, overview: Result<Overview, String>) {
+        self.keep_rows(|app| app.overview = Some(overview));
+    }
+
+    fn keep_rows(&mut self, change: impl FnOnce(&mut App)) {
         let kept: Vec<Option<String>> = PANELS
             .iter()
             .map(|p| self.row_ids(*p).into_iter().nth(self.selection(*p)))
             .collect();
-        self.data = Some(data);
-        self.error = None;
+        change(self);
         for (panel, id) in PANELS.iter().zip(kept) {
             if let Some(at) = id.and_then(|id| self.row_ids(*panel).iter().position(|r| *r == id)) {
                 self.selected[panel.index()] = at;
@@ -1748,6 +1785,29 @@ mod tests {
         assert_eq!(app.filter, "haiku");
         assert_eq!(app.key(press(KeyCode::Enter)), Effect::Requery);
         assert_eq!(app.filter, "");
+    }
+
+    #[test]
+    fn enter_on_a_costly_prompt_or_session_opens_its_conversation() {
+        let mut app = loaded();
+        app.layout = super::super::layout::Layout::parse(
+            "A=insights.savings,insights.prompts,insights.tools,insights.sessions",
+        )
+        .unwrap();
+        let now = app.data.as_ref().unwrap().now;
+        let overview = super::super::sample::overview(now);
+        let (prompt, session) = (
+            overview.prompts[1].session.clone(),
+            overview.sessions[1].id.clone(),
+        );
+        app.show_overview(Ok(overview));
+
+        for (panel, id) in [(Panel::TopPrompts, prompt), (Panel::TopSessions, session)] {
+            app.focus = panel;
+            app.key(press(KeyCode::Down));
+            assert_eq!(app.selected_session().as_ref(), Some(&id));
+            assert_eq!(app.key(press(KeyCode::Enter)), Effect::Read(id));
+        }
     }
 
     #[test]

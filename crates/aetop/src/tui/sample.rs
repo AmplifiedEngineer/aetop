@@ -11,6 +11,7 @@ use crate::conversation::{Conversation, Entry, Speaker};
 use crate::limits::store::{self, LimitRow};
 use crate::limits::LimitPeriod;
 use crate::limits_source::Sources;
+use crate::overview::{Cause, Overview, ToolFailures, TopPrompt, TopSession};
 use crate::query::{month_first_day, AgentView, HealthView};
 use crate::telemetry_db::{Health, ToolStat};
 use crate::UsageEvent;
@@ -299,6 +300,148 @@ pub(super) fn add_telemetry(data: &mut Data) {
         before: Some(health(CALLS_BEFORE_PERCENT)),
     };
     data.telemetry_rows = true;
+}
+
+/// What the Insights tab shows, over the whole range.
+pub(super) fn overview(now: i64) -> Overview {
+    const HOUR: i64 = 3_600;
+    let cause = |usd, times, sessions| Cause {
+        usd,
+        times,
+        sessions,
+    };
+    let prompts = [
+        (
+            3,
+            "web-app",
+            29.84,
+            212,
+            "Move the checkout to the new payment API and keep the old one behind a flag",
+        ),
+        (
+            27,
+            "api-gateway",
+            22.31,
+            164,
+            "The rate limiter drops good requests under load. Find the cause and fix it",
+        ),
+        (
+            50,
+            "web-app",
+            18.02,
+            141,
+            "Write the tests for every page of the checkout",
+        ),
+        (
+            74,
+            "data-pipeline",
+            16.47,
+            118,
+            "Why does the nightly import fail?",
+        ),
+        (
+            98,
+            "docs-site",
+            12.10,
+            96,
+            "Upgrade the cluster and list what breaks",
+        ),
+        (
+            121,
+            "api-gateway",
+            10.66,
+            73,
+            "Review the whole module and tell me what you would change",
+        ),
+        (
+            146,
+            "docs-site",
+            8.95,
+            61,
+            "Rewrite the install page. It is too long",
+        ),
+        (
+            170,
+            "data-pipeline",
+            7.58,
+            44,
+            "The test is slow. Can it use a smaller file?",
+        ),
+    ];
+    let sessions = [
+        (
+            3,
+            "web-app",
+            64.90,
+            15.12,
+            Some("Compact before the context passes 200K"),
+        ),
+        (
+            27,
+            "api-gateway",
+            49.42,
+            11.87,
+            Some("Start a new session after a long break"),
+        ),
+        (
+            74,
+            "data-pipeline",
+            38.75,
+            6.04,
+            Some("Name the file and the error"),
+        ),
+        (98, "docs-site", 27.33, 0.0, None),
+        (
+            121,
+            "api-gateway",
+            21.08,
+            1.61,
+            Some("Ask for one change at a time"),
+        ),
+        (146, "docs-site", 14.86, 0.0, None),
+    ];
+    let tools = [
+        ("Bash", 1_204, 58, 5, 14),
+        ("Edit", 866, 21, 3, 9),
+        ("Read", 1_530, 12, 2, 7),
+        ("WebFetch", 41, 6, 4, 3),
+        ("Grep", 402, 3, 1, 3),
+    ];
+    Overview {
+        keeps_history: true,
+        cost_usd: 533.05,
+        pauses: cause(41.37, 31, 12),
+        large_context: cause(29.75, 418, 6),
+        prompts: prompts
+            .map(|(hours, repo, cost_usd, messages, text)| TopPrompt {
+                session: format!("{repo}-{hours}"),
+                repo: repo.into(),
+                at: now - hours * HOUR,
+                text: text.into(),
+                cost_usd,
+                messages,
+            })
+            .to_vec(),
+        sessions: sessions
+            .map(|(hours, repo, cost_usd, avoidable_usd, tip)| TopSession {
+                id: format!("{repo}-{hours}"),
+                repo: repo.into(),
+                last: now - hours * HOUR,
+                cost_usd,
+                avoidable_usd,
+                tip: tip.map(str::to_string),
+            })
+            .to_vec(),
+        tools: tools
+            .map(|(tool, calls, failed, in_a_row, sessions)| ToolFailures {
+                tool: tool.into(),
+                calls,
+                failed,
+                in_a_row,
+                sessions,
+            })
+            .to_vec(),
+    }
 }
 
 /// What was said in one session, as seconds before `now`.

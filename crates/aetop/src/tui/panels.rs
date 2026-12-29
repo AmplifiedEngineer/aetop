@@ -48,7 +48,7 @@ const COMPARE_WIDTH: u16 = 68;
 /// Inner width from which the Models table shows messages and tokens too.
 const MODEL_COUNTS_WIDTH: u16 = 82;
 
-fn fg(pal: &Palette, ink: Ink) -> Style {
+pub(super) fn fg(pal: &Palette, ink: Ink) -> Style {
     Style::default().fg(pal.color(ink))
 }
 
@@ -109,17 +109,17 @@ fn breakdown_block(
     frame::panel(pal, area, title, notes, app.focus_slot() == Some(slot))
 }
 
-fn num(text: impl Into<String>) -> Cell<'static> {
+pub(super) fn num(text: impl Into<String>) -> Cell<'static> {
     Cell::from(Text::from(text.into()).alignment(Alignment::Right))
 }
 
 /// One table column. `min_inner` is the inner panel width below which the
 /// column is left out, so a narrow terminal keeps the names readable. A label
 /// starting with `>` is right aligned, like its numbers.
-struct Col {
+pub(super) struct Col {
     head: &'static str,
-    width: Constraint,
-    min_inner: u16,
+    pub(super) width: Constraint,
+    pub(super) min_inner: u16,
     /// The number `Sort` knows the column by, when it is not its place.
     sort: Option<usize>,
 }
@@ -131,7 +131,7 @@ impl Col {
     }
 }
 
-const fn col(head: &'static str, width: Constraint, min_inner: u16) -> Col {
+pub(super) const fn col(head: &'static str, width: Constraint, min_inner: u16) -> Col {
     Col {
         head,
         width,
@@ -141,7 +141,13 @@ const fn col(head: &'static str, width: Constraint, min_inner: u16) -> Col {
 }
 
 /// The header row, quiet, with the sorted column marked by an arrow.
-fn head(pal: &Palette, cols: &[Col], keep: &[bool], sort: Sort, sortable: bool) -> Row<'static> {
+pub(super) fn head(
+    pal: &Palette,
+    cols: &[Col],
+    keep: &[bool],
+    sort: Sort,
+    sortable: bool,
+) -> Row<'static> {
     let cells = cols
         .iter()
         .enumerate()
@@ -168,12 +174,12 @@ fn head(pal: &Palette, cols: &[Col], keep: &[bool], sort: Sort, sortable: bool) 
 
 /// How a table treats its rows.
 #[derive(Clone, Copy)]
-struct Rows {
+pub(super) struct Rows {
     /// The sort keys work on it, so the sorted column carries a mark.
     sortable: bool,
 }
 
-const SORTED: Rows = Rows { sortable: true };
+pub(super) const SORTED: Rows = Rows { sortable: true };
 const FIXED: Rows = Rows { sortable: false };
 
 /// Draws a table inside its panel box. `rows` gets the width in cells of every
@@ -181,7 +187,7 @@ const FIXED: Rows = Rows { sortable: false };
 /// returns one cell per column for every row. Only the rows that fit are drawn,
 /// scrolled so the selected one is in view.
 #[allow(clippy::too_many_arguments)]
-fn table<'a>(
+pub(super) fn table<'a>(
     frame: &mut Frame,
     area: Rect,
     app: &App,
@@ -249,7 +255,13 @@ fn table<'a>(
     );
 }
 
-fn empty(frame: &mut Frame, area: Rect, pal: &Palette, block: Block<'static>, message: &str) {
+pub(super) fn empty(
+    frame: &mut Frame,
+    area: Rect,
+    pal: &Palette,
+    block: Block<'static>,
+    message: &str,
+) {
     frame.render_widget(
         Paragraph::new(message.to_string())
             .style(fg(pal, pal.inactive))
@@ -260,7 +272,7 @@ fn empty(frame: &mut Frame, area: Rect, pal: &Palette, block: Block<'static>, me
 }
 
 /// A meter filled up to `fraction` in `ink`. Any share above zero shows.
-fn meter(pal: &Palette, ink: Ink, fraction: f64, width: usize) -> Cell<'static> {
+pub(super) fn meter(pal: &Palette, ink: Ink, fraction: f64, width: usize) -> Cell<'static> {
     let filled = (fraction.clamp(0.0, 1.0) * width as f64).round() as usize;
     let filled = filled.max(usize::from(fraction > 0.0));
     let rest = if pal.mono { METER_THIN } else { METER };
@@ -271,7 +283,7 @@ fn meter(pal: &Palette, ink: Ink, fraction: f64, width: usize) -> Cell<'static> 
 }
 
 /// A cost, the figure a row is read for.
-fn cost_cell(cost: f64) -> Cell<'static> {
+pub(super) fn cost_cell(cost: f64) -> Cell<'static> {
     num(money(cost)).style(Style::default().add_modifier(Modifier::BOLD))
 }
 

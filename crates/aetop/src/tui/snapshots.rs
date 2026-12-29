@@ -13,6 +13,7 @@ use super::data::Data;
 use super::data::LimitsView;
 use super::icon::Icon;
 use super::layout::PanelId;
+use super::sample;
 use super::sort::Panel;
 use super::theme::{ColorDepth, PaletteExt, Theme};
 use super::view::render;
@@ -971,6 +972,44 @@ fn tabbed(tab: usize) -> App {
     a.layout = crate::tui::layout::Layout::default();
     a.go_tab(tab as isize);
     a
+}
+
+#[test]
+fn the_insights_tab_at_100x30_and_80x24() {
+    let mut a = tabbed(4);
+    let reading = draw(&a, 100, 30);
+    a.show_overview(Ok(sample::overview(a.data.as_ref().unwrap().now)));
+
+    assert_eq!(reading.matches("Reading the sessions").count(), 4);
+    check("tab_insights_100x30", &draw(&a, 100, 30));
+    check("tab_insights_80x24", &draw(&a, 80, 24));
+}
+
+#[test]
+fn the_insights_panels_say_why_they_are_empty() {
+    let mut a = tabbed(4);
+    let shown = |a: &App| draw(a, 150, 40);
+
+    a.show_overview(Ok(crate::overview::Overview::default()));
+    let off = shown(&a);
+    a.show_overview(Ok(crate::overview::Overview {
+        keeps_history: true,
+        ..Default::default()
+    }));
+    let nothing = shown(&a);
+    a.show_overview(Err("the store is busy".into()));
+    let failed = shown(&a);
+
+    assert_eq!(off.matches("aetop keeps no conversations").count(), 2);
+    for text in [
+        "No long pause and no large",
+        "No prompts in",
+        "No failed tool call",
+        "No sessions in",
+    ] {
+        assert!(nothing.contains(text), "{text}\n{nothing}");
+    }
+    assert_eq!(failed.matches("the store is busy").count(), 4);
 }
 
 #[test]

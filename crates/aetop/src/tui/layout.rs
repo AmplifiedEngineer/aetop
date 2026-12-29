@@ -28,6 +28,14 @@ pub enum PanelId {
     Session,
     /// The end of the conversation of the selected session.
     Conversation,
+    /// What pauses and large contexts added to the cost.
+    Savings,
+    /// The prompts that cost most, across sessions.
+    TopPrompts,
+    /// The tools with failed calls.
+    FailedTools,
+    /// The sessions that cost most, with their best tip.
+    TopSessions,
     /// Spend pinned to one view; `Spend` is the panel whose view `v` switches.
     SpendTotal,
     SpendModel,
@@ -41,7 +49,7 @@ pub enum PanelId {
 }
 
 /// Every panel, in the order the layout editor lists them.
-pub const ALL: [PanelId; 20] = [
+pub const ALL: [PanelId; 24] = [
     PanelId::Spend,
     PanelId::Tokens,
     PanelId::Models,
@@ -51,6 +59,10 @@ pub const ALL: [PanelId; 20] = [
     PanelId::SessionList,
     PanelId::Session,
     PanelId::Conversation,
+    PanelId::Savings,
+    PanelId::TopPrompts,
+    PanelId::FailedTools,
+    PanelId::TopSessions,
     PanelId::Projection,
     PanelId::Burnup,
     PanelId::Hourly,
@@ -80,6 +92,10 @@ impl PanelId {
             PanelId::SessionList => "session.list",
             PanelId::Session => "session.details",
             PanelId::Conversation => "session.conversation",
+            PanelId::Savings => "insights.savings",
+            PanelId::TopPrompts => "insights.prompts",
+            PanelId::FailedTools => "insights.tools",
+            PanelId::TopSessions => "insights.sessions",
             PanelId::SpendTotal => "spend.total",
             PanelId::SpendModel => "spend.model",
             PanelId::SpendDaily => "spend.daily",
@@ -106,6 +122,10 @@ impl PanelId {
             PanelId::Hourly => "Spend per hour",
             PanelId::Session => "Session details",
             PanelId::Conversation => "Conversation",
+            PanelId::Savings => "Could save",
+            PanelId::TopPrompts => "Costliest prompts",
+            PanelId::FailedTools => "Failed tool calls",
+            PanelId::TopSessions => "Costliest sessions",
             PanelId::SpendTotal => "Total spend",
             PanelId::SpendModel => "Spend by model",
             PanelId::SpendDaily => "Cost per day",
@@ -132,6 +152,10 @@ impl PanelId {
             PanelId::SessionList => "active sessions first, then the others, with their totals",
             PanelId::Session => "the figures and prompts of the session selected in another panel",
             PanelId::Conversation => "the last messages of the session selected in another panel",
+            PanelId::Savings => "what long pauses and large contexts added to the cost",
+            PanelId::TopPrompts => "the prompts that cost most, across all sessions",
+            PanelId::FailedTools => "the tools with failed calls, and how many in a row",
+            PanelId::TopSessions => "the sessions that cost most, with the tip that saves most",
             PanelId::SpendTotal => "total cost per day as a chart, always this view",
             PanelId::SpendModel => "cost per model per day as a chart, always this view",
             PanelId::SpendDaily => "cost per day as a table, always this view",
@@ -161,11 +185,15 @@ impl PanelId {
             PanelId::Live => Some(Panel::Live),
             PanelId::Sessions => Some(Panel::Sessions),
             PanelId::SessionList => Some(Panel::SessionList),
+            PanelId::TopPrompts => Some(Panel::TopPrompts),
+            PanelId::TopSessions => Some(Panel::TopSessions),
             PanelId::Projection
             | PanelId::Burnup
             | PanelId::Hourly
             | PanelId::Session
-            | PanelId::Conversation => None,
+            | PanelId::Conversation
+            | PanelId::Savings
+            | PanelId::FailedTools => None,
         }
     }
 
@@ -197,7 +225,20 @@ impl PanelId {
     pub fn is_wide(self) -> bool {
         matches!(
             self,
-            PanelId::Models | PanelId::Sessions | PanelId::Session | PanelId::BreakdownTools
+            PanelId::Models
+                | PanelId::Sessions
+                | PanelId::Session
+                | PanelId::BreakdownTools
+                | PanelId::TopPrompts
+                | PanelId::TopSessions
+        )
+    }
+
+    /// Whether the panel shows a part of the overview across sessions.
+    pub fn shows_overview(self) -> bool {
+        matches!(
+            self,
+            PanelId::Savings | PanelId::TopPrompts | PanelId::FailedTools | PanelId::TopSessions
         )
     }
 
@@ -327,8 +368,22 @@ impl Default for Layout {
             wide: vec![PanelId::Session],
             ..tab("Sessions", &[PanelId::SessionList, PanelId::Session])
         };
+        // What to change to spend less, across every session of the range.
+        let insights = Tab {
+            rows: Some(vec![2, 2]),
+            wide: vec![PanelId::TopPrompts, PanelId::TopSessions],
+            ..tab(
+                "Insights",
+                &[
+                    PanelId::Savings,
+                    PanelId::TopPrompts,
+                    PanelId::FailedTools,
+                    PanelId::TopSessions,
+                ],
+            )
+        };
         Layout {
-            tabs: vec![charts, history, breakdown, sessions],
+            tabs: vec![charts, history, breakdown, sessions, insights],
         }
     }
 }
@@ -480,6 +535,7 @@ impl Layout {
                     .copied()
                     .filter(|p| {
                         !p.is_pinned()
+                            && !p.shows_overview()
                             && !matches!(
                                 p,
                                 PanelId::Projection
@@ -655,15 +711,18 @@ mod tests {
     }
 
     #[test]
-    fn the_default_layout_has_its_four_tabs() {
+    fn the_default_layout_has_its_five_tabs() {
         let layout = Layout::default();
 
         let names: Vec<&str> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
 
-        assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
+        assert_eq!(
+            names,
+            ["Charts", "History", "Breakdown", "Sessions", "Insights"]
+        );
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

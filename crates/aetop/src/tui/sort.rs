@@ -6,6 +6,7 @@
 
 use super::data::DayPoint;
 use crate::aggregate::Group;
+use crate::overview::{TopPrompt, TopSession};
 use crate::period::{pair_groups, Paired};
 use crate::query::{ActiveSession, SessionDay, SessionTotal};
 use std::cmp::Ordering;
@@ -22,9 +23,13 @@ pub enum Panel {
     Sessions,
     /// The active sessions, then the others of the period, one row each.
     SessionList,
+    /// The prompts that cost most, across sessions.
+    TopPrompts,
+    /// The sessions that cost most.
+    TopSessions,
 }
 
-pub const PANELS: [Panel; 7] = [
+pub const PANELS: [Panel; 9] = [
     Panel::Spend,
     Panel::Tokens,
     Panel::Models,
@@ -32,6 +37,8 @@ pub const PANELS: [Panel; 7] = [
     Panel::Live,
     Panel::Sessions,
     Panel::SessionList,
+    Panel::TopPrompts,
+    Panel::TopSessions,
 ];
 
 impl Panel {
@@ -41,7 +48,14 @@ impl Panel {
 
     /// Whether a row of the panel is a session, which Enter opens.
     pub fn lists_sessions(self) -> bool {
-        matches!(self, Panel::Live | Panel::Sessions | Panel::SessionList)
+        matches!(
+            self,
+            Panel::Live
+                | Panel::Sessions
+                | Panel::SessionList
+                | Panel::TopPrompts
+                | Panel::TopSessions
+        )
     }
 
     /// Whether the panel is a chart, which the left and right keys move a
@@ -63,6 +77,7 @@ impl Panel {
             Panel::Live => &[1, 2, 3, 4, 5],
             Panel::SessionList => &[0, 1, 2, 3],
             Panel::Sessions => &[1, 2, 3, 4, 5, 6],
+            Panel::TopPrompts | Panel::TopSessions => &[0, 1, 3, 4],
         }
     }
 
@@ -75,6 +90,7 @@ impl Panel {
             // Both start with the newest.
             Panel::Spend | Panel::SessionList => Sort::new(0, true),
             Panel::Tokens => Sort::new(0, false),
+            Panel::TopPrompts | Panel::TopSessions => Sort::new(4, true),
         }
     }
 }
@@ -118,7 +134,7 @@ fn is_text(panel: Panel, col: usize) -> bool {
     match panel {
         Panel::Models | Panel::Projects => col == 0,
         Panel::Live => matches!(col, 1 | 2),
-        Panel::SessionList => col == 1,
+        Panel::SessionList | Panel::TopPrompts | Panel::TopSessions => col == 1,
         Panel::Sessions => matches!(col, 1..=3),
         Panel::Spend => col == 4,
         Panel::Tokens => false,
@@ -202,6 +218,35 @@ pub fn session_list_rows(rows: &[SessionTotal], sort: Sort) -> Vec<&SessionTotal
             .cmp(&group(a))
             .then_with(|| sort.order(by))
             .then_with(|| a.id.cmp(&b.id))
+    });
+    rows
+}
+
+pub fn top_prompt_rows(prompts: &[TopPrompt], sort: Sort) -> Vec<&TopPrompt> {
+    let mut rows: Vec<&TopPrompt> = prompts.iter().collect();
+    rows.sort_by(|a, b| {
+        let by = match sort.col {
+            0 => a.at.cmp(&b.at),
+            1 => a.repo.cmp(&b.repo),
+            3 => a.messages.cmp(&b.messages),
+            _ => a.cost_usd.total_cmp(&b.cost_usd),
+        };
+        sort.order(by)
+            .then_with(|| (a.at, &a.session).cmp(&(b.at, &b.session)))
+    });
+    rows
+}
+
+pub fn top_session_rows(sessions: &[TopSession], sort: Sort) -> Vec<&TopSession> {
+    let mut rows: Vec<&TopSession> = sessions.iter().collect();
+    rows.sort_by(|a, b| {
+        let by = match sort.col {
+            0 => a.last.cmp(&b.last),
+            1 => a.repo.cmp(&b.repo),
+            3 => a.avoidable_usd.total_cmp(&b.avoidable_usd),
+            _ => a.cost_usd.total_cmp(&b.cost_usd),
+        };
+        sort.order(by).then_with(|| a.id.cmp(&b.id))
     });
     rows
 }
@@ -484,5 +529,36 @@ mod tests {
         assert_eq!(ids(Sort::new(6, false)), ["b", "c", "a", "d"]);
         assert_eq!(ids(Sort::new(4, true)), ["c", "b", "a", "d"]);
         assert_eq!(ids(Sort::new(1, false)), ["b", "c", "a", "d"]);
+    }
+
+    #[test]
+    fn the_costly_prompts_and_sessions_sort_by_each_column() {
+        let overview = super::super::sample::overview(1_797_986_760);
+        for desc in [false, true] {
+            let by = |col| Sort::new(col, desc);
+            let up = |ordered: bool| assert!(ordered, "descending: {desc}");
+            let prompts = |col| {
+                let mut rows = top_prompt_rows(&overview.prompts, by(col));
+                if desc {
+                    rows.reverse();
+                }
+                rows
+            };
+            up(prompts(0).is_sorted_by_key(|p| p.at));
+            up(prompts(1).is_sorted_by_key(|p| &p.repo));
+            up(prompts(3).is_sorted_by_key(|p| p.messages));
+            up(prompts(4).is_sorted_by(|a, b| a.cost_usd <= b.cost_usd));
+            let sessions = |col| {
+                let mut rows = top_session_rows(&overview.sessions, by(col));
+                if desc {
+                    rows.reverse();
+                }
+                rows
+            };
+            up(sessions(0).is_sorted_by_key(|s| s.last));
+            up(sessions(1).is_sorted_by_key(|s| &s.repo));
+            up(sessions(3).is_sorted_by(|a, b| a.avoidable_usd <= b.avoidable_usd));
+            up(sessions(4).is_sorted_by(|a, b| a.cost_usd <= b.cost_usd));
+        }
     }
 }

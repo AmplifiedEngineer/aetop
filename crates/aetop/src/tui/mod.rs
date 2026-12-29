@@ -28,6 +28,8 @@ pub mod machine;
 mod mailbox;
 mod markdown;
 pub mod notice;
+mod overview_panels;
+mod overview_reader;
 pub mod panels;
 #[cfg(test)]
 mod parity;
@@ -256,6 +258,7 @@ fn event_loop(
     let mut sessions = SessionsLoop::new(paths.clone());
     let mut reader: Option<reader::Reader> = None;
     let mut details = session_reader::Reader::new(paths.clone());
+    let mut overview = overview_reader::Reader::new(paths.clone());
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
     let mut drawn_at = 0;
@@ -270,6 +273,7 @@ fn event_loop(
         app.area = area;
         sessions.poll();
         dirty |= details.poll(&mut app);
+        dirty |= overview.poll(&mut app);
         dirty |= preview::poll(&mut app, paths, picker, reader.is_some());
         if let Some(reader) = &mut reader {
             dirty |= reader.poll();
@@ -292,7 +296,7 @@ fn event_loop(
         }
         if event::poll({
             let reading = app.preview.as_ref().is_some_and(preview::Preview::busy);
-            if details.busy() || reading {
+            if details.busy() || overview.busy() || reading {
                 READING_TICK
             } else {
                 TICK

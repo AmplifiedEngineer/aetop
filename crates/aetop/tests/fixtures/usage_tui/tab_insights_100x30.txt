@@ -1,0 +1,30 @@
+ AE             1 Charts  2 History  3 Breakdown  4 Sessions  5 Insights   last 30 days   01:46 UTC
+╭─ Spend ──────────────╮ ╭─ Today ──────────╮ ╭─ Limits ───────────────────────────────────────────╮
+│ ~$20.27              │ │ $1.25            │ │ No plan limit is known                             │
+│ $0.68 a day          │ │ 2 messages       │ │ press b to set a monthly budget                    │
+│ 618.8K tokens        │ │ 47.6K tokens     │ │                                                    │
+╰──────────────────────╯ ╰──────────────────╯ ╰────────────────────────────────────────────────────╯
+╭─ Could save ──── last 30 days ── this machine ─╮ ╭─ Costliest prompts ──────────── last 30 days ─╮
+│ $71.12 of $533.05, 13%                         │ │ when         prompt                     cost▼ │
+│                                                │ │ Sep 2 22:46  Move the checkout to ~    $29.84 │
+│ Long pauses                             $41.37 │ │ Sep 1 22:46  The rate limiter drop~    $22.31 │
+│ ━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────────────── │ │ Aug 31 23:46 Write the tests for e~    $18.02 │
+│ 31 pauses of an hour or more in 12 sessions.   │ │ Aug 30 23:46 Why does the nightly ~    $16.47 │
+│ Start a new session when you come back.        │ │ Aug 29 23:46 Upgrade the cluster a~    $12.10 │
+│                                                │ │ Aug 29 00:46 Review the whole modu~    $10.66 │
+│ Large context                           $29.75 │ │ Aug 27 23:46 Rewrite the install p~     $8.95 │
+│ ━━━━━━━━━━━━━━━━━━━─────────────────────────── │ │ Aug 26 23:46 The test is slow. Can~     $7.58 │
+│ 418 messages over 200K tokens in 6 sessions.   │ │                                               │
+╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+╭─ Failed tool calls ───────────── last 30 days ─╮ ╭─ Costliest sessions ─────────── last 30 days ─╮
+│ tool               calls failed  rate in a row │ │ last         project     could save     cost▼ │
+│ Bash                1204     58  4.8%        5 │ │ Sep 2 22:46  web-app         $15.12    $64.90 │
+│ Edit                 866     21  2.4%        3 │ │ Sep 1 22:46  api-gatew~      $11.87    $49.42 │
+│ Read                1530     12  0.8%        2 │ │ Aug 30 23:46 data-pipe~       $6.04    $38.75 │
+│ WebFetch              41      6   15%        4 │ │ Aug 29 23:46 docs-site            -    $27.33 │
+│ Grep                 402      3  0.7%        1 │ │ Aug 29 00:46 api-gatew~       $1.61    $21.08 │
+│                                                │ │ Aug 27 23:46 docs-site            -    $14.86 │
+│                                                │ │                                               │
+│                                                │ │                                               │
+╰────────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+ Tab panel    r range    v view    t theme    e layout    ? help    q quit     updated 01:46:40 UTC

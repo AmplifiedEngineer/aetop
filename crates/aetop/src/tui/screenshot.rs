@@ -155,7 +155,7 @@ struct View {
     rows: u16,
 }
 
-/// The default layout has four tabs; `App::new` starts with the one tab
+/// The default layout has five tabs; `App::new` starts with the one tab
 /// layout, so a tab shot sets the layout first.
 fn tabs(app: &mut App, tab: usize) {
     app.layout = super::layout::Layout::default();
@@ -243,6 +243,11 @@ fn sessions(app: &mut App) {
     app.session_activity = Some((id, Ok(activity)));
 }
 
+fn insights(app: &mut App) {
+    tabs(app, 4);
+    app.show_overview(Ok(sample::overview(NOW)));
+}
+
 fn help(app: &mut App) {
     charts(app);
     app.help = Some(0);
@@ -308,6 +313,13 @@ const VIEWS: &[View] = &[
         setup: sessions,
         reading: false,
         rows: TALL_ROWS,
+    },
+    View {
+        stem: "insights",
+        label: "AE Agent Budget Dashboard Insights tab: what could be saved, the costliest prompts, the failed tool calls and the costliest sessions",
+        setup: insights,
+        reading: false,
+        rows: ROWS,
     },
     View {
         stem: "help",
