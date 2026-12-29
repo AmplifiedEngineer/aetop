@@ -15,7 +15,6 @@ pub mod budget_popup;
 pub mod burnup;
 pub mod chart;
 pub mod data;
-pub mod dots;
 pub mod editor;
 pub mod editor_view;
 pub mod fmt;
@@ -38,7 +37,6 @@ mod reader;
 pub mod reset_popup;
 #[cfg(test)]
 mod sample;
-pub mod scale;
 #[cfg(test)]
 mod screenshot;
 mod session_charts;

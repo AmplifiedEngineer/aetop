@@ -6,10 +6,8 @@
 //! limit, where the money went, and the costliest prompts.
 
 use super::burnup::{Dot, HALF_SHARE, HALF_STEP, NEAR, NEAR_STEP, PERCENT};
-use super::dots::DotGrid;
 use super::fmt::{compact, fit, money, month_day, percent, WEEKDAYS};
 use super::panels::{age, short_model, METER, METER_THIN};
-use super::scale::ROW_EIGHTHS;
 use super::session_details::{
     day_and_time, listed, prompts_or_note, span, Activity, SessionDetails, Use, PROMPTS_ROWS,
 };
@@ -17,6 +15,8 @@ use super::session_insights;
 use super::theme::{Ink, Palette, PaletteExt, Rgb};
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, weekday};
+use aekit::tui::charts::DotGrid;
+use aekit::tui::charts::ROW_EIGHTHS;
 use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
 use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};

@@ -396,7 +396,7 @@ fn chart_panel(
         return empty(frame, area, pal, block, "No usage in this range.");
     }
     let plot = chart_plot(area, data, panel);
-    let title = match plot.geo.per {
+    let title = match plot.layout.per() {
         1 => format!("{name} per day"),
         n => format!("{name} per {n} days"),
     };
@@ -425,7 +425,7 @@ fn chart_panel(
         today,
     };
     chart::render(frame.buffer_mut(), &plot, charted(data), &view, pal);
-    if let (true, Some(foot)) = (stacked, plot.geo.foot()) {
+    if let (true, Some(foot)) = (stacked, plot.layout.footer_area()) {
         let legend = model_legend(pal, &data.slots, &plot, usize::from(foot.width));
         frame.render_widget(Paragraph::new(legend), foot);
     }
