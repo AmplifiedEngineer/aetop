@@ -22,7 +22,7 @@ Below it, each tab has its own panels:
 | --- | --- |
 | Charts | burn-up, models, spend per hour, spend per day and tokens per day |
 | History | the sessions of each day, beside the cost of each day |
-| Breakdown | health, tools, agents, projects, models and skills |
+| Breakdown | health, models, skills, agents, projects, live sessions and tools |
 | Sessions | the active sessions, then the earlier ones, beside the details of the selected one |
 
 A blue border marks the panel your keys act on.
