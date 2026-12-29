@@ -13,6 +13,7 @@ use super::app::App;
 use super::data::{Data, LimitsView};
 use super::reader::Reader;
 use super::sample;
+use super::session_details::{Activity, Prompt, SessionDetails};
 use super::theme::{ColorDepth, Theme};
 use super::view::render;
 use crate::query::{live_view, Range, WeekStart};
@@ -178,15 +179,14 @@ fn sessions(app: &mut App) {
     };
     let mut events = sample::events(NOW);
     events.retain(|e| e.session_id == id);
-    let details = super::session_details::SessionDetails::of(&events).map(|mut d| {
-        let named =
-            |calls: &[(&str, u64)]| calls.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+    let named = |calls: &[(&str, u64)]| calls.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+    let (messages, compactions) = sample::session_messages(&events);
+    let details = SessionDetails::of(&messages).map(|mut d| {
         d.agents = named(&[("Explore", 6), ("reviewer", 2)]);
-        d.skills = named(&[("plan", 1), ("commit", 3)]);
+        d.skills = named(&[("commit", 3), ("plan", 1)]);
         d
     });
     app.session = details.map(|d| (id.clone(), Ok(d)));
-    // One prompt before each part of the session's messages.
     let texts = [
         "Why does the nightly import fail?",
         "Write to a temporary name, then rename it. Add a test.",
@@ -194,19 +194,21 @@ fn sessions(app: &mut App) {
         "Review the change before I merge it.",
         "Commit it and open a pull request.",
     ];
-    let (first, last) = events
-        .iter()
-        .map(|e| e.timestamp)
-        .fold((NOW, 0), |(a, b), at| (a.min(at), b.max(at)));
-    let step = (last - first) / texts.len() as i64;
-    let prompts: Vec<_> = (0..)
-        .zip(texts)
-        .map(|(i, text)| super::session_details::Prompt {
-            at: first + i * step,
-            text: text.into(),
-        })
-        .collect();
-    app.session_prompts = Some((id, Ok(prompts)));
+    let step = messages.len() / texts.len();
+    let prompts = messages.iter().step_by(step).zip(texts);
+    let activity = Activity {
+        prompts: prompts
+            .map(|(e, text)| Prompt {
+                at: e.timestamp,
+                text: text.into(),
+            })
+            .collect(),
+        tools: named(&[("Bash", 48), ("Edit", 31), ("Read", 27), ("Grep", 9)]),
+        failed: Some(4),
+        compactions,
+        context: Vec::new(),
+    };
+    app.session_activity = Some((id, Ok(activity)));
 }
 
 fn help(app: &mut App) {

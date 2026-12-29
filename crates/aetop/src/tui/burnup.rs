@@ -43,12 +43,15 @@ const MIN_PLOT_COLS: usize = 12;
 /// The plot reaches this far above the highest value.
 const HEADROOM: f64 = 1.05;
 /// The thresholds drawn, in percent of the limit.
-const NEAR: f64 = 80.0;
-const PERCENT: f64 = 100.0;
+pub(super) const NEAR: f64 = 80.0;
+pub(super) const PERCENT: f64 = 100.0;
 /// The share of the limit that gets a label between zero and the limit.
-const HALF_SHARE: f64 = 0.5;
+pub(super) const HALF_SHARE: f64 = 0.5;
 const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_WEEK: i64 = 7 * SECONDS_PER_DAY;
+/// The reference lines set one dot in this many.
+pub(super) const NEAR_STEP: usize = 2;
+pub(super) const HALF_STEP: usize = 4;
 /// The projection keeps one dot in this many along its path.
 const PROJECTION_STEP: usize = 2;
 /// The glyph in the legend for the used area drawn as dots.
@@ -443,7 +446,7 @@ fn solid_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>>
 /// reference lines. The order of the variants only picks the role among dots
 /// of one of those layers.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Dot {
+pub(super) enum Dot {
     /// The used area at this whole percent of the limit.
     Used(u8),
     Half,
@@ -453,7 +456,7 @@ enum Dot {
 }
 
 impl Dot {
-    fn ink(self, pal: &Palette) -> Ink {
+    pub(super) fn ink(self, pal: &Palette) -> Ink {
         match self {
             Dot::Used(pct) => pal.usage_ink(f64::from(pct)),
             Dot::Limit => pal.error,
@@ -463,7 +466,7 @@ impl Dot {
     }
 
     /// The used area at `percent` of the limit, to the nearest whole percent.
-    fn used(percent: f64) -> Dot {
+    pub(super) fn used(percent: f64) -> Dot {
         Dot::Used(percent.clamp(0.0, 255.0).round() as u8)
     }
 }
@@ -560,8 +563,8 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
     for (y, row) in cells(b, &fine).into_iter().enumerate() {
         for (x, role) in row.into_iter().enumerate() {
             match role {
-                Role::Near if x % 2 == 0 => dots.set(x, y, Dot::Near),
-                Role::Half if x % 4 == 0 => dots.set(x, y, Dot::Half),
+                Role::Near if x % NEAR_STEP == 0 => dots.set(x, y, Dot::Near),
+                Role::Half if x % HALF_STEP == 0 => dots.set(x, y, Dot::Half),
                 Role::Limit => dots.set(x, y, Dot::Limit),
                 Role::Billed | Role::RateLimited => glyphs[y / 4][x / 2] = role,
                 Role::Empty

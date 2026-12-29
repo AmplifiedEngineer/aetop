@@ -78,12 +78,29 @@ impl Rates {
         }
     }
 
-    fn cost(&self, tokens: &Tokens) -> f64 {
-        tokens.input as f64 * self.input
-            + tokens.output as f64 * self.output
-            + tokens.cache_write_5m as f64 * self.cache_write_5m
-            + tokens.cache_write_1h as f64 * self.cache_write_1h
-            + tokens.cache_read as f64 * self.cache_read
+    fn parts(&self, tokens: &Tokens) -> CostParts {
+        CostParts {
+            input: tokens.input as f64 * self.input,
+            output: tokens.output as f64 * self.output,
+            cache_write: tokens.cache_write_5m as f64 * self.cache_write_5m
+                + tokens.cache_write_1h as f64 * self.cache_write_1h,
+            cache_read: tokens.cache_read as f64 * self.cache_read,
+        }
+    }
+}
+
+/// What each kind of token of a message cost, in dollars.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CostParts {
+    pub input: f64,
+    pub output: f64,
+    pub cache_write: f64,
+    pub cache_read: f64,
+}
+
+impl CostParts {
+    pub fn total(&self) -> f64 {
+        self.input + self.output + self.cache_write + self.cache_read
     }
 }
 
@@ -106,11 +123,16 @@ impl Entry {
     /// Dollar cost of one message. The prompt is everything sent in: input and
     /// both cache write kinds and cache reads.
     pub fn cost(&self, tokens: &Tokens) -> f64 {
+        self.parts(tokens).total()
+    }
+
+    /// [`Entry::cost`] by kind of token.
+    pub fn parts(&self, tokens: &Tokens) -> CostParts {
         let prompt =
             tokens.input + tokens.cache_write_5m + tokens.cache_write_1h + tokens.cache_read;
         match self.long_prompt {
-            Some((threshold, long)) if prompt > threshold => long.cost(tokens),
-            _ => self.base.cost(tokens),
+            Some((threshold, long)) if prompt > threshold => long.parts(tokens),
+            _ => self.base.parts(tokens),
         }
     }
 }
@@ -277,7 +299,11 @@ impl PriceTable {
     }
 
     pub fn cost_usd(&self, model: &str, tokens: &Tokens) -> Option<f64> {
-        self.lookup(model).map(|e| e.cost(tokens))
+        self.cost_parts(model, tokens).map(|parts| parts.total())
+    }
+
+    pub fn cost_parts(&self, model: &str, tokens: &Tokens) -> Option<CostParts> {
+        self.lookup(model).map(|e| e.parts(tokens))
     }
 }
 

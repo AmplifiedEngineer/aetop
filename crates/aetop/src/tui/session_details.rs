@@ -3,22 +3,26 @@
 
 //! The Session details panel: the figures of the session selected in the Live
 //! sessions or the Sessions panel, over its whole life and not only the range.
-//! Beside them are its prompts, each with what it cost. Both reads run on
+//! Under them are its prompts, each with what it cost. A large panel draws the
+//! charts of `session_charts` instead. The store and the transcript are read on
 //! threads of their own, so moving through the sessions never waits on the
 //! store, and the figures never wait on a long transcript.
 
 use super::app::App;
+use super::burnup::braille_ok;
 use super::fmt::{compact, fit, money, month_day, percent};
 use super::frame;
 use super::panels::{age, short_model, METER, METER_THIN};
+use super::session_charts;
 use super::theme::{Ink, Palette};
 use crate::aggregate::date_key;
-use crate::conversation::{Conversation, Speaker, IMAGE_LABEL};
+use crate::conversation::{Conversation, Mark, Marked, Speaker, IMAGE_LABEL};
+use crate::price_table::CostParts;
 use crate::query::{clock, day_of, short_id};
 use crate::run::Paths;
 use crate::util::store::Connection;
 use crate::UsageEvent;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -65,8 +69,100 @@ pub struct SessionDetails {
     /// The agents and the skills the session called, the most used first.
     pub agents: Vec<(String, u64)>,
     pub skills: Vec<(String, u64)>,
-    /// The time and the cost of each message, oldest first.
-    pub spent: Vec<(i64, f64)>,
+    /// The messages, oldest first.
+    pub uses: Vec<Use>,
+    /// The cost by kind of token.
+    pub paid: CostParts,
+    pub breaks: Breaks,
+}
+
+/// One message of a session.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Use {
+    pub at: i64,
+    pub cost_usd: f64,
+    pub prompt_tokens: u64,
+}
+
+/// The pauses after which the cache was gone and most of the prompt was
+/// written to it again, with what those writes cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Breaks {
+    pub count: usize,
+    pub cost_usd: f64,
+}
+
+/// The longest time a prompt stays in the cache.
+const CACHE_LIFE: i64 = HOUR;
+/// A smaller rewrite is the start of a subagent more often than a lost cache.
+const REBUILD_TOKENS: u64 = 20_000;
+
+/// The cost of a message by kind of token, scaled to the cost it was stored
+/// with, which can come from telemetry. Nothing for a model without a price.
+fn parts_of(e: &UsageEvent) -> CostParts {
+    let parts = crate::pricing::cost_parts(&e.model, &e.tokens()).unwrap_or_default();
+    let total = parts.total();
+    if total <= 0.0 {
+        return CostParts::default();
+    }
+    let scale = e.cost_usd / total;
+    CostParts {
+        input: parts.input * scale,
+        output: parts.output * scale,
+        cache_write: parts.cache_write * scale,
+        cache_read: parts.cache_read * scale,
+    }
+}
+
+/// What the transcript of a session shows beside its usage.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Activity {
+    /// Oldest first.
+    pub prompts: Vec<Prompt>,
+    /// The tools the main agent called, the most used first.
+    pub tools: Vec<(String, u64)>,
+    /// The calls that failed, `None` when the transcript does not say.
+    pub failed: Option<u64>,
+    /// When the context was compacted, oldest first.
+    pub compactions: Vec<i64>,
+    /// The prompt tokens of the main agent over time, empty when the
+    /// transcript does not say.
+    pub context: Vec<(i64, u64)>,
+}
+
+impl Activity {
+    pub fn of(marked: &Marked) -> Activity {
+        let mut tools: BTreeMap<&str, u64> = BTreeMap::new();
+        for e in &marked.conversation.entries {
+            if e.speaker == Speaker::Tool && e.text != IMAGE_LABEL {
+                let name = e.text.split("  ").next().unwrap_or_default();
+                *tools.entry(name).or_default() += 1;
+            }
+        }
+        let mut tools: Vec<_> = tools.into_iter().map(|(n, c)| (n.to_string(), c)).collect();
+        tools.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let mut out = Activity {
+            prompts: prompts_of(&marked.conversation),
+            tools,
+            failed: marked.knows_failures.then_some(0),
+            ..Activity::default()
+        };
+        for mark in &marked.marks {
+            match *mark {
+                Mark::Compacted(at) => out.compactions.push(at),
+                Mark::Context(at, tokens) => out.context.push((at, tokens)),
+                Mark::Failed(n) => out.failed = out.failed.map(|sum| sum + n),
+            }
+        }
+        out.compactions.sort_unstable();
+        out.context.sort_by_key(|(at, _)| *at);
+        out
+    }
+
+    /// The number of tool calls.
+    pub fn calls(&self) -> u64 {
+        self.tools.iter().map(|(_, count)| count).sum()
+    }
 }
 
 /// The characters kept of a prompt, more than one row can show.
@@ -90,7 +186,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// The prompts of a conversation, oldest first.
-pub fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
+fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
     conversation
         .entries
         .iter()
@@ -105,14 +201,14 @@ pub fn prompts_of(conversation: &Conversation) -> Vec<Prompt> {
 
 /// What each prompt cost: the messages from it until the next one. Both lists
 /// are oldest first, and messages before the first prompt count for none.
-fn prompt_costs(prompts: &[Prompt], spent: &[(i64, f64)]) -> Vec<f64> {
-    let from = |at: i64| spent.partition_point(|(ts, _)| *ts < at);
+fn prompt_costs(prompts: &[Prompt], uses: &[Use]) -> Vec<f64> {
+    let from = |at: i64| uses.partition_point(|u| u.at < at);
     prompts
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let end = prompts.get(i + 1).map_or(spent.len(), |next| from(next.at));
-            spent[from(p.at)..end].iter().map(|(_, cost)| cost).sum()
+            let end = prompts.get(i + 1).map_or(uses.len(), |next| from(next.at));
+            uses[from(p.at)..end].iter().map(|u| u.cost_usd).sum()
         })
         .collect()
 }
@@ -145,8 +241,33 @@ impl SessionDetails {
                 .then(b.messages.cmp(&a.messages))
         });
         let sum = |f: fn(&UsageEvent) -> u64| events.iter().map(f).sum();
-        let mut spent: Vec<_> = events.iter().map(|e| (e.timestamp, e.cost_usd)).collect();
-        spent.sort_by_key(|(at, _)| *at);
+        let mut ordered: Vec<&UsageEvent> = events.iter().collect();
+        ordered.sort_by_key(|e| e.timestamp);
+        let mut paid = CostParts::default();
+        let mut breaks = Breaks::default();
+        let mut before = None;
+        for e in &ordered {
+            let parts = parts_of(e);
+            paid.input += parts.input;
+            paid.output += parts.output;
+            paid.cache_write += parts.cache_write;
+            paid.cache_read += parts.cache_read;
+            let written = e.cache_creation_tokens;
+            let paused = before.is_some_and(|b| e.timestamp - b >= CACHE_LIFE);
+            if paused && written >= REBUILD_TOKENS && written * 2 > prompt_tokens(e) {
+                breaks.count += 1;
+                breaks.cost_usd += parts.cache_write;
+            }
+            before = Some(e.timestamp);
+        }
+        let uses = ordered
+            .iter()
+            .map(|e| Use {
+                at: e.timestamp,
+                cost_usd: e.cost_usd,
+                prompt_tokens: prompt_tokens(e),
+            })
+            .collect();
         Some(SessionDetails {
             agent: newest.agent.clone(),
             repo: newest.repo.clone(),
@@ -164,12 +285,14 @@ impl SessionDetails {
             models,
             agents: Vec::new(),
             skills: Vec::new(),
-            spent,
+            uses,
+            paid,
+            breaks,
         })
     }
 
     /// The share of the prompt tokens that came from the cache, 0 to 1.
-    fn cache_hit(&self) -> f64 {
+    pub(super) fn cache_hit(&self) -> f64 {
         let prompt = self.input_tokens + self.cache_write_tokens + self.cache_read_tokens;
         self.cache_read_tokens as f64 / prompt.max(1) as f64
     }
@@ -178,8 +301,8 @@ impl SessionDetails {
 /// A session with what was read for it, or why nothing was.
 pub type Loaded = (String, Result<SessionDetails, String>);
 
-/// A session with its prompts, or why there are none.
-pub type LoadedPrompts = (String, Result<Vec<Prompt>, String>);
+/// A session with what its transcript shows, or why nothing was read.
+pub type LoadedActivity = (String, Result<Activity, String>);
 
 /// The session to show, and the account the figures belong to.
 #[derive(Debug, Clone, PartialEq)]
@@ -225,7 +348,7 @@ pub(super) struct Reader {
     /// The session and its newest message when its prompts were last read. A
     /// transcript can be over 100 MB, so it is read again only for a new one.
     prompts_asked: Option<(String, i64)>,
-    prompts_reply: Option<Receiver<LoadedPrompts>>,
+    prompts_reply: Option<Receiver<LoadedActivity>>,
 }
 
 /// The answer on `reply`, which is dropped once it came or its thread ended.
@@ -268,7 +391,7 @@ impl Reader {
             changed = true;
         }
         if let Some(prompts) = take(&mut self.prompts_reply) {
-            app.session_prompts = Some(prompts);
+            app.session_activity = Some(prompts);
             changed = true;
         }
         let Some(wanted) = wanted(app) else {
@@ -302,8 +425,8 @@ impl Reader {
         let (tx, rx) = std::sync::mpsc::channel();
         let (paths, id) = (self.paths.clone(), id.to_string());
         std::thread::spawn(move || {
-            let prompts = crate::conversation::read(&paths, &id).map(|c| prompts_of(&c));
-            let _ = tx.send((id, prompts));
+            let activity = crate::conversation::read_marked(&paths, &id).map(|m| Activity::of(&m));
+            let _ = tx.send((id, activity));
         });
         self.prompts_reply = Some(rx);
     }
@@ -322,7 +445,7 @@ fn wanted(app: &App) -> Option<Wanted> {
 }
 
 /// `3d 8h`, `2h 5m`, `12m`: how long a session went on.
-fn span(seconds: i64) -> String {
+pub(super) fn span(seconds: i64) -> String {
     let s = seconds.max(0);
     match s {
         _ if s >= DAY => format!("{}d {}h", s / DAY, s % DAY / HOUR),
@@ -331,12 +454,12 @@ fn span(seconds: i64) -> String {
     }
 }
 
-fn day_and_time(ts: i64) -> String {
+pub(super) fn day_and_time(ts: i64) -> String {
     format!("{} {}", month_day(&date_key(day_of(ts))), &clock(ts)[..5])
 }
 
 /// `a 12, b 3, 4 more`, as many as fit `width`.
-fn listed(calls: &[(String, u64)], width: usize) -> String {
+pub(super) fn listed(calls: &[(String, u64)], width: usize) -> String {
     let mut text = String::new();
     for (i, (name, count)) in calls.iter().enumerate() {
         let gap = if i == 0 { "" } else { ", " };
@@ -517,27 +640,23 @@ fn lines(
     out
 }
 
-/// The blank columns between the figures and the prompts beside them.
-const PROMPTS_GAP: u16 = 4;
-/// The fewest columns the prompts need to stand beside the figures.
-const PROMPTS_WIDTH: u16 = 48;
 /// The fewest rows worth giving the prompts under the figures.
-const PROMPTS_ROWS: usize = 4;
+pub(super) const PROMPTS_ROWS: usize = 4;
 /// A panel this tall keeps a third of its rows for the prompts under the
 /// figures, so a long list of agents and skills leaves them their room.
 const STACKED_ROWS: usize = 24;
-/// The columns of the day, the time and the cost of a prompt.
-const PROMPT_DAY: usize = 7;
-const PROMPT_TIME: usize = 5;
-const PROMPT_COST: usize = 10;
+/// The columns of the day and time, and of the cost of a prompt.
+const PROMPT_WHEN: usize = 12;
+const PROMPT_COST: usize = 9;
+/// The narrowest meter of a prompt. A wide panel gives it a tenth of its columns.
 const PROMPT_METER: usize = 8;
 /// The fewest columns of text a prompt keeps before it gives up its meter.
 const PROMPT_WORDS: usize = 30;
 
-/// The prompts with what each one cost, newest first, in `rows` rows.
+/// The prompts with what each one cost, the dearest first, in `rows` rows.
 fn prompt_lines(
     prompts: &[Prompt],
-    spent: &[(i64, f64)],
+    uses: &[Use],
     width: usize,
     rows: usize,
     pal: &Palette,
@@ -545,100 +664,74 @@ fn prompt_lines(
     let fg = |ink: Ink| Style::default().fg(pal.color(ink));
     let quiet = |text: String| Span::styled(text, fg(pal.inactive));
     let bold = Style::default().add_modifier(Modifier::BOLD);
-    let costs = prompt_costs(prompts, spent);
-    let dearest = costs.iter().copied().fold(0.0, f64::max);
-    let mut out = vec![Line::from(quiet(format!(
-        "prompts  {}, newest first",
-        prompts.len()
-    )))];
-    let room = rows.saturating_sub(out.len());
-    let shown = if prompts.len() > room {
-        room.saturating_sub(1)
-    } else {
-        prompts.len()
-    };
-    let fixed = PROMPT_DAY + PROMPT_TIME + PROMPT_COST + 2;
-    let metered = width >= fixed + PROMPT_METER + 2 + PROMPT_WORDS;
-    let words = width.saturating_sub(fixed + if metered { PROMPT_METER + 2 } else { 0 });
-    let mut day = String::new();
-    for (prompt, cost) in prompts.iter().zip(&costs).rev().take(shown) {
-        let of = month_day(&date_key(day_of(prompt.at)));
-        let label = if of == day { "" } else { of.as_str() };
+    let mut ranked: Vec<(&Prompt, f64)> = prompts.iter().zip(prompt_costs(prompts, uses)).collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.at.cmp(&a.0.at)));
+    let dearest = ranked.first().map_or(0.0, |(_, cost)| *cost);
+    let mut out = vec![Line::from(vec![
+        Span::styled("Costliest prompts", bold),
+        quiet(format!("  of {}", prompts.len())),
+    ])];
+    let fixed = PROMPT_WHEN + PROMPT_COST + 2;
+    let meter = PROMPT_METER.max(width / 10);
+    let metered = width >= fixed + meter + 2 + PROMPT_WORDS;
+    let words = width.saturating_sub(fixed + if metered { meter + 2 } else { 0 });
+    for (prompt, cost) in ranked.into_iter().take(rows.saturating_sub(out.len())) {
         let mut spans = vec![
-            quiet(format!(
-                "{label:<PROMPT_DAY$}{:<PROMPT_TIME$}",
-                &clock(prompt.at)[..PROMPT_TIME]
-            )),
-            Span::styled(format!("{:>PROMPT_COST$}  ", money(*cost)), bold),
+            quiet(format!("{:<PROMPT_WHEN$}", day_and_time(prompt.at))),
+            Span::styled(format!("{:>PROMPT_COST$}  ", money(cost)), bold),
         ];
         if metered {
             let share = if dearest > 0.0 { cost / dearest } else { 0.0 };
-            let on = ((share * PROMPT_METER as f64).round() as usize).min(PROMPT_METER);
+            let on = ((share * meter as f64).round() as usize).min(meter);
             spans.push(Span::styled(METER.repeat(on), fg(pal.hi)));
             spans.push(Span::styled(
-                format!("{}  ", METER_THIN.repeat(PROMPT_METER - on)),
+                format!("{}  ", METER_THIN.repeat(meter - on)),
                 fg(pal.track),
             ));
         }
         spans.push(Span::raw(fit(&prompt.text, words)));
         out.push(Line::from(spans));
-        day = of;
-    }
-    if shown < prompts.len() {
-        out.push(Line::from(quiet(format!("{} more", prompts.len() - shown))));
     }
     out
 }
 
-/// The prompts of session `id`, or one line that says why there are none.
-fn prompts_or_note(
-    app: &App,
-    id: &str,
+/// The prompts of a session, or one line that says why there are none.
+pub(super) fn prompts_or_note(
+    activity: Option<&Result<Activity, String>>,
     d: &SessionDetails,
     width: usize,
     rows: usize,
     pal: &Palette,
 ) -> Vec<Line<'static>> {
     let note = |text: &str| vec![Line::from(frame::dim(pal, fit(text, width)))];
-    match app.session_prompts.as_ref().filter(|(of, _)| of == id) {
-        Some((_, Ok(prompts))) => prompt_lines(prompts, &d.spent, width, rows, pal),
-        Some((_, Err(why))) => note(why),
-        None => note("Reading the prompts..."),
+    match activity {
+        Some(Ok(a)) => prompt_lines(&a.prompts, &d.uses, width, rows, pal),
+        Some(Err(why)) => note(why),
+        None => note("Reading the transcript..."),
     }
 }
 
-/// Draws the figures with the prompts beside them, or under them in a panel
-/// too narrow for both.
+/// Draws the charts in a panel that has the room, else the figures with the
+/// prompts under them.
 fn render_session(
     screen: &mut Frame,
     inner: Rect,
-    app: &App,
-    (id, d): (&str, &SessionDetails),
+    d: &SessionDetails,
+    activity: Option<&Result<Activity, String>>,
     now: i64,
+    dots: bool,
     pal: &Palette,
 ) {
-    let figures = TABLE_WIDTH as u16;
-    let rows = usize::from(inner.height);
-    if inner.width >= figures + PROMPTS_GAP + PROMPTS_WIDTH {
-        let [left, _, right] = Layout::horizontal([
-            Constraint::Length(figures),
-            Constraint::Length(PROMPTS_GAP),
-            Constraint::Min(PROMPTS_WIDTH),
-        ])
-        .areas(inner);
-        let text = lines(d, now, left.width.into(), rows, pal);
-        screen.render_widget(Paragraph::new(text), left);
-        let text = prompts_or_note(app, id, d, right.width.into(), rows, pal);
-        screen.render_widget(Paragraph::new(text), right);
-        return;
+    if session_charts::fits(inner) {
+        return session_charts::render(screen, inner, d, activity, now, dots, pal);
     }
-    let width = usize::from(inner.width);
+    let (width, rows) = (usize::from(inner.width), usize::from(inner.height));
     let kept = if rows >= STACKED_ROWS { rows / 3 } else { 0 };
     let mut text = lines(d, now, width, rows - kept, pal);
     let left = rows.saturating_sub(text.len() + 1);
     if left >= PROMPTS_ROWS {
         text.push(Line::default());
-        text.extend(prompts_or_note(app, id, d, width, left, pal));
+        text.extend(prompts_or_note(activity, d, width, left, pal));
     }
     screen.render_widget(Paragraph::new(text), inner);
 }
@@ -670,7 +763,10 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
     screen.render_widget(block, area);
     let note = match (&id, loaded) {
         (Some(id), Some(Ok(d))) => {
-            return render_session(screen, inner, app, (id, d), now, pal);
+            let activity = app.session_activity.as_ref();
+            let activity = activity.filter(|(of, _)| of == id).map(|(_, a)| a);
+            let dots = braille_ok(app.icon, pal.mono, app.dots_off);
+            return render_session(screen, inner, d, activity, now, dots, pal);
         }
         (_, Some(Err(why))) => why.clone(),
         (Some(_), None) => "Reading the session...".to_string(),
@@ -805,14 +901,22 @@ mod tests {
         }
     }
 
+    fn used((at, cost_usd): (i64, f64)) -> Use {
+        Use {
+            at,
+            cost_usd,
+            prompt_tokens: 0,
+        }
+    }
+
     #[test]
     fn a_prompt_costs_the_messages_until_the_next_one() {
         let prompts = [prompt(10, "a"), prompt(20, "b"), prompt(30, "c")];
-        let spent = [(5, 9.0), (10, 1.0), (19, 2.0), (20, 4.0), (40, 8.0)];
+        let uses = [(5, 9.0), (10, 1.0), (19, 2.0), (20, 4.0), (40, 8.0)].map(used);
 
-        assert_eq!(prompt_costs(&prompts, &spent), [3.0, 4.0, 8.0]);
+        assert_eq!(prompt_costs(&prompts, &uses), [3.0, 4.0, 8.0]);
         assert_eq!(prompt_costs(&prompts, &[]), [0.0, 0.0, 0.0]);
-        assert!(prompt_costs(&[], &spent).is_empty());
+        assert!(prompt_costs(&[], &uses).is_empty());
     }
 
     #[test]
@@ -838,7 +942,7 @@ mod tests {
     }
 
     #[test]
-    fn the_prompts_run_newest_first_and_stay_in_their_room() {
+    fn the_prompts_run_dearest_first_and_stay_in_their_room() {
         let prompts: Vec<Prompt> = (0..20)
             .map(|i| {
                 prompt(
@@ -847,22 +951,23 @@ mod tests {
                 )
             })
             .collect();
-        let spent = [(NOW, 2.0), (NOW + 19 * MINUTE, 1.0)];
+        let uses = [(NOW, 1.0), (NOW + 19 * MINUTE, 2.0)].map(used);
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
 
         for (width, rows) in [(40, 5), (60, 10), (120, 40)] {
-            let text = prompt_lines(&prompts, &spent, width, rows, &pal);
+            let text = prompt_lines(&prompts, &uses, width, rows, &pal);
             let text: Vec<String> = text.iter().map(ToString::to_string).collect();
-            assert!(text.len() <= rows, "{text:?}");
+            assert_eq!(text.len(), rows.min(prompts.len() + 1), "{text:?}");
             assert!(text.iter().all(|r| r.chars().count() <= width), "{text:?}");
-            assert!(text[1].contains("$1.00") && text[1].contains("question 19"));
-            assert_eq!(text.last().unwrap().ends_with(" more"), rows < 21);
+            assert!(text[1].contains("$2.00") && text[1].contains("question 19"));
+            assert!(text[2].contains("$1.00") && text[2].contains("question 0 "));
         }
     }
 
     #[test]
-    fn a_wide_panel_puts_the_prompts_beside_the_figures_and_a_narrow_one_under_them() {
-        let events = [event(NOW - 60, "opus", 3.0)];
+    fn a_small_panel_puts_the_prompts_under_the_figures_and_a_large_one_draws_the_charts() {
+        // Arrange
+        let events = [event(NOW - 60, "claude-opus-5", 3.0)];
         let mut app = App::new(crate::query::Range::All);
         let live = Default::default();
         app.data = Some(crate::tui::data::Data::build(
@@ -872,8 +977,8 @@ mod tests {
         let details = SessionDetails::of(&events).unwrap();
         app.session = Some(("one".into(), Ok(details)));
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
-        let screen = |app: &App, width| {
-            let backend = ratatui::backend::TestBackend::new(width, 30);
+        let screen = |app: &App, width, height| {
+            let backend = ratatui::backend::TestBackend::new(width, height);
             let mut terminal = ratatui::Terminal::new(backend).unwrap();
             terminal
                 .draw(|f| render(f, f.area(), app, NOW, &pal))
@@ -881,17 +986,86 @@ mod tests {
             format!("{}", terminal.backend())
         };
 
-        let reading = screen(&app, 140);
-        app.session_prompts = Some(("one".into(), Ok(vec![prompt(NOW - 90, "fix it")])));
-        let (wide, narrow) = (screen(&app, 140), screen(&app, 70));
+        // Act
+        let reading = screen(&app, 70, 30);
+        app.session_activity = Some((
+            "one".into(),
+            Ok(Activity {
+                prompts: vec![prompt(NOW - 90, "fix it")],
+                ..Activity::default()
+            }),
+        ));
+        let (small, large) = (screen(&app, 70, 30), screen(&app, 120, 40));
 
-        assert!(reading.contains("Reading the prompts"), "{reading}");
+        // Assert
+        assert!(reading.contains("Reading the transcript"), "{reading}");
         let row_of = |screen: &str, text: &str| screen.lines().position(|l| l.contains(text));
-        assert!(row_of(&wide, "fix it") < row_of(&wide, "cost "), "{wide}");
-        assert!(
-            row_of(&narrow, "fix it") > row_of(&narrow, "opus"),
-            "{narrow}"
+        assert!(row_of(&small, "fix it") > row_of(&small, "opus"), "{small}");
+        assert!(!small.contains("Context now"), "{small}");
+        assert!(large.contains("Context now") && large.contains("fix it"));
+    }
+
+    #[test]
+    fn a_long_pause_that_writes_the_cache_again_counts_as_a_break() {
+        let at = |ts, written, read| UsageEvent {
+            cache_creation_tokens: written,
+            cache_read_tokens: read,
+            ..event(ts, "claude-opus-5", 1.0)
+        };
+        let day = 24 * HOUR;
+        let events = [
+            at(NOW, 90_000, 0),
+            at(NOW + MINUTE, 90_000, 0),
+            at(NOW + day, 90_000, 0),
+            at(NOW + 2 * day, 1_000, 90_000),
+            at(NOW + 3 * day, 9_000, 0),
+        ];
+
+        let d = SessionDetails::of(&events).unwrap();
+
+        assert_eq!(d.breaks.count, 1);
+        assert!(d.breaks.cost_usd > 0.9 && d.breaks.cost_usd < 1.0);
+        assert!((d.paid.total() - d.cost_usd).abs() < 1e-9, "{:?}", d.paid);
+    }
+
+    #[test]
+    fn the_transcript_gives_the_tools_the_failures_and_the_compactions() {
+        let tool = |text: &str| crate::conversation::Entry {
+            at: NOW,
+            speaker: Speaker::Tool,
+            text: text.into(),
+            image: None,
+        };
+        let mut marked = Marked {
+            conversation: Conversation {
+                agent: "Claude".into(),
+                entries: vec![
+                    tool("Read  a"),
+                    tool("Bash  ls"),
+                    tool("Bash"),
+                    tool(IMAGE_LABEL),
+                ],
+            },
+            marks: vec![
+                Mark::Failed(2),
+                Mark::Compacted(9),
+                Mark::Context(7, 50),
+                Mark::Compacted(3),
+                Mark::Failed(1),
+            ],
+            knows_failures: true,
+        };
+
+        let known = Activity::of(&marked);
+        marked.knows_failures = false;
+
+        assert_eq!(known.tools, [("Bash".to_string(), 2), ("Read".into(), 1)]);
+        assert_eq!((known.calls(), known.failed), (3, Some(3)));
+        assert_eq!(
+            (known.compactions, known.context),
+            (vec![3, 9], vec![(7, 50)])
         );
+        assert_eq!(Activity::of(&marked).failed, None);
     }
 
     fn wait_for(reader: &mut Reader, app: &mut App) {
@@ -944,8 +1118,8 @@ mod tests {
             !reader.poll(&mut app) && !reader.busy(),
             "one read of each kind is enough"
         );
-        let (of, prompts) = app.session_prompts.unwrap();
-        assert!(of == "one" && prompts.is_err(), "there is no transcript");
+        let (of, activity) = app.session_activity.unwrap();
+        assert!(of == "one" && activity.is_err(), "there is no transcript");
         let (id, details) = app.session.unwrap();
         let details = details.unwrap();
         assert_eq!((id.as_str(), details.messages), ("one", 1));

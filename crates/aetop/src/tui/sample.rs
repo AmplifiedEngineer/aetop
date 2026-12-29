@@ -125,6 +125,76 @@ pub(super) fn events(now: i64) -> Vec<UsageEvent> {
     events
 }
 
+/// The messages of the opened session, and the first one after a long break.
+const SESSION_MESSAGES: i64 = 150;
+const AFTER_BREAK: i64 = 60;
+const BREAK: i64 = 65 * MINUTE;
+/// The context of the opened session after its first message and after each
+/// compaction, what a message adds on average, and where it compacts.
+const CONTEXT_START: u64 = 28_000;
+const CONTEXT_STEP: u64 = 3_200;
+const CONTEXT_FULL: u64 = 170_000;
+const REPLY_TOKENS: u64 = 900;
+
+/// The messages of one session of `events` in detail, with the same times,
+/// models and cost: its context grows, compacts, and is written again after a
+/// break. Also gives the times of the compactions.
+pub(super) fn session_messages(events: &[UsageEvent]) -> (Vec<UsageEvent>, Vec<i64>) {
+    let times = || events.iter().map(|e| e.timestamp);
+    let (Some(first), Some(last)) = (times().min(), times().max()) else {
+        return Default::default();
+    };
+    let work = last - first - BREAK;
+    let cost: f64 = events.iter().map(|e| e.cost_usd).sum();
+    let mut out: Vec<UsageEvent> = Vec::new();
+    let mut compactions = Vec::new();
+    let mut context = CONTEXT_START;
+    for i in 0..SESSION_MESSAGES {
+        let rest = if i < AFTER_BREAK { 0 } else { BREAK };
+        let at = first + rest + work * i / (SESSION_MESSAGES - 1);
+        // Steps of zero to twice the average, so the chart is not a ruler line.
+        let step = CONTEXT_STEP * (i as u64 * 7 % 5) / 2;
+        context += step;
+        let mut written = step + REPLY_TOKENS;
+        if context > CONTEXT_FULL {
+            compactions.push(at - 1);
+            context = CONTEXT_START;
+            written = CONTEXT_START;
+        }
+        if i == 0 || i == AFTER_BREAK {
+            written = context;
+        }
+        let share = (i * 37 % SESSION_MESSAGES) as f64 / SESSION_MESSAGES as f64;
+        let mut below = 0.0;
+        let (model, _) = MODEL_SHARES
+            .into_iter()
+            .find(|(_, part)| {
+                below += part;
+                share < below
+            })
+            .unwrap_or(MODEL_SHARES[0]);
+        out.push(UsageEvent {
+            input_tokens: 0,
+            output_tokens: REPLY_TOKENS * (1 + i as u64 * 3 % 4),
+            cache_creation_tokens: written,
+            cache_read_tokens: context - written.min(context),
+            ..event(
+                at,
+                events[0].session_id.clone(),
+                model,
+                &events[0].repo,
+                0.0,
+            )
+        });
+    }
+    let price = |e: &UsageEvent| crate::pricing::cost_usd(&e.model, &e.tokens()).unwrap_or(0.0);
+    let total: f64 = out.iter().map(price).sum();
+    for e in &mut out {
+        e.cost_usd = price(e) * cost / total;
+    }
+    (out, compactions)
+}
+
 /// Name, requests and share of the month's spend.
 const AGENTS: [(&str, u64, f64); 5] = [
     ("main", 412, 0.61),

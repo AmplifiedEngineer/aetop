@@ -68,9 +68,15 @@ Press `Enter` on a project or a model to filter the whole dashboard by it, or `/
 
 ## Sessions
 
-Every session of the period in one list, with the active ones first. A session is `live` while it works, and `idle` when its last message is less than 15 minutes old. The details beside the list follow the selected row: the cost, the cost of a message, the size of the context, the cache hit rate, the models, and the agents and skills it used. It lists your prompts too, each with what it cost, so you see where the money of a long session went.
+Every session of the period in one list, with the active ones first. A session is `live` while it works, and `idle` when its last message is less than 15 minutes old. The details beside the list follow the selected row:
 
-<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/sessions-light.svg"><img alt="The Sessions tab: the list of sessions beside the figures and the prompts of one" src="images/aetop/sessions-dark.svg"></picture>
+- how the context grew, in green, yellow and red, with an arrow over each compaction
+- how much of the prompts came from the cache, how much of the cost went to answers, and how many tool calls worked
+- the cost by day or hour, by model, and by what you paid for: new context, context read again, or answers
+- the long breaks after which the agent had to write the cache again, and what they cost
+- your costliest prompts
+
+<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/sessions-light.svg"><img alt="The Sessions tab: the list of sessions beside the context chart, the costs and the costliest prompts of one" src="images/aetop/sessions-dark.svg"></picture>
 
 ### Read a conversation
 

@@ -31,9 +31,16 @@ A blue border marks the panel your keys act on.
 
 Open the Sessions tab. The list on the left starts with the active sessions: `live` for one that works right now, and `idle` for one with a message in the last 15 minutes. The other sessions of the period follow, newest day first. Each row shows the project, and the total tokens and cost of the whole session. Move through the list with the arrow keys. The details follow.
 
-Session details shows the whole life of that session, also when it started before the period on the screen: when it ran, its cost, messages and tokens, its models, and the agents and skills it used. Context is the size of the newest prompt.
+Session details shows the whole life of that session, also when it started before the period on the screen: when it ran, its cost, and how many prompts, messages and tool calls it took. Under that, from top to bottom:
 
-It also lists your prompts, newest first, each with what it cost. The cost of a prompt is every message from it until your next prompt, with the agents it started. The bar compares it with the dearest prompt of the session. On a wide screen the prompts stand beside the figures, and otherwise under them.
+- **Context** is the number of tokens the agent reads again with each message. The scale is the first of 200K, 500K, 1M and 2M that holds the session. The colour goes from green to yellow to red as the context comes near the top of the scale. An arrow stands over each compaction, where the agent replaced its context with a summary. Pauses count as 10 minutes at most, so a night off does not stretch the chart.
+- **Four bars** show the context now, the share of the prompt tokens that came from the cache, the share of the cost that went to answers, and the share of tool calls that worked. Codex does not record failed tool calls, so its sessions have no bar for them.
+- **Cost by day**, or by hour for a session of one day.
+- **What you paid for** splits the cost. `cache writes` is new context, `rereading` is context the cache already held, and `answers` is what the agent wrote. A warning counts the breaks of an hour or more after which the agent wrote the cache again, and what that cost.
+- **Models**, with the agents, skills and tools the session used.
+- **Costliest prompts** lists your prompts, dearest first. The cost of a prompt is every message from it until your next prompt, with the agents it started.
+
+The charts need a panel of about 94 columns by 32 rows. A smaller panel shows the main figures as text, with the prompts under them.
 
 To see the last messages on the dashboard as well, add the Conversation panel in the [layout editor](#edit-the-layout).
 

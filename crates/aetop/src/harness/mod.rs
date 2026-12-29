@@ -8,7 +8,7 @@ pub mod claude_code;
 pub mod codex;
 pub mod telemetry;
 
-use crate::conversation::Entry;
+use crate::conversation::{Entry, Mark};
 use crate::ingest::IngestStats;
 use crate::limits::source::LimitsSource;
 use crate::read_progress::ReadProgress;
@@ -57,6 +57,10 @@ pub trait Harness {
     /// What one transcript line says, each entry with a key that is the same
     /// whenever the line is read again.
     fn said(&self, line: &str) -> Vec<(String, Entry)>;
+    /// What one transcript line marks beside what was said, keyed like `said`.
+    fn marks(&self, line: &str) -> Vec<(String, Mark)>;
+    /// Whether `marks` names the tool calls that failed.
+    fn marks_failures(&self) -> bool;
 }
 
 /// Every harness, in the order they are ingested.

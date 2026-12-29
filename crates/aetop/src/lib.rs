@@ -124,19 +124,24 @@ pub struct UsageEvent {
 }
 
 impl UsageEvent {
-    /// Prices the event from its own token counts. A model missing from the
-    /// price table costs 0 and is flagged `unpriced` (when it used tokens).
-    pub fn apply_pricing(&mut self) {
+    /// The token counts in the shape the price table takes.
+    pub fn tokens(&self) -> pricing::Tokens {
         let one_hour = self
             .cache_creation_1h_tokens
             .min(self.cache_creation_tokens);
-        let tokens = pricing::Tokens {
+        pricing::Tokens {
             input: self.input_tokens,
             output: self.output_tokens,
             cache_write_5m: self.cache_creation_tokens - one_hour,
             cache_write_1h: one_hour,
             cache_read: self.cache_read_tokens,
-        };
+        }
+    }
+
+    /// Prices the event from its own token counts. A model missing from the
+    /// price table costs 0 and is flagged `unpriced` (when it used tokens).
+    pub fn apply_pricing(&mut self) {
+        let tokens = self.tokens();
         match pricing::cost_usd(&self.model, &tokens) {
             Some(usd) => {
                 self.cost_usd = usd;

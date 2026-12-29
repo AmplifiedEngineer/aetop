@@ -7,7 +7,7 @@
 //! to `RETIRED`, the few models that list has dropped, and then to nothing: it
 //! is never guessed, and callers report it as unpriced.
 
-use crate::price_table::{Entry, PriceTable, Rates};
+use crate::price_table::{CostParts, Entry, PriceTable, Rates};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -94,13 +94,18 @@ pub fn same_model(a: &str, b: &str) -> bool {
 
 /// Dollar cost of one message, or `None` when no price is known for the model.
 pub fn cost_usd(model: &str, tokens: &Tokens) -> Option<f64> {
-    if let Some(usd) = table().cost_usd(model, tokens) {
-        return Some(usd);
+    cost_parts(model, tokens).map(|parts| parts.total())
+}
+
+/// [`cost_usd`] by kind of token.
+pub fn cost_parts(model: &str, tokens: &Tokens) -> Option<CostParts> {
+    if let Some(parts) = table().cost_parts(model, tokens) {
+        return Some(parts);
     }
     let name = normalize(model);
     let (_, input, output, read_fraction) = RETIRED.iter().find(|(n, _, _, _)| *n == name)?;
     let rates = Rates::from_per_million(*input, *output, *read_fraction);
-    Some(Entry::flat(rates).cost(tokens))
+    Some(Entry::flat(rates).parts(tokens))
 }
 
 #[cfg(test)]
