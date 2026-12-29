@@ -186,7 +186,7 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         return EXIT_FAILED;
     }
     if resolve_token(&args.token_env, ctx.env).is_ok() {
-        if let Err(error) = try_remote(&args.remote, &args.token_env, ctx) {
+        if let Err(error) = try_remote(&args.remote, &args.token_env, ctx.env, ctx.transports) {
             return ctx.fail(EXIT_FAILED, &format!("{error}\nNothing was saved."));
         }
         ctx.say(CONNECTED);
@@ -210,16 +210,21 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
     EXIT_OK
 }
 
-/// Connects to `remote` with the token of this shell and changes nothing.
-fn try_remote(remote: &str, token_env: &str, ctx: &Context) -> Result<(), String> {
-    let transport = connect(remote, token_env, ctx.env, ctx.transports)?;
-    check(&*transport).map_err(|e| format!("The database did not answer: {e}"))
+/// Connects to `remote` with the token `env` holds and changes nothing.
+pub fn try_remote(
+    remote: &str,
+    token_env: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    transports: &TransportFactory<'_>,
+) -> Result<(), String> {
+    let transport = connect(remote, token_env, env, transports)?;
+    check(&*transport).map_err(|e| format!("The database test failed: {e}"))
 }
 
 fn test(ctx: &mut Context) -> u8 {
     let tried = ctx.settings.load().and_then(|settings| {
         let remote = settings.remote.as_deref().ok_or(NO_REMOTE)?;
-        try_remote(remote, &settings.token_env, ctx)
+        try_remote(remote, &settings.token_env, ctx.env, ctx.transports)
     });
     match tried {
         Ok(()) => {
@@ -313,7 +318,7 @@ fn status(ctx: &mut Context) -> u8 {
         if token_set { "set" } else { "unset" },
         settings.token_env
     ));
-    for line in local_lines(&ctx.data_dir, &settings) {
+    for line in local_lines(&ctx.data_dir, &settings, (ctx.now)()) {
         ctx.say(&line);
     }
     EXIT_OK
@@ -329,7 +334,7 @@ fn host_of(url: &str) -> &str {
 
 /// The status lines read from `usage.db`; they say `not started` when the
 /// database or a table is missing.
-fn local_lines(data_dir: &Path, settings: &Settings) -> Vec<String> {
+fn local_lines(data_dir: &Path, settings: &Settings, now: i64) -> Vec<String> {
     let path = data_dir.join(USAGE_DB_FILE);
     let not_started = || {
         [
@@ -345,13 +350,13 @@ fn local_lines(data_dir: &Path, settings: &Settings) -> Vec<String> {
     if !path.exists() {
         return not_started();
     }
-    match read_local(&path, settings) {
+    match read_local(&path, settings, now) {
         Ok(lines) => lines,
         Err(reason) => vec![format!("local state: unreadable ({reason})")],
     }
 }
 
-fn read_local(path: &Path, settings: &Settings) -> Result<Vec<String>, String> {
+fn read_local(path: &Path, settings: &Settings, now: i64) -> Result<Vec<String>, String> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| e.to_string())?;
     let has = |table: &str| -> Result<bool, String> {
@@ -370,10 +375,13 @@ fn read_local(path: &Path, settings: &Settings) -> Result<Vec<String>, String> {
         } else {
             None
         };
-        lines.push(format!(
-            "{label}: {}",
-            value.unwrap_or_else(|| NOT_STARTED.to_string())
-        ));
+        let shown = match value {
+            None => NOT_STARTED.to_string(),
+            Some(text) if text.is_empty() => "none".to_string(),
+            Some(text) if key == KEY_LAST_SUCCESS => ago(&text, now),
+            Some(text) => text,
+        };
+        lines.push(format!("{label}: {shown}"));
     }
     let pending = if has("usage_events")? && has("sync_watermarks")? {
         pending_rows(&conn, settings)?.to_string()
@@ -383,6 +391,24 @@ fn read_local(path: &Path, settings: &Settings) -> Result<Vec<String>, String> {
     lines.push(format!("rows pending: {pending}"));
     lines.push(schema_line(&conn)?);
     Ok(lines)
+}
+
+/// A stored unix time as `12 minutes ago`. Text that is no time stays as it is.
+fn ago(stored: &str, now: i64) -> String {
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    let Ok(at) = stored.parse::<i64>() else {
+        return stored.to_string();
+    };
+    let (n, unit) = match now.saturating_sub(at).max(0) {
+        s if s < MINUTE => return "less than a minute ago".to_string(),
+        s if s < HOUR => (s / MINUTE, "minute"),
+        s if s < DAY => (s / HOUR, "hour"),
+        s => (s / DAY, "day"),
+    };
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{plural} ago")
 }
 
 fn state_value(conn: &Connection, key: &str) -> Result<Option<String>, String> {
@@ -426,4 +452,23 @@ fn schema_line(conn: &Connection) -> Result<String, String> {
             "schema: {USAGE_DB_FILE} version {v}, sync format version {REMOTE_SCHEMA_VERSION}"
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ago;
+
+    #[test]
+    fn a_time_reads_as_its_age() {
+        let now = 1_000_000;
+        for (seconds, text) in [
+            (5, "less than a minute ago"),
+            (60, "1 minute ago"),
+            (7_200, "2 hours ago"),
+            (90_000, "1 day ago"),
+        ] {
+            assert_eq!(ago(&(now - seconds).to_string(), now), text);
+        }
+        assert_eq!(ago("odd", now), "odd");
+    }
 }

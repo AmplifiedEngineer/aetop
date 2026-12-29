@@ -17,13 +17,18 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
+mod sync_form;
+
 use super::cmd::{apply_harness, change_note, install_daemon, DaemonResult, Machine};
 use super::manifest::Setup;
 use super::{overwrite_question, HarnessSetup};
 use crate::harness::claude_code::{self, setup::ClaudeCodeSetup};
 use crate::harness::codex::{self, setup::CodexSetup};
+use crate::run::Paths;
 use crate::service;
+use crate::sync_cmd::{self, SyncChoice};
 use crate::util::command::CommandRunner;
+use sync_form::{Answer, SyncForm};
 
 const TITLE: &str = "AE Agent Budget Dashboard setup";
 const STEPS: usize = 3;
@@ -32,6 +37,8 @@ const LIST_WIDTH: u16 = 28;
 const KEY_WAIT: Duration = Duration::from_millis(200);
 const MANIFEST_NOTE: &str = "~/.ae/aetop/setup.json";
 const UNDO_COMMAND: &str = "aetop uninstall";
+const UNDO_SYNC: &str = "aetop sync disable";
+const CONFIG_NOTE: &str = "~/.ae/aetop/config.json";
 const NEXT_LINE: &str = "Run aetop to open AE Agent Budget Dashboard.";
 const CHECK_LINE: &str = "aetop status";
 const NO_PART: &str = "Choose at least one part.";
@@ -41,15 +48,33 @@ pub enum PartId {
     Claude,
     Codex,
     Daemon,
+    Sync,
 }
 
 impl PartId {
-    /// The harness this part sets up, `None` for the background service.
+    /// The harness this part sets up, `None` for the other parts.
     fn harness(self) -> Option<(&'static str, &'static dyn HarnessSetup)> {
         match self {
             Self::Claude => Some((claude_code::ID, &ClaudeCodeSetup)),
             Self::Codex => Some((codex::ID, &CodexSetup)),
-            Self::Daemon => None,
+            Self::Daemon | Self::Sync => None,
+        }
+    }
+
+    /// Only sync waits to be asked for: it is the one part that sends usage
+    /// off this machine.
+    fn starts_on(self, daemon_available: bool) -> bool {
+        match self {
+            Self::Claude | Self::Codex => true,
+            Self::Daemon => daemon_available,
+            Self::Sync => false,
+        }
+    }
+
+    fn undo(self) -> &'static str {
+        match self {
+            Self::Sync => UNDO_SYNC,
+            _ => UNDO_COMMAND,
         }
     }
 }
@@ -77,6 +102,7 @@ impl Part {
                 "{} (backup first)",
                 change_note(id, self.own_telemetry.as_deref(), self.overwrite)
             ),
+            None if self.id == PartId::Sync => "sync settings, and the token beside it".to_string(),
             None => "login service".to_string(),
         }
     }
@@ -117,6 +143,12 @@ pub fn parts(setup: &Setup, service_file: Option<String>) -> Vec<Part> {
             "Keeps collecting while AE Agent Budget Dashboard is closed, so it opens with current data. Starts at login.",
             service_file.unwrap_or_else(|| "not available on this machine".to_string()),
         ),
+        part(
+            PartId::Sync,
+            "Sync",
+            "Adds up the usage of all your machines through a Turso database you own. Leave it off for one machine.",
+            CONFIG_NOTE.to_string(),
+        ),
     ]
 }
 
@@ -133,6 +165,7 @@ enum Screen {
     Choose,
     /// Asks about the telemetry of the part at this index.
     Telemetry(usize),
+    Sync,
     Confirm,
     Apply,
     Done,
@@ -149,15 +182,18 @@ enum Mark {
 
 /// What a key asks the loop to do next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
+enum Step {
     Stay,
     Quit,
+    /// Test the database of the sync form.
+    TestSync,
     Apply,
 }
 
-pub struct Wizard {
+struct Wizard {
     parts: Vec<Part>,
     on: Vec<bool>,
+    sync: SyncForm,
     cursor: usize,
     screen: Screen,
     apply_focus: bool,
@@ -170,16 +206,22 @@ pub struct Wizard {
 }
 
 impl Wizard {
-    /// Every part starts on, except one this machine cannot run.
-    pub fn new(parts: Vec<Part>, daemon_available: bool, manifest_exists: bool) -> Self {
+    /// Every part starts on, except sync and one this machine cannot run.
+    fn new(
+        parts: Vec<Part>,
+        sync: SyncForm,
+        daemon_available: bool,
+        manifest_exists: bool,
+    ) -> Self {
         let on = parts
             .iter()
-            .map(|part| part.id != PartId::Daemon || daemon_available)
+            .map(|part| part.id.starts_on(daemon_available))
             .collect();
         let marks = vec![Mark::Waiting; parts.len()];
         Self {
             parts,
             on,
+            sync,
             cursor: 0,
             screen: Screen::Choose,
             apply_focus: true,
@@ -196,21 +238,47 @@ impl Wizard {
     }
 
     /// The question about the first chosen part at `from` or later that has
-    /// telemetry of its own, else the Confirm screen.
+    /// telemetry of its own, then the sync form, else the Confirm screen.
     fn ask_from(&mut self, from: usize) {
         self.screen = self
             .chosen()
             .into_iter()
             .find(|i| *i >= from && self.parts[*i].own_telemetry.is_some())
-            .map_or(Screen::Confirm, Screen::Telemetry);
+            .map_or_else(|| self.after_telemetry(), Screen::Telemetry);
         self.apply_focus = true;
     }
 
-    pub fn key(&mut self, code: KeyCode) -> Step {
+    fn after_telemetry(&self) -> Screen {
+        let sync = |i: &usize| self.parts[*i].id == PartId::Sync;
+        if self.chosen().iter().any(sync) {
+            Screen::Sync
+        } else {
+            Screen::Confirm
+        }
+    }
+
+    fn key_sync(&mut self, code: KeyCode) -> Step {
+        match self.sync.key(code) {
+            Answer::Stay => {}
+            Answer::Back => self.screen = Screen::Choose,
+            Answer::Test => return Step::TestSync,
+        }
+        Step::Stay
+    }
+
+    fn sync_tested(&mut self, result: Result<(), String>) {
+        if self.sync.tested(result) {
+            self.screen = Screen::Confirm;
+            self.apply_focus = true;
+        }
+    }
+
+    fn key(&mut self, code: KeyCode) -> Step {
         self.note = None;
         match self.screen {
             Screen::Choose => self.key_choose(code),
             Screen::Telemetry(part) => self.key_telemetry(part, code),
+            Screen::Sync => self.key_sync(code),
             Screen::Confirm => self.key_confirm(code),
             Screen::Apply => Step::Stay,
             Screen::Done => match code {
@@ -275,6 +343,7 @@ impl Wizard {
         match self.screen {
             Screen::Choose => (1, "Choose"),
             Screen::Telemetry(_) => (1, "Telemetry"),
+            Screen::Sync => (1, "Sync"),
             Screen::Confirm => (2, "Confirm"),
             Screen::Apply => (3, "Apply"),
             Screen::Done => (STEPS, "Done"),
@@ -283,7 +352,7 @@ impl Wizard {
 
     /// The lines the wizard prints after it closes, so the result stays in
     /// the terminal's scrollback.
-    pub fn summary(&self) -> String {
+    fn summary(&self) -> String {
         let mut lines = Vec::new();
         for (part, mark) in self.parts.iter().zip(&self.marks) {
             let text = match mark {
@@ -305,7 +374,7 @@ impl Wizard {
         lines.join("\n")
     }
 
-    pub fn draw(&self, frame: &mut Frame<'_>) {
+    fn draw(&self, frame: &mut Frame<'_>) {
         self.render(frame.area(), frame.buffer_mut());
     }
 
@@ -334,6 +403,9 @@ impl Wizard {
         match self.screen {
             Screen::Choose => self.render_choose(body, buf),
             Screen::Telemetry(part) => self.render_telemetry(&self.parts[part], body, buf),
+            Screen::Sync => Paragraph::new(self.sync.lines())
+                .wrap(Wrap { trim: false })
+                .render(body, buf),
             Screen::Confirm => self.render_confirm(body, buf),
             Screen::Apply => self.render_apply(body, buf),
             Screen::Done => self.render_done(body, buf),
@@ -356,6 +428,12 @@ impl Wizard {
                 ("enter", "select"),
                 ("b", "back"),
                 ("q", "quit"),
+            ],
+            Screen::Sync => &[
+                ("up/down", "move"),
+                ("space", "toggle an account"),
+                ("enter", "test and continue"),
+                ("esc", "back"),
             ],
             Screen::Confirm => &[("enter", "select"), ("b", "back"), ("q", "quit")],
             Screen::Apply => &[("wait", "applying")],
@@ -396,10 +474,11 @@ impl Wizard {
             .collect();
         Paragraph::new(rows).render(list, buf);
         let part = &self.parts[self.cursor];
-        let default = if part.id == PartId::Daemon && part.edits.starts_with("not available") {
-            "off"
-        } else {
+        let available = !part.edits.starts_with("not available");
+        let default = if part.id.starts_on(available) {
             "on"
+        } else {
+            "off"
         };
         Paragraph::new(vec![
             Line::from(Span::styled(
@@ -419,7 +498,7 @@ impl Wizard {
             ]),
             Line::from(vec![
                 Span::styled("Undo    ", dim()),
-                Span::styled(UNDO_COMMAND, key_style()),
+                Span::styled(part.id.undo(), key_style()),
             ]),
         ])
         .wrap(Wrap { trim: false })
@@ -550,6 +629,17 @@ impl Wizard {
                 Span::styled(UNDO_COMMAND, key_style()),
                 Span::styled(" puts every change back", dim()),
             ]));
+            let synced = self.parts.iter().zip(&self.marks);
+            if synced
+                .into_iter()
+                .any(|(part, mark)| part.id == PartId::Sync && matches!(mark, Mark::Done(_)))
+            {
+                lines.push(Line::from(vec![
+                    Span::raw("       "),
+                    Span::styled(UNDO_SYNC, key_style()),
+                    Span::styled(" turns sync off", dim()),
+                ]));
+            }
         }
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
@@ -620,6 +710,7 @@ pub fn run<R: CommandRunner>(machine: &Machine<'_, R>) -> Result<String, String>
     let setup = Setup::open(machine.home, machine.clock.clone())?;
     let mut wizard = Wizard::new(
         parts(&setup, file),
+        sync_form(&Paths::from_home(machine.home))?,
         kind.is_ok(),
         Setup::manifest_path(machine.home).exists(),
     );
@@ -630,6 +721,21 @@ pub fn run<R: CommandRunner>(machine: &Machine<'_, R>) -> Result<String, String>
     crate::say::release();
     result.map_err(|e| format!("terminal error: {e}"))?;
     Ok(wizard.summary())
+}
+
+/// The sync form for this machine: the settings in use, and the accounts that
+/// have usage. Without a database there is no account to choose yet.
+fn sync_form(paths: &Paths) -> Result<SyncForm, String> {
+    let accounts = match crate::db::open_existing_db(&paths.db) {
+        Ok(conn) => crate::account_store::accounts(&conn)?,
+        Err(_) => Vec::new(),
+    };
+    let named = accounts.into_iter().filter(|a| !a.key.is_empty());
+    Ok(SyncForm::new(
+        SyncChoice::current(&paths.home)?,
+        named.map(|a| (a.key, a.name)).collect(),
+        sync_cmd::known_token(paths).is_some(),
+    ))
 }
 
 fn event_loop<R: CommandRunner>(
@@ -660,6 +766,11 @@ fn event_loop<R: CommandRunner>(
         match wizard.key(code) {
             Step::Stay => {}
             Step::Quit => return Ok(()),
+            Step::TestSync => {
+                terminal.draw(|frame| wizard.draw(frame))?;
+                let paths = Paths::from_home(machine.home);
+                wizard.sync_tested(sync_cmd::test_choice(&paths, &wizard.sync.choice()));
+            }
             Step::Apply => {
                 apply_all(terminal, wizard, machine)?;
                 wizard.screen = Screen::Done;
@@ -693,7 +804,11 @@ fn apply_all<R: CommandRunner>(
         }
         wizard.marks[i] = Mark::Running;
         terminal.draw(|frame| wizard.draw(frame))?;
-        let (mark, notes) = apply_part(&wizard.parts[i], machine, &mut setup);
+        let (mark, notes) = if wizard.parts[i].id == PartId::Sync {
+            (apply_sync(machine.home, &wizard.sync.choice()), Vec::new())
+        } else {
+            apply_part(&wizard.parts[i], machine, &mut setup)
+        };
         wizard.marks[i] = mark;
         wizard.notes.extend(notes);
     }
@@ -722,6 +837,14 @@ fn interrupted() -> std::io::Result<bool> {
         }
     }
     Ok(false)
+}
+
+fn apply_sync(home: &Path, choice: &SyncChoice) -> Mark {
+    let paths = Paths::from_home(home);
+    match sync_cmd::enable_choice(&paths, choice, &sync_cmd::remote_transport) {
+        Ok(()) => Mark::Done("on, the background service sends and receives".to_string()),
+        Err(why) => Mark::Warn(format!("not turned on: {why}")),
+    }
 }
 
 fn apply_part<R: CommandRunner>(
@@ -771,7 +894,9 @@ mod tests {
 
     fn wizard_on(home: &Path, daemon_available: bool) -> Wizard {
         let service = daemon_available.then(|| "~/Library/LaunchAgents/x.plist".to_string());
-        Wizard::new(parts(&open(home), service), daemon_available, false)
+        let account = ("a".to_string(), "work".to_string());
+        let sync = SyncForm::new(SyncChoice::default(), vec![account], false);
+        Wizard::new(parts(&open(home), service), sync, daemon_available, false)
     }
 
     const OWN_ENDPOINT: &str = "https://otel.example.com:4318";
@@ -891,13 +1016,14 @@ mod tests {
     }
 
     #[test]
-    fn every_part_starts_on_and_the_first_screen_says_step_one() {
+    fn every_part_but_sync_starts_on_and_the_first_screen_says_step_one() {
         let text = screen(&wizard(true));
 
         assert!(text.contains("Step 1 of 3  Choose"), "{text}");
         assert!(text.contains("> [x] Claude Code"), "{text}");
         assert!(text.contains("[x] Codex"), "{text}");
         assert!(text.contains("[x] Background service"), "{text}");
+        assert!(text.contains("[ ] Sync"), "{text}");
     }
 
     #[test]
@@ -951,6 +1077,34 @@ mod tests {
     }
 
     #[test]
+    fn sync_asks_for_its_database_and_goes_on_only_after_the_test_passes() {
+        // Arrange
+        let mut w = wizard(true);
+        for _ in 0..3 {
+            w.key(KeyCode::Down);
+        }
+        w.key(KeyCode::Char(' '));
+        w.key(KeyCode::Enter);
+        let form = screen(&w);
+        // Act
+        w.key(KeyCode::Char('q'));
+        w.key(KeyCode::Down);
+        w.key(KeyCode::Char('t'));
+        let step = w.key(KeyCode::Enter);
+        w.sync_tested(Err("the token was refused".to_string()));
+        let refused = screen(&w);
+        w.sync_tested(Ok(()));
+        let confirm = screen(&w);
+        // Assert
+        assert!(form.contains("Step 1 of 3  Sync"), "{form}");
+        assert!(form.contains("[x] work"), "{form}");
+        assert_eq!(step, Step::TestSync);
+        assert!(refused.contains("the token was refused"), "{refused}");
+        assert!(confirm.contains("Step 2 of 3  Confirm"), "{confirm}");
+        assert!(confirm.contains(CONFIG_NOTE), "{confirm}");
+    }
+
+    #[test]
     fn back_returns_to_the_choices() {
         let mut w = wizard(true);
         w.key(KeyCode::Enter);
@@ -968,6 +1122,7 @@ mod tests {
             Mark::Done("set up".to_string()),
             Mark::Skipped,
             Mark::Warn("skipped: no systemd user session on this machine".to_string()),
+            Mark::Done("on".to_string()),
         ];
 
         let before = screen(&w);
@@ -980,6 +1135,7 @@ mod tests {
         assert!(before.contains(NEXT_LINE), "{before}");
         assert!(!before.contains(UNDO_COMMAND));
         assert!(after.contains(UNDO_COMMAND), "{after}");
+        assert!(after.contains(UNDO_SYNC), "{after}");
         assert_eq!(w.key(KeyCode::Enter), Step::Quit);
         assert!(w.summary().contains(crate::setup::RESTART_HINT));
         w.marks[0] = Mark::Skipped;

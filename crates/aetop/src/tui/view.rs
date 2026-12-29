@@ -1426,6 +1426,23 @@ mod tests {
     }
 
     #[test]
+    fn the_title_keeps_the_name_of_a_machine_that_is_not_this_one() {
+        let mut app = app_with(&[event("opus", "alpha", 2.0)]);
+        app.filter = "a filter that takes room".into();
+        let machines = &mut app.data.as_mut().unwrap().machines;
+        machines.local = "me".into();
+        machines.choices = vec!["me".into(), "far".into()];
+        machines.shown = "studio mac".into();
+        machines.key = Some("me".into());
+        let here = screen(&app, 80, 30);
+        app.data.as_mut().unwrap().machines.key = Some("far".into());
+        let far = screen(&app, 80, 30);
+
+        assert!(!here.contains("studio mac"), "{here}");
+        assert!(far.contains("studio mac"), "{far}");
+    }
+
+    #[test]
     fn the_details_name_the_last_sync_and_its_error() {
         let mut app = sync_app(Some(LastRun {
             success: None,

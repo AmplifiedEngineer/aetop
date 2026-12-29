@@ -29,35 +29,39 @@ You need a [Turso](https://turso.tech) database. aetop creates its own tables in
    turso db tokens create aetop
    ```
 
-2. On each machine, find the key of the account to sync:
+2. On each machine, run `aetop setup` and choose **Sync**. Paste the URL and the token, then pick the accounts. aetop tests the database before it saves anything.
+
+The background service then sends and receives every 15 minutes. `aetop setup` installs that service too.
+
+### Without the wizard
+
+1. Find the key of the account to sync:
 
    ```sh
    aetop account list
    ```
 
-3. On each machine, turn sync on:
+2. Turn sync on:
 
    ```sh
    export AETOP_SYNC_TOKEN=<token>
    aetop sync enable --remote <url> --account <key> --name laptop
    ```
 
-   aetop first tests the database. When the test fails, it says why and saves nothing. `--name` is optional: it is what your other machines call this one.
+   When the test of the database fails, aetop says why and saves nothing. `--name` is optional: it is what your other machines call this one.
 
-4. Send and receive for the first time:
+3. Send and receive for the first time:
 
    ```sh
    aetop sync run
    ```
-
-The background service then syncs every 15 minutes. `aetop setup` installs that service.
 
 The token stays in `~/.ae/aetop/sync-token`, a file only you can read. The service needs it there, because a service does not see the variables of your shell. When `AETOP_SYNC_TOKEN` is set, it wins over the file.
 
 ## See it work
 
 - **In the dashboard:** the footer shows `sync: 5m ago`, or `sync: failed`, on a screen at least 130 columns wide. Press `i` to read the error.
-- **Switch machine:** press `x` to show another machine, or all of them. A machine without a name shows the start of its id.
+- **Switch machine:** press `x` to show another machine, or all of them. With all of them, the projects list one row for each other machine, such as `studio (synced)`, with its cost. Its repos, sessions and prompts stay on that machine. A machine without a name shows the start of its id.
 - **In the shell:** `aetop sync status` shows the settings and the last result. `aetop sync test` connects to the database and changes nothing.
 
 ## Commands

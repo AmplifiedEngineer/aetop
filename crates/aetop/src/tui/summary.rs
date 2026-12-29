@@ -145,6 +145,8 @@ struct Piece {
 const REQUIRED_RANK: u8 = 3;
 /// The most cells a filter takes, so a long one leaves room for the clock.
 const FILTER_CELLS: usize = 24;
+/// The most cells a machine name takes.
+const NAME_CELLS: usize = 20;
 
 /// Past this rank a piece shows only while the tabs keep the middle of the
 /// row. The details window names the account and the machine too.
@@ -171,7 +173,13 @@ fn pieces(app: &App, pal: &Palette) -> Vec<Piece> {
         d.accounts.label(app.mask_account).to_string(),
         pal.inactive,
     ));
-    out.push(piece(5, d.machines.shown.to_string(), pal.inactive));
+    let elsewhere = d.machines.key.as_deref() != Some(d.machines.local.as_str());
+    let (rank, ink) = if elsewhere && d.machines.choices.len() > 1 {
+        (1, pal.hi)
+    } else {
+        (5, pal.inactive)
+    };
+    out.push(piece(rank, fit(&d.machines.shown, NAME_CELLS), ink));
     out.push(piece(2, d.range.label().to_string(), pal.inactive));
     out.push(piece(4, dates(d).unwrap_or_default(), pal.inactive));
     let time = format!("{} {zone}", &clock(d.now)[..5]);
