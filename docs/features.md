@@ -110,7 +110,7 @@ Press `t` to change the colors: `default`, `spectrum`, `dark`, `light`, `mono`, 
 ## Accounts and machines
 
 - **Accounts:** press `u` to show one account or all of them. `aetop account` names an account, or moves events to another one.
-- **Machines:** [Sync](sync.md) adds up the usage of your machines through a database you own. It is off until you turn it on. It sends token counts, costs and salted hashes, and never your prompts.
+- **Machines:** [Sync](sync.md) adds up the usage of your machines through a database you own, and the footer says when it last worked. It is off until you turn it on. It sends token counts, costs and salted hashes, and never your prompts.
 
 ## Always up to date
 

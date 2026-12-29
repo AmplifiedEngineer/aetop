@@ -8,6 +8,7 @@ use crate::store::Connection;
 
 use crate::cli::{Context, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
 use crate::local_schema;
+use crate::names;
 use crate::privacy::{random_salt, salted_hash, Domain};
 use crate::push::read_state;
 use crate::remote::{ensure_salt, ensure_schema, KEY_SALT};
@@ -21,6 +22,8 @@ const DONE: &str = "Purged. Sync is off; local usage data was kept.";
 const REMOTE_FAILED: &str = "the remote purge failed";
 const KEPT: &str = "local sync state was kept and sync is off";
 const CLEAR_LOCAL_SQL: &str = "BEGIN;
+    CREATE TABLE IF NOT EXISTS machine_names (machine TEXT PRIMARY KEY, name TEXT NOT NULL);
+    DELETE FROM machine_names;
     DELETE FROM usage_events_remote;
     DELETE FROM account_aliases;
     DELETE FROM sync_state;
@@ -172,6 +175,11 @@ fn delete_remote(transport: &dyn Transport, scope: &Scope, now: i64) -> Result<(
                 .collect()
         }
     };
+    match scope {
+        Scope::Everything => statements.extend(names::purge(None)),
+        Scope::ThisMachine(machine) => statements.extend(names::purge(Some(machine))),
+        Scope::ThisMachineAccount(..) => {}
+    }
     if matches!(scope, Scope::Everything) {
         statements.push(Statement {
             sql: DELETE_SALT_SQL.to_string(),

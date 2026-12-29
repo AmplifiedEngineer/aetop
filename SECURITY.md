@@ -34,7 +34,7 @@ About once an hour, the background service sends the figures and up to 24 shorte
 
 ### Sync
 
-Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns. The account and the repo leave as salted hashes (the salt sits in the same database, so a reader of it can test guesses), and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable and prints as `[redacted]`. `aetop sync enable` saves it to `~/.ae/aetop/sync-token` with mode 0600 for the background service, and `aetop sync disable` deletes it.
+Sync is off until you set `sync.remote`. It then sends only an allowlist of usage columns, the random id of the machine and, when you set one with `aetop sync enable --name`, its name. The account and the repo leave as salted hashes (the salt sits in the same database, so a reader of it can test guesses), and session ids, branches, paths and emails never leave. The database token comes from the `AETOP_SYNC_TOKEN` environment variable and prints as `[redacted]`. `aetop sync enable` saves it to `~/.ae/aetop/sync-token` with mode 0600 for the background service, and `aetop sync disable` deletes it.
 
 ### Releases
 

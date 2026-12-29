@@ -187,7 +187,8 @@ pub enum UsageCommand {
     /// Nothing is sent, and nothing talks to the network, until `enable` sets a
     /// remote. Then `push` sends the new usage rows of the accounts you named,
     /// `pull` copies the rows the other machines sent, and `run` does both.
-    /// Account and repo leave as salted hashes; session ids, branches, paths
+    /// Account and repo leave as salted hashes, and a machine name only when
+    /// you set one with `enable --name`; session ids, branches, paths
     /// and emails never leave. The database token comes from an environment
     /// variable, which `enable` saves to an owner-only file for the background
     /// service. `disable` deletes that file, turns sync off again and keeps
@@ -197,7 +198,7 @@ pub enum UsageCommand {
     /// Example: `aetop sync enable --remote libsql://my-db.turso.io --account you@example.com`
     #[command(disable_help_flag = true)]
     Sync {
-        /// enable, disable, status, push, pull, run or purge, then its options
+        /// enable, disable, status, test, push, pull, run or purge, then its options
         #[arg(num_args = 0.., allow_hyphen_values = true)]
         args: Vec<String>,
     },

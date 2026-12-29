@@ -97,7 +97,7 @@ aetop doctor           # where plan limits can be read on this machine
 aetop config list      # every setting with its value
 aetop account list     # accounts in the store, with name, assign and undo commands
 aetop machine          # this machine's id and name
-aetop sync status      # sync is off until you enable it
+aetop sync status      # sync is off until you enable it, see docs/sync.md
 ```
 
 Run `aetop --help` or `aetop <command> --help` for the options of each command.

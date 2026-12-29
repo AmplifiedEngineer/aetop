@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Igor Santos
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `aetop sync` command line. `enable`, `disable` and `status` manage the
-//! settings and make no network call; the others live in their own modules.
+//! The `aetop sync` command line. `disable` and `status` make no
+//! network call, and `enable` and `test` only check the remote. The others
+//! live in their own modules.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -11,10 +12,10 @@ use crate::store::schema::stored_version;
 use crate::store::types::Value as Sql;
 use crate::store::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 
+use crate::names;
 use crate::purge;
-use crate::remote::REMOTE_SCHEMA_VERSION;
-use crate::session::TransportFactory;
-use crate::session::USAGE_DB_FILE;
+use crate::remote::{check, REMOTE_SCHEMA_VERSION};
+use crate::session::{connect, TransportFactory, NO_REMOTE, USAGE_DB_FILE};
 use crate::settings::{Settings, SettingsStore};
 use crate::sync_cmd::{self, Kind};
 use crate::tables::usage_events;
@@ -35,17 +36,20 @@ const READ_STATE_SQL: &str = "SELECT value FROM sync_state WHERE key = ?1";
 const READ_MARK_SQL: &str = "SELECT rowid_mark FROM sync_watermarks WHERE table_name = ?1";
 
 const TOP_USAGE: &str =
-    "usage: aetop sync <enable | disable | status | push | pull | run | purge> [--help]";
+    "usage: aetop sync <enable | disable | status | test | push | pull | run | purge> [--help]";
 const ENABLE_USAGE: &str =
-    "usage: aetop sync enable --remote URL [--account KEY]... [--token-env NAME] [--yes]\n\
+    "usage: aetop sync enable --remote URL [--account KEY]... [--name NAME] [--token-env NAME] [--yes]\n\
   --remote URL      the Turso database URL (https or libsql)\n\
   --account KEY     a local account key to sync, repeatable; with none, nothing syncs\n\
+  --name NAME       what your other machines call this one; \"\" removes it\n\
   --token-env NAME  the environment variable that holds the token (default AETOP_SYNC_TOKEN)\n\
   --yes             skip the confirmation question";
 const DISABLE_USAGE: &str =
     "usage: aetop sync disable\nTurns sync off. Local data, the account list and the remote are kept.";
 const STATUS_USAGE: &str =
     "usage: aetop sync status\nShows whether sync is on, and its local state. Makes no network call.";
+const TEST_USAGE: &str = "usage: aetop sync test\nConnects to the database and changes nothing.";
+const CONNECTED: &str = "The database answers and the token works.";
 const MISSING_REMOTE: &str =
     "missing --remote: run `aetop sync enable --remote https://YOUR-DB.turso.io`";
 
@@ -87,6 +91,7 @@ pub fn run(args: &[String], ctx: &mut Context) -> u8 {
         "enable" => enable(rest, ctx),
         "disable" => no_flags(rest, DISABLE_USAGE, ctx, disable),
         "status" => no_flags(rest, STATUS_USAGE, ctx, status),
+        "test" => no_flags(rest, TEST_USAGE, ctx, test),
         "push" => sync_cmd::run(Kind::Push, rest, ctx),
         "pull" => sync_cmd::run(Kind::Pull, rest, ctx),
         "run" => sync_cmd::run(Kind::Both, rest, ctx),
@@ -110,6 +115,8 @@ struct EnableArgs {
     remote: String,
     accounts: Vec<String>,
     token_env: String,
+    /// None keeps the name set before, an empty one removes it.
+    name: Option<String>,
     yes: bool,
 }
 
@@ -118,6 +125,7 @@ fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
     let mut remote = None;
     let mut accounts: Vec<String> = Vec::new();
     let mut token_env = DEFAULT_TOKEN_ENV.to_string();
+    let mut name = None;
     let mut yes = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -130,6 +138,10 @@ fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
         match arg.as_str() {
             "--help" => return Ok(None),
             "--yes" => yes = true,
+            "--name" => {
+                let given = iter.next().ok_or("--name needs a value")?;
+                name = Some(names::clean(given));
+            }
             "--remote" => remote = Some(value("--remote")?),
             "--token-env" => token_env = value("--token-env")?,
             "--account" => {
@@ -146,12 +158,13 @@ fn parse_enable(args: &[String]) -> Result<Option<EnableArgs>, String> {
         remote,
         accounts,
         token_env,
+        name,
         yes,
     }))
 }
 
 fn enable(args: &[String], ctx: &mut Context) -> u8 {
-    let args = match parse_enable(args) {
+    let mut args = match parse_enable(args) {
         Ok(Some(args)) => args,
         Ok(None) => {
             ctx.say(ENABLE_USAGE);
@@ -166,10 +179,17 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         Ok(settings) => settings,
         Err(error) => return ctx.fail(EXIT_FAILED, &error.to_string()),
     };
+    args.name = args.name.or(previous.name).filter(|n| !n.is_empty());
     show_consent(ctx, &args);
     if !args.yes && !confirmed(ctx) {
         ctx.say("Sync stays off.");
         return EXIT_FAILED;
+    }
+    if resolve_token(&args.token_env, ctx.env).is_ok() {
+        if let Err(error) = try_remote(&args.remote, &args.token_env, ctx) {
+            return ctx.fail(EXIT_FAILED, &format!("{error}\nNothing was saved."));
+        }
+        ctx.say(CONNECTED);
     }
     let accounts_changed = sorted(&previous.accounts) != sorted(&args.accounts);
     let settings = Settings {
@@ -177,6 +197,7 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         enabled: true,
         reset_watermark: previous.reset_watermark || accounts_changed,
         accounts: args.accounts,
+        name: args.name,
         token_env: args.token_env,
     };
     if let Err(error) = ctx.settings.save(&settings) {
@@ -187,6 +208,26 @@ fn enable(args: &[String], ctx: &mut Context) -> u8 {
         settings.token_env
     ));
     EXIT_OK
+}
+
+/// Connects to `remote` with the token of this shell and changes nothing.
+fn try_remote(remote: &str, token_env: &str, ctx: &Context) -> Result<(), String> {
+    let transport = connect(remote, token_env, ctx.env, ctx.transports)?;
+    check(&*transport).map_err(|e| format!("The database did not answer: {e}"))
+}
+
+fn test(ctx: &mut Context) -> u8 {
+    let tried = ctx.settings.load().and_then(|settings| {
+        let remote = settings.remote.as_deref().ok_or(NO_REMOTE)?;
+        try_remote(remote, &settings.token_env, ctx)
+    });
+    match tried {
+        Ok(()) => {
+            ctx.say(CONNECTED);
+            EXIT_OK
+        }
+        Err(error) => ctx.fail(EXIT_FAILED, &error),
+    }
 }
 
 fn sorted(accounts: &[String]) -> Vec<&String> {
@@ -203,6 +244,9 @@ fn show_consent(ctx: &mut Context, args: &EnableArgs) {
         columns.join(", ")
     ));
     ctx.say("account and repo leave as salted 128-bit hashes.");
+    if let Some(name) = &args.name {
+        ctx.say(&format!("The name of this machine leaves too: {name}"));
+    }
     ctx.say("Never sent: session id, branch, path or raw email.");
     if args.accounts.is_empty() {
         ctx.say("Accounts that will sync: none. Nothing will sync until you run `aetop sync enable` again with --account KEY.");
@@ -258,6 +302,10 @@ fn status(ctx: &mut Context) -> u8 {
         "accounts ({}): {}",
         settings.accounts.len(),
         settings.accounts.join(", ")
+    ));
+    ctx.say(&format!(
+        "name: {}",
+        settings.name.as_deref().unwrap_or("none")
     ));
     let token_set = resolve_token(&settings.token_env, ctx.env).is_ok();
     ctx.say(&format!(
