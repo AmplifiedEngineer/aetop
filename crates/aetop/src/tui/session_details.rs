@@ -599,14 +599,25 @@ fn render_session(
     let (width, rows) = (usize::from(inner.width), usize::from(inner.height));
     let kept = if rows >= STACKED_ROWS { rows / 3 } else { 0 };
     let mut text = lines(d, now, width, rows - kept, pal);
+    // The prompts of a stacked panel keep their place at its end.
+    let tip_rows = if kept > 0 {
+        rows - kept
+    } else {
+        rows.saturating_sub(PROMPTS_ROWS + 1)
+    };
     if let Some(insights) = &d.insights {
-        let room = rows.saturating_sub(text.len() + PROMPTS_ROWS + 2);
+        let room = tip_rows.saturating_sub(text.len() + 1);
         let tips = session_insights::lines(insights, now, width, room, pal);
         if !tips.is_empty() {
             text.push(Line::default());
             text.extend(tips);
         }
     }
+    text.resize(
+        text.len()
+            .max((rows - kept).saturating_sub(1) * usize::from(kept > 0)),
+        Line::default(),
+    );
     let left = rows.saturating_sub(text.len() + 1);
     if left >= PROMPTS_ROWS {
         text.push(Line::default());
