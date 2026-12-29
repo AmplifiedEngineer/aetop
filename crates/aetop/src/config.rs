@@ -73,10 +73,18 @@ pub fn default_value(key: &str) -> Option<Value> {
     })
 }
 
+/// The theme names, read from the theme list so a new theme is accepted.
+static THEMES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+    crate::tui::theme::Theme::ALL
+        .iter()
+        .map(|theme| theme.name())
+        .collect()
+});
+
 /// The accepted strings of an enum key.
 pub fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
     match key {
-        "usage.theme" => Some(&["default", "spectrum", "safe", "dark", "light", "mono"]),
+        "usage.theme" => Some(THEMES.as_slice()),
         "usage.weekStart" => Some(&["monday", "sunday", "saturday"]),
         "usage.timeZone" => Some(&["local", "utc"]),
         "usage.telemetry" | "usage.priceRefresh" => Some(&["auto", "off"]),
