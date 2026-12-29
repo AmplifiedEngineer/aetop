@@ -98,6 +98,7 @@ pub fn run_setup<R: CommandRunner>(
     let mut setup = Setup::open(machine.home, machine.clock.clone())?;
     let mut lines = Vec::new();
     let mut failed = false;
+    let mut changed = false;
     for harness in registry()
         .iter()
         .filter(|harness| choice.includes(harness.id()))
@@ -111,6 +112,7 @@ pub fn run_setup<R: CommandRunner>(
             Ok(harness_lines) => {
                 lines.extend(harness_lines);
                 lines.push(format!("set up {}", harness.id()));
+                changed = true;
             }
             Err(why) => {
                 failed = true;
@@ -119,6 +121,9 @@ pub fn run_setup<R: CommandRunner>(
         }
     }
     lines.extend(daemon_step(machine, args, &mut consent, &mut setup));
+    if changed {
+        lines.push(super::RESTART_HINT.to_string());
+    }
     let output = lines.join("\n");
     if failed {
         Err(output)

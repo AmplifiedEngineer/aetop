@@ -20,6 +20,8 @@ When Claude Code or Codex has no telemetry set, setup adds aetop's without askin
 
 Codex runs one program at the end of a turn. When another program is set there, setup keeps it. Run `aetop setup --harness codex` to get the question that replaces it, where the default is no.
 
+Restart the Claude Code and Codex sessions that were open before setup. A session reads its telemetry settings when it starts, and an older one sends nothing until you restart it. aetop still counts it from its transcript. `aetop status` shows how many Claude Code sessions from the last hour sent no telemetry.
+
 Setup records every change in a manifest, `~/.ae/aetop/setup.json`. To undo setup, run:
 
 ```sh
