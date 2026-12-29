@@ -17,7 +17,7 @@ ignore = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/amplifiedengineer/ae-tui"]
+allow-git = ["https://github.com/AmplifiedEngineer/aekit"]
 
 [advisories]
 # RUSTSEC-2026-0543 says chrono is unmaintained and names no vulnerability. It comes in through

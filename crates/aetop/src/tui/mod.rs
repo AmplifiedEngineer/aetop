@@ -6,7 +6,7 @@
 //! keys, `view` draws a frame, and `run` is the terminal loop around them.
 
 #[cfg(test)]
-use ae_tui::a11y;
+use aekit::a11y;
 pub mod account;
 pub mod app;
 pub mod arrange;
@@ -48,7 +48,7 @@ pub mod sessions_view;
 mod snapshots;
 pub mod sort;
 mod summary;
-pub use ae_tui::theme;
+pub use aekit::theme;
 pub mod ui_state;
 pub mod view;
 pub mod worker;
