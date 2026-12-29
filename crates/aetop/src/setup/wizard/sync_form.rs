@@ -4,9 +4,9 @@
 //! The setup screen that asks where sync goes: the database, its token, the
 //! name of this machine and the accounts to send.
 
-use ratatui::crossterm::event::KeyCode;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use aekit::tui::ratatui::crossterm::event::KeyCode;
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
 
 use super::{accent, dim, ok, warn};
 use crate::sync_cmd::SyncChoice;

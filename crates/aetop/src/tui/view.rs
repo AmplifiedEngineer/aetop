@@ -25,12 +25,12 @@ use crate::aggregate::date_key;
 use crate::period::{elapsed_text, Comparison, Span as TimeSpan};
 use crate::query::{clock, day_of, Range};
 use crate::telemetry_status::Mode;
-use aetop_sync::sync_cmd::LastRun;
 use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
 use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aetop_sync::sync_cmd::LastRun;
 
 /// Smallest screen the layout fits.
 pub const MIN_WIDTH: u16 = 80;

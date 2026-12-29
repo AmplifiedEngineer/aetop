@@ -992,8 +992,8 @@ mod tests {
         });
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
         let screen = |d: &SessionDetails, height| {
-            let backend = ratatui::backend::TestBackend::new(110, height);
-            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            let backend = aekit::tui::ratatui::backend::TestBackend::new(110, height);
+            let mut terminal = aekit::tui::ratatui::Terminal::new(backend).unwrap();
             terminal
                 .draw(|f| render(f, f.area(), d, Some(&activity), NOW, true, &pal))
                 .unwrap();
