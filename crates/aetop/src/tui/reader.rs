@@ -24,8 +24,6 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The column the text starts at, after the time.
 const INDENT: usize = 7;
-/// Text wider than this is hard to read, so a wide screen keeps a margin.
-const MAX_TEXT: usize = 110;
 /// The columns of the dashboard that stay in view on each side.
 const SIDE: u16 = 2;
 const KEYS: &[(&str, &str)] = &[
@@ -88,8 +86,7 @@ pub(super) struct Reader {
 
 /// The columns a window holds on a screen of `area`.
 fn content_width(area: Rect) -> u16 {
-    let room = area.width.saturating_sub(frame::WINDOW_COLUMNS + 2 * SIDE);
-    room.min((INDENT + MAX_TEXT) as u16)
+    area.width.saturating_sub(frame::WINDOW_COLUMNS + 2 * SIDE)
 }
 
 /// How a piece of a message is drawn. The text keeps the colour of the window.
@@ -589,7 +586,10 @@ mod tests {
             let r = reader(talk(), Rect::new(0, 0, width, height));
             let screen = draw(&r, width, height);
             let edge = screen.lines().nth(1).unwrap().trim_matches('"');
-            assert!(edge.starts_with("  ") && edge.ends_with("  "), "{screen}");
+            let margin = usize::from(SIDE);
+            let left = edge.chars().take_while(|c| *c == ' ').count();
+            let right = edge.chars().rev().take_while(|c| *c == ' ').count();
+            assert_eq!((left, right), (margin, margin), "{screen}");
             assert!(edge.contains("Session 251a279c"), "{screen}");
             assert!(screen.contains("esc back"), "{screen}");
         }
