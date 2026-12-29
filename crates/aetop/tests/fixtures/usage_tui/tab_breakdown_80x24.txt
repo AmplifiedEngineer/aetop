@@ -10,15 +10,15 @@
 │ aetop setup                          ││ ■ sonnet-5        $5.85 ━━━━━━━━━━━━ │
 │                                      ││ ■ haiku-5         $0.17 ━━━━━━━━━━━━ │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
+╭─ Live sessions ───── 1 live, 0 idle ─╮╭─ Tools ──────────────────────────────╮
+│   project   model     idle▲     cost ││ No rows: telemetry is off.           │
+│ * alpha     opus-5      20s    $1.25 ││ Turn it on with:                     │
+│                                      ││ aetop setup                          │
+╰──────────────────────────────────────╯╰──────────────────────────────────────╯
 ╭─ Skills ─────────────────────────────╮╭─ Agents ─────────────────────────────╮
 │ No rows: telemetry is off.           ││ No rows: telemetry is off.           │
 │ Turn it on with:                     ││ Turn it on with:                     │
 │ aetop setup                          ││ aetop setup                          │
-╰──────────────────────────────────────╯╰──────────────────────────────────────╯
-╭─ Projects ───────────────────────────╮╭─ Live sessions ───── 1 live, 0 idle ─╮
-│ name          msgs  tokens     cost▼ ││   project   model     idle▲     cost │
-│ beta            10  238.0K    $11.85 ││ * alpha     opus-5      20s    $1.25 │
-│ alpha            9  214.2K     $8.25 ││                                      │
-│ gamma            7  166.6K     $0.17 ││                                      │
+│                                      ││                                      │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
  1 hidden, 27 rows  Tab panel r range v view ? help q quit updated 01:46:40 UTC

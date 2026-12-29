@@ -305,18 +305,18 @@ impl Default for Layout {
             ..tab("History", &[PanelId::Sessions, PanelId::SpendDaily])
         };
         let breakdown = Tab {
-            rows: Some(vec![2, 3, 2]),
+            rows: Some(vec![2, 2, 3]),
             wide: vec![PanelId::Models, PanelId::BreakdownTools],
             ..tab(
                 "Breakdown",
                 &[
                     PanelId::BreakdownHealth,
                     PanelId::Models,
+                    PanelId::Live,
+                    PanelId::BreakdownTools,
                     PanelId::BreakdownSkills,
                     PanelId::BreakdownAgents,
                     PanelId::BreakdownProjects,
-                    PanelId::Live,
-                    PanelId::BreakdownTools,
                 ],
             )
         };
@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(names, ["Charts", "History", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|breakdown.skills,breakdown.agents,breakdown.projects|live,breakdown.tools:2;Sessions=session.list,session.details:2|";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {
