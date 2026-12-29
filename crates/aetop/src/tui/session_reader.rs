@@ -12,7 +12,6 @@ use super::session_details::{Activity, SessionDetails};
 use crate::run::Paths;
 use crate::util::store::Connection;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -99,14 +98,15 @@ fn calls(conn: &Connection, id: &str, kind: crate::ToolKind) -> Result<Vec<(Stri
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
-fn read(db: &Path, id: &str, account: Option<&str>) -> Result<SessionDetails, String> {
-    let conn = crate::db::open_read_only(db, READ_WAIT)?;
+fn read(paths: &Paths, id: &str, account: Option<&str>) -> Result<SessionDetails, String> {
+    let conn = crate::db::open_read_only(&paths.db, READ_WAIT)?;
     let mut events = crate::db::load_usage_events_of_sessions(&conn, &[id.to_string()])?;
     super::account::keep(&mut events, account);
     let mut details = SessionDetails::of(&events)
         .ok_or("This machine does not have the messages of the session.")?;
     details.agents = calls(&conn, id, crate::ToolKind::Agent)?;
     details.skills = calls(&conn, id, crate::ToolKind::Skill)?;
+    details.insights = crate::insights::read(paths, id);
     Ok(details)
 }
 
@@ -225,9 +225,9 @@ impl Reader {
     }
 
     fn read_details(&mut self, id: &str, now: &Snapshot, room: usize) {
-        let (db, of, now) = (self.paths.db.clone(), id.to_string(), now.clone());
+        let (paths, of, now) = (self.paths.clone(), id.to_string(), now.clone());
         self.start(id, Asked::Details(now.clone()), room, move || {
-            let details = read(&db, &of, now.account.as_deref());
+            let details = read(&paths, &of, now.account.as_deref());
             Answer::Details(now, Box::new(details))
         });
     }

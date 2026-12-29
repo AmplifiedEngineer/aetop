@@ -30,6 +30,8 @@ use std::path::PathBuf;
 const NOW: i64 = 1_797_986_760;
 const COLS: u16 = 150;
 const ROWS: u16 = 44;
+/// The rows of the Sessions picture, with room for the insights and the prompts.
+const TALL_ROWS: u16 = 56;
 const CELL_W: f64 = 8.4;
 const CELL_H: f64 = 18.0;
 const MARGIN: f64 = 14.0;
@@ -139,6 +141,7 @@ struct Shot {
     setup: fn(&mut App),
     /// Whether the conversation window is open over it.
     reading: bool,
+    rows: u16,
 }
 
 /// The views of the aetop page, each drawn in both themes. The stem is the
@@ -149,6 +152,7 @@ struct View {
     setup: fn(&mut App),
     /// Whether the conversation window is open over it.
     reading: bool,
+    rows: u16,
 }
 
 /// The default layout has four tabs; `App::new` starts with the one tab
@@ -170,6 +174,33 @@ fn breakdown(app: &mut App) {
     tabs(app, 2);
 }
 
+fn sample_insights() -> crate::insights::Insights {
+    let tip = |title: &str, text: &str, usd, saves| crate::insights::Tip {
+        title: title.into(),
+        text: text.into(),
+        usd,
+        saves,
+    };
+    crate::insights::Insights {
+        at: NOW - 12 * 60,
+        by: "Haiku".into(),
+        tips: vec![
+            tip(
+                "Start a new session after a long break",
+                "The agent wrote its context to the cache again after a long pause. Run /clear when you return.",
+                0.16,
+                true,
+            ),
+            tip(
+                "Say what is slow",
+                "\"The test is slow\" named no file and no target. Give the test and the time you want.",
+                2.58,
+                false,
+            ),
+        ],
+    }
+}
+
 fn sessions(app: &mut App) {
     tabs(app, 3);
     // The live session has one model, the one before it has three.
@@ -184,6 +215,7 @@ fn sessions(app: &mut App) {
     let details = SessionDetails::of(&messages).map(|mut d| {
         d.agents = named(&[("Explore", 6), ("reviewer", 2)]);
         d.skills = named(&[("commit", 3), ("plan", 1)]);
+        d.insights = Some(sample_insights());
         d
     });
     app.session = details.map(|d| (id.clone(), Ok(d)));
@@ -247,60 +279,70 @@ const VIEWS: &[View] = &[
         label: "AE Agent Budget Dashboard details window: this month against last month, and every limit with its figures",
         setup: details,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "charts",
         label: "AE Agent Budget Dashboard Charts tab: burn-up, models, spend per hour, spend per day by model and tokens per day",
         setup: charts,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "history",
         label: "AE Agent Budget Dashboard History tab: the sessions of each day beside the cost of each day",
         setup: history,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "breakdown",
         label: "AE Agent Budget Dashboard Breakdown tab: health, models, live sessions, tools, skills, agents and projects",
         setup: breakdown,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "sessions",
         label: "AE Agent Budget Dashboard Sessions tab: the active sessions, then the earlier ones, beside the figures and the prompts of the selected one",
         setup: sessions,
         reading: false,
+        rows: TALL_ROWS,
     },
     View {
         stem: "help",
         label: "AE Agent Budget Dashboard help window listing every key",
         setup: help,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "layout-editor",
         label: "AE Agent Budget Dashboard layout editor on the Charts tab, with one panel selected and the keys that move it",
         setup: layout_editor,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "budget",
         label: "AE Agent Budget Dashboard budget window over the Charts tab, asking for a monthly budget",
         setup: budget,
         reading: false,
+        rows: ROWS,
     },
     View {
         stem: "conversation",
         label: "AE Agent Budget Dashboard conversation window: the prompts, the replies and the tool calls of one session",
         setup: sessions,
         reading: true,
+        rows: ROWS,
     },
     View {
         stem: "add-panel",
         label: "AE Agent Budget Dashboard layout editor adding a panel, which shows on the tab with its figures before it is kept",
         setup: add_panel,
         reading: false,
+        rows: ROWS,
     },
 ];
 
@@ -314,6 +356,7 @@ fn shots() -> Vec<Shot> {
         range: Range::CurrentMonth,
         setup: charts,
         reading: false,
+        rows: ROWS,
     }];
     for view in VIEWS {
         for (ground, theme) in [("dark", Theme::Standard), ("light", Theme::Light)] {
@@ -324,6 +367,7 @@ fn shots() -> Vec<Shot> {
                 range: Range::CurrentMonth,
                 setup: view.setup,
                 reading: view.reading,
+                rows: view.rows,
             });
         }
     }
@@ -351,8 +395,8 @@ fn buffer(shot: &Shot) -> (Buffer, Ground) {
     sample::add_telemetry(&mut data);
     app.data = Some(data);
     (shot.setup)(&mut app);
-    let mut terminal = Terminal::new(TestBackend::new(COLS, ROWS)).unwrap();
-    let screen = Rect::new(0, 0, COLS, ROWS);
+    let mut terminal = Terminal::new(TestBackend::new(COLS, shot.rows)).unwrap();
+    let screen = Rect::new(0, 0, COLS, shot.rows);
     let reader = Reader::showing("7c1e40b2", sample::conversation(NOW), screen);
     terminal
         .draw(|f| {
@@ -487,7 +531,7 @@ fn render_line(buf: &Buffer, y: u16, ground: &Ground, out: &mut String) {
 
 fn render_svg(buf: &Buffer, ground: &Ground, label: &str) -> String {
     let width = f64::from(COLS) * CELL_W + 2.0 * MARGIN;
-    let height = f64::from(ROWS) * CELL_H + 2.0 * MARGIN;
+    let height = f64::from(buf.area.height) * CELL_H + 2.0 * MARGIN;
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -505,7 +549,7 @@ fn render_svg(buf: &Buffer, ground: &Ground, label: &str) -> String {
         "<g shape-rendering=\"crispEdges\" font-family=\"{FONT}\" font-size=\"13.5\" \
          xml:space=\"preserve\">"
     );
-    for y in 0..ROWS {
+    for y in 0..buf.area.height {
         render_line(buf, y, ground, &mut out);
     }
     out.push_str("</g>\n</svg>\n");
@@ -572,9 +616,9 @@ fn a_picture_has_one_line_per_terminal_row() {
     // Assert
     let lines = svg.lines().count();
     assert!(
-        lines <= usize::from(ROWS) + 10,
+        lines <= usize::from(TALL_ROWS) + 10,
         "{lines} lines, the limit is {}",
-        ROWS + 10
+        TALL_ROWS + 10
     );
 }
 

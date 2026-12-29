@@ -121,13 +121,14 @@ By default aetop sends only these requests:
 
 - A download of the public model price list from `raw.githubusercontent.com`. It carries no data about you. Set `usage.priceRefresh` to `off` to stop it. aetop then prices usage from the list built into the program.
 - The `claude` program run for the `/usage` probe, which makes its own calls to Anthropic as any Claude Code command does. It costs no tokens.
+- The figures and up to 24 shortened prompts of each active session, about once an hour, to Anthropic through your `claude` program, or to OpenAI through `codex` when there is no `claude`. A small model turns them into [insights](docs/dashboard.md#insights). **To turn this off, run `aetop config set insights.enabled false`.**
 
 The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to it, and aetop forwards nothing. Sync sends data only when you turn it on (see [Sync](docs/sync.md)).
 
 **Stores** everything in `~/.ae/aetop/`, a folder of mode `0700`:
 
 - `usage.db`, the usage store (mode `0600`). Several processes can use it at once.
-- `history.db`, the copy of your conversations (mode `0600`), at most `history.days` days old.
+- `history.db`, the copy of your conversations and the insights (mode `0600`), at most `history.days` days old.
 - `config.json`, the settings.
 - `setup.json` and `backups/`, from `aetop setup`. `backups/` also holds up to 5 full copies of the usage store, made before a reset. Delete them to remove that history.
 - The collector's port and token, in a file of mode `0600`. `aetop status` shows the port and never the token.

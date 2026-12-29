@@ -12,9 +12,11 @@ use super::fmt::{compact, fit, money, month_day, percent};
 use super::frame;
 use super::panels::{age, short_model, METER, METER_THIN};
 use super::session_charts;
+use super::session_insights;
 use super::theme::{Ink, Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Mark, Marked, Speaker, IMAGE_LABEL};
+use crate::insights::Insights;
 use crate::price_table::CostParts;
 use crate::query::{clock, day_of, short_id};
 use crate::UsageEvent;
@@ -65,6 +67,7 @@ pub struct SessionDetails {
     /// The cost by kind of token.
     pub paid: CostParts,
     pub breaks: Breaks,
+    pub insights: Option<Insights>,
 }
 
 /// One message of a session.
@@ -88,9 +91,35 @@ const CACHE_LIFE: i64 = HOUR;
 /// A smaller rewrite is the start of a subagent more often than a lost cache.
 const REBUILD_TOKENS: u64 = 20_000;
 
+/// A message that wrote a lost cache again.
+pub(crate) struct Rebuild {
+    /// The seconds since the message before it.
+    pub pause: i64,
+    pub cost_usd: f64,
+    /// The prompt tokens of the message.
+    pub context: u64,
+}
+
+/// The messages of `ordered` that wrote a lost cache again. Oldest first.
+pub(crate) fn rebuilds(ordered: &[&UsageEvent]) -> Vec<Rebuild> {
+    let pairs = ordered.windows(2).map(|w| (w[0], w[1]));
+    pairs
+        .map(|(before, e)| (e.timestamp - before.timestamp, e))
+        .filter(|(pause, e)| {
+            let written = e.cache_creation_tokens;
+            *pause >= CACHE_LIFE && written >= REBUILD_TOKENS && written * 2 > prompt_tokens(e)
+        })
+        .map(|(pause, e)| Rebuild {
+            pause,
+            cost_usd: parts_of(e).cache_write,
+            context: prompt_tokens(e),
+        })
+        .collect()
+}
+
 /// The cost of a message by kind of token, scaled to the cost it was stored
 /// with, which can come from telemetry. Nothing for a model without a price.
-fn parts_of(e: &UsageEvent) -> CostParts {
+pub(crate) fn parts_of(e: &UsageEvent) -> CostParts {
     let parts = crate::pricing::cost_parts(&e.model, &e.tokens()).unwrap_or_default();
     let total = parts.total();
     if total <= 0.0 {
@@ -171,7 +200,7 @@ pub struct Prompt {
 
 /// `text` with each run of blanks and line ends as one space, and without the
 /// control characters that could move the cursor of the terminal.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     words.join(" ").replace(char::is_control, "")
 }
@@ -204,7 +233,7 @@ fn prompt_costs(prompts: &[Prompt], uses: &[Use]) -> Vec<f64> {
         .collect()
 }
 
-fn prompt_tokens(e: &UsageEvent) -> u64 {
+pub(crate) fn prompt_tokens(e: &UsageEvent) -> u64 {
     e.input_tokens + e.cache_creation_tokens + e.cache_read_tokens
 }
 
@@ -235,22 +264,18 @@ impl SessionDetails {
         let mut ordered: Vec<&UsageEvent> = events.iter().collect();
         ordered.sort_by_key(|e| e.timestamp);
         let mut paid = CostParts::default();
-        let mut breaks = Breaks::default();
-        let mut before = None;
         for e in &ordered {
             let parts = parts_of(e);
             paid.input += parts.input;
             paid.output += parts.output;
             paid.cache_write += parts.cache_write;
             paid.cache_read += parts.cache_read;
-            let written = e.cache_creation_tokens;
-            let paused = before.is_some_and(|b| e.timestamp - b >= CACHE_LIFE);
-            if paused && written >= REBUILD_TOKENS && written * 2 > prompt_tokens(e) {
-                breaks.count += 1;
-                breaks.cost_usd += parts.cache_write;
-            }
-            before = Some(e.timestamp);
         }
+        let lost = rebuilds(&ordered);
+        let breaks = Breaks {
+            count: lost.len(),
+            cost_usd: lost.iter().map(|r| r.cost_usd).sum(),
+        };
         let uses = ordered
             .iter()
             .map(|e| Use {
@@ -279,6 +304,7 @@ impl SessionDetails {
             uses,
             paid,
             breaks,
+            insights: None,
         })
     }
 
@@ -573,6 +599,14 @@ fn render_session(
     let (width, rows) = (usize::from(inner.width), usize::from(inner.height));
     let kept = if rows >= STACKED_ROWS { rows / 3 } else { 0 };
     let mut text = lines(d, now, width, rows - kept, pal);
+    if let Some(insights) = &d.insights {
+        let room = rows.saturating_sub(text.len() + PROMPTS_ROWS + 2);
+        let tips = session_insights::lines(insights, now, width, room, pal);
+        if !tips.is_empty() {
+            text.push(Line::default());
+            text.extend(tips);
+        }
+    }
     let left = rows.saturating_sub(text.len() + 1);
     if left >= PROMPTS_ROWS {
         text.push(Line::default());

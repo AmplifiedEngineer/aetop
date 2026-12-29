@@ -13,6 +13,7 @@ use super::scale::ROW_EIGHTHS;
 use super::session_details::{
     day_and_time, listed, prompts_or_note, span, Activity, SessionDetails, Use, PROMPTS_ROWS,
 };
+use super::session_insights;
 use super::theme::{Ink, Palette, PaletteExt, Rgb};
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, weekday};
@@ -599,8 +600,30 @@ pub(super) fn render(
     let fixed = HEADING_ROWS + CHART_FRAME + GAUGE_ROWS + TABLE_ROWS + GAPS;
     let prompts_rows = PROMPTS_ROWS as u16;
     let free = inner.height.saturating_sub(fixed + prompts_rows);
+    let tips = d.insights.as_ref().map_or_else(Vec::new, |i| {
+        let lines = |rows: u16| {
+            let room = rows.saturating_sub(*CHART_ROWS.start() + 1);
+            session_insights::lines(i, now, inner.width.into(), room.into(), pal)
+        };
+        let beside_prompts = lines(free);
+        if beside_prompts.is_empty() {
+            lines(free + prompts_rows)
+        } else {
+            beside_prompts
+        }
+    });
+    let tips_rows = tips.len() as u16;
+    let tips_gap = tips_rows.min(1);
+    // A small screen has room for a tip or for the prompts.
+    let crowded = tips_rows + tips_gap + *CHART_ROWS.start() > free;
+    let (prompts_rows, free) = if crowded && tips_rows > 0 {
+        (0, free + prompts_rows)
+    } else {
+        (prompts_rows, free)
+    };
+    let free = free.saturating_sub(tips_rows + tips_gap);
     let chart = (free / 2).clamp(*CHART_ROWS.start(), *CHART_ROWS.end());
-    let [head, _, context, _, bars, _, tables, _, prompts] = Layout::vertical([
+    let [head, _, context, _, bars, _, tables, _, insights, _, prompts] = Layout::vertical([
         Constraint::Length(HEADING_ROWS),
         Constraint::Length(1),
         Constraint::Length(CHART_FRAME + chart),
@@ -609,6 +632,8 @@ pub(super) fn render(
         Constraint::Length(1),
         Constraint::Length(TABLE_ROWS),
         Constraint::Length(1),
+        Constraint::Length(tips_rows),
+        Constraint::Length(tips_gap),
         Constraint::Min(prompts_rows),
     ])
     .areas(inner);
@@ -642,6 +667,7 @@ pub(super) fn render(
     put(when_table(d, days.width.into(), pal), days);
     put(paid_table(d, paid.width.into(), pal), paid);
     put(models_table(d, activity, models.width.into(), pal), models);
+    put(tips, insights);
     let text = prompts_or_note(loaded, d, prompts.width.into(), prompts.height.into(), pal);
     put(text, prompts);
 }
@@ -917,5 +943,57 @@ mod tests {
             "{paid:#?}"
         );
         assert!(models.iter().any(|l| l.starts_with("tools")), "{models:#?}");
+    }
+
+    #[test]
+    fn a_tall_panel_shows_the_tips_and_the_prompts_and_a_short_one_a_tip() {
+        const NOW: i64 = 1_788_400_000;
+        let message = crate::UsageEvent {
+            timestamp: NOW,
+            session_id: "one".into(),
+            model: "claude-opus-5".into(),
+            cost_usd: 1.0,
+            ..crate::UsageEvent::default()
+        };
+        let mut d = SessionDetails::of(&[message]).unwrap();
+        let tip = |title: &str| crate::insights::Tip {
+            title: title.into(),
+            text: "because".into(),
+            usd: 1.0,
+            saves: true,
+        };
+        d.insights = Some(crate::insights::Insights {
+            at: NOW,
+            by: "Haiku".into(),
+            tips: vec![tip("first tip"), tip("second tip")],
+        });
+        let activity = Ok(Activity {
+            prompts: vec![crate::tui::session_details::Prompt {
+                at: NOW,
+                text: "fix it".into(),
+            }],
+            ..Activity::default()
+        });
+        let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
+        let screen = |height| {
+            let backend = ratatui::backend::TestBackend::new(110, height);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| render(f, f.area(), &d, Some(&activity), NOW, true, &pal))
+                .unwrap();
+            format!("{}", terminal.backend())
+        };
+
+        let (tall, short) = (screen(50), screen(MIN_HEIGHT));
+
+        assert!(
+            tall.contains("second tip") && tall.contains("fix it"),
+            "{tall}"
+        );
+        assert!(
+            short.contains("first tip") && !short.contains("fix it"),
+            "{short}"
+        );
+        assert!(short.contains("Context now") && short.contains("What you paid for"));
     }
 }

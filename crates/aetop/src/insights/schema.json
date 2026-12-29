@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tips"
+  ],
+  "properties": {
+    "tips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "finding",
+          "prompts",
+          "title",
+          "text"
+        ],
+        "properties": {
+          "finding": {
+            "type": "string",
+            "enum": [
+              "cold_cache",
+              "large_context",
+              "failed_calls",
+              "costly_prompts"
+            ]
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

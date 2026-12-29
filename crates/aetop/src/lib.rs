@@ -33,6 +33,7 @@ pub mod history;
 pub mod hook;
 pub mod http;
 pub mod ingest;
+pub mod insights;
 pub mod limits;
 pub mod limits_source;
 pub mod machine;
