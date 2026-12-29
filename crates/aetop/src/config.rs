@@ -22,6 +22,7 @@ pub const KEYS: &[&str] = &[
     "usage.ui.layout",
     "usage.ui.state",
     HISTORY_DAYS_KEY,
+    INSIGHTS_KEY,
     SYNC_INTERVAL_KEY,
     IDLE_MINUTES_KEY,
     CLAUDE_COMMAND_KEY,
@@ -31,6 +32,9 @@ pub const KEYS: &[&str] = &[
 /// Days a copy of each conversation is kept. 0 keeps none.
 const HISTORY_DAYS_KEY: &str = "history.days";
 const DEFAULT_HISTORY_DAYS: u64 = 30;
+
+/// Whether a small model writes tips on the active sessions.
+const INSIGHTS_KEY: &str = "insights.enabled";
 
 /// Minutes between two syncs of the collector. 0 syncs only by command.
 const SYNC_INTERVAL_KEY: &str = "sync.intervalMinutes";
@@ -60,6 +64,7 @@ pub fn default_value(key: &str) -> Option<Value> {
         "usage.budget.monthlyUsd" | "usage.budget.weeklyUsd" => Value::from(0),
         "usage.ui.layout" | "usage.ui.state" => Value::from(""),
         HISTORY_DAYS_KEY => Value::from(DEFAULT_HISTORY_DAYS),
+        INSIGHTS_KEY => Value::from(true),
         SYNC_INTERVAL_KEY => Value::from(DEFAULT_SYNC_INTERVAL_MINUTES),
         IDLE_MINUTES_KEY => Value::from(DEFAULT_IDLE_MINUTES),
         CLAUDE_COMMAND_KEY => Value::from(""),
@@ -100,8 +105,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), String> {
             Some(text) if text.len() <= MAX_STATE_BYTES => Ok(()),
             _ => Err(format!("expected text of at most {MAX_STATE_BYTES} bytes")),
         },
-        "usage.maskAccount" if value.is_boolean() => Ok(()),
-        "usage.maskAccount" => Err("expected true or false".into()),
+        "usage.maskAccount" | INSIGHTS_KEY if value.is_boolean() => Ok(()),
+        "usage.maskAccount" | INSIGHTS_KEY => Err("expected true or false".into()),
         CLAUDE_INTERVAL_KEY => match value.as_u64() {
             Some(minutes) if minutes > MAX_CLAUDE_INTERVAL_MINUTES => Err(format!(
                 "at most {MAX_CLAUDE_INTERVAL_MINUTES} minutes, so a reading is still fresh after one missed read"
@@ -146,6 +151,13 @@ pub fn history_days(home: &Path) -> u64 {
     resolve(home, HISTORY_DAYS_KEY)
         .and_then(|v| v.as_u64())
         .unwrap_or(DEFAULT_HISTORY_DAYS)
+}
+
+/// Whether tips are written on the active sessions, from `insights.enabled`.
+pub fn insights_enabled(home: &Path) -> bool {
+    resolve(home, INSIGHTS_KEY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
 }
 
 /// Seconds between two reads of Claude Code's limits, from

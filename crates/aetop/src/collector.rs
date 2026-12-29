@@ -518,6 +518,8 @@ pub(crate) struct LimitsPlan {
     /// How often the collector reads new transcript lines; `None` leaves
     /// that to the dashboard.
     ingest_every: Option<Duration>,
+    /// Whether tips are written on the active sessions. Runs a model.
+    insights: bool,
 }
 
 impl LimitsPlan {
@@ -536,6 +538,7 @@ impl LimitsPlan {
             .unwrap_or_default();
         Self {
             ingest_every: Some(INGEST_EVERY),
+            insights: true,
             ..Self::reading(sources)
         }
     }
@@ -555,6 +558,7 @@ impl LimitsPlan {
             tick: LIMITS_TICK,
             poll: LIMITS_POLL,
             ingest_every: None,
+            insights: false,
         }
     }
 }
@@ -566,6 +570,7 @@ const INGEST_EVERY: Duration = Duration::from_secs(30);
 /// the dashboard finds fresh data when it opens. The first pass runs at once.
 fn start_ingest(
     every: Option<Duration>,
+    with_insights: bool,
     paths: &Paths,
     clock: &SharedClock,
 ) -> Result<Option<Pulse>, String> {
@@ -577,6 +582,7 @@ fn start_ingest(
     let mut progress = super::read_progress::ReadProgress::default();
     let mut history = super::history::Keeper::default();
     let mut sync = super::auto_sync::Keeper::default();
+    let mut insights = super::insights::Keeper::default();
     Ok(Some(Pulse::start_after(
         clock.clone(),
         Duration::ZERO,
@@ -586,6 +592,9 @@ fn start_ingest(
             let _ = super::run::ingest_added(&paths, &conn, &mut progress, &mut |_, _| true);
             history.tick(&paths);
             sync.tick(&paths);
+            if with_insights {
+                insights.tick(&paths);
+            }
         },
     )))
 }
@@ -720,7 +729,12 @@ fn run_collect_with(
             &paths.db,
         )?)),
     };
-    let ingest = start_ingest(ports.limits.ingest_every, paths, &clock)?;
+    let ingest = start_ingest(
+        ports.limits.ingest_every,
+        ports.limits.insights,
+        paths,
+        &clock,
+    )?;
     let poller = start_poller(ports.limits, paths, &clock, &activity)?;
     crate::say::notice(&format!(
         "usage collect: listening on 127.0.0.1:{actual} (pid {})",
@@ -932,6 +946,7 @@ pub(crate) mod tests {
                         tick: Duration::from_secs(1),
                         poll: Duration::from_millis(5),
                         ingest_every: None,
+                        insights: false,
                     },
                 },
                 run_clock.into(),

@@ -44,7 +44,15 @@ CREATE TABLE IF NOT EXISTS entries (
     text TEXT NOT NULL,
     UNIQUE (session_id, key)
 );
-CREATE INDEX IF NOT EXISTS entries_by_time ON entries (timestamp);";
+CREATE INDEX IF NOT EXISTS entries_by_time ON entries (timestamp);
+CREATE TABLE IF NOT EXISTS insights (
+    session_id TEXT PRIMARY KEY,
+    tried_at INTEGER NOT NULL,
+    last_message INTEGER NOT NULL,
+    at INTEGER,
+    author TEXT,
+    tips TEXT
+);";
 
 /// Where the kept conversations are, beside the usage store.
 pub fn path(paths: &Paths) -> PathBuf {
@@ -67,7 +75,7 @@ fn speaker(word: &str) -> Speaker {
     }
 }
 
-fn open(db: &Path) -> Result<Connection, String> {
+pub(crate) fn open(db: &Path) -> Result<Connection, String> {
     if let Some(dir) = db.parent() {
         ensure_private_dir(dir).map_err(|e| e.to_string())?;
     }
@@ -130,6 +138,13 @@ pub fn update(paths: &Paths, days: u64, now: i64) -> Result<(), String> {
             (since, kept),
         )
         .map_err(|e| e.to_string())?;
+    let removed = removed
+        + conn
+            .execute(
+                "DELETE FROM insights WHERE last_message < ?1 OR ?2 = 0",
+                (since, kept),
+            )
+            .map_err(|e| e.to_string())?;
     if days > 0 {
         return forget_missing(&conn);
     }

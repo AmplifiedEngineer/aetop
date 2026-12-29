@@ -5,7 +5,7 @@
 //! starts a real one.
 
 use std::fmt;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::Receiver;
@@ -20,6 +20,8 @@ pub struct CommandSpec {
     /// The working directory, or the caller's when `None`.
     pub cwd: Option<PathBuf>,
     pub timeout: Duration,
+    /// What the program reads on its standard input.
+    pub input: Option<String>,
 }
 
 /// What a finished program printed. Its text is kept out of `Debug`, since a
@@ -86,7 +88,11 @@ impl CommandRunner for ProcessRunner {
         command
             .args(&spec.args)
             .envs(spec.env.iter().map(|(k, v)| (k, v)))
-            .stdin(Stdio::null())
+            .stdin(if spec.input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if let Some(cwd) = &spec.cwd {
@@ -99,6 +105,12 @@ impl CommandRunner for ProcessRunner {
             ErrorKind::NotFound => RunError::NotFound,
             _ => RunError::Io(e.to_string()),
         })?;
+        if let (Some(mut stdin), Some(input)) = (child.stdin.take(), spec.input.clone()) {
+            // On a thread, since a full pipe waits on a child that reads slowly.
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(input.as_bytes());
+            });
+        }
         let output = drain(child.stdout.take());
         let deadline = Instant::now() + spec.timeout;
         loop {
@@ -206,6 +218,24 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
 
     #[test]
+    fn a_child_reads_the_input_even_when_it_is_larger_than_a_pipe() {
+        let input = "x".repeat(300_000);
+        let spec = CommandSpec {
+            program: PathBuf::from("wc"),
+            args: vec!["-c".to_string()],
+            env: Vec::new(),
+            cwd: None,
+            timeout: GRANDCHILD_TEST_TIMEOUT,
+            input: Some(input),
+        };
+
+        let output = ProcessRunner.run(&spec).unwrap();
+
+        assert!(output.success);
+        assert_eq!(output.stdout.trim(), "300000");
+    }
+
+    #[test]
     fn a_child_past_its_timeout_is_killed_and_reaped_with_a_signal() {
         // Arrange
         let spec = CommandSpec {
@@ -214,6 +244,7 @@ mod tests {
             env: Vec::new(),
             cwd: None,
             timeout: Duration::from_millis(200),
+            input: None,
         };
 
         // Act
@@ -280,6 +311,7 @@ mod tests {
             env: Vec::new(),
             cwd: None,
             timeout: GRANDCHILD_TEST_TIMEOUT,
+            input: None,
         };
 
         // Act

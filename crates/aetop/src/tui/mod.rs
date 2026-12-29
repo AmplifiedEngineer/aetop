@@ -43,6 +43,7 @@ pub mod scale;
 mod screenshot;
 mod session_charts;
 pub mod session_details;
+mod session_insights;
 pub mod session_reader;
 pub mod sessions_view;
 #[cfg(test)]

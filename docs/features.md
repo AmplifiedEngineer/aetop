@@ -74,9 +74,14 @@ Every session of the period in one list, with the active ones first. A session i
 - how much of the prompts came from the cache, how much of the cost went to answers, and how many tool calls worked
 - the cost by day or hour, by model, and by what you paid for: new context, context read again, or answers
 - the long breaks after which the agent had to write the cache again, and what they cost
+- tips on how to spend less, with what each could save
 - your costliest prompts
 
 <picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/sessions-light.svg"><img alt="The Sessions tab: the list of sessions beside the context chart, the costs and the costliest prompts of one" src="images/aetop/sessions-dark.svg"></picture>
+
+### Insights
+
+About once an hour, a small model reads the figures and the prompts of each active session and writes up to four tips. aetop measures the savings itself. This is on by default. To turn it off, run `aetop config set insights.enabled false`. [Insights](dashboard.md#insights) lists what it sends.
 
 ### Read a conversation
 

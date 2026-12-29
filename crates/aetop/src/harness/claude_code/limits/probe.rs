@@ -67,6 +67,7 @@ impl<R: CommandRunner> LimitsSource for UsageProbe<R> {
             env: vec![(PROBE_VAR.to_string(), PROBE_ON.to_string())],
             cwd: Some(self.workdir.clone()),
             timeout: self.timeout,
+            input: None,
         };
         let output = match self.runner.run(&spec) {
             Ok(output) => output,

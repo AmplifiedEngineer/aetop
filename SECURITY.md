@@ -21,6 +21,10 @@ aetop reads the session history of your coding agents. It does not read the Clau
 
 aetop gets your Claude Code plan limits from the `/usage` command of the `claude` program and from the shared rate limits file. It does not read the Keychain and it does not call Anthropic itself. A test fails when a Rust source file names the Anthropic API host or the Keychain item of the token.
 
+### Insights
+
+About once an hour, the background service sends the figures and up to 24 shortened prompts of each active session to a small model, through the `claude` or `codex` program on your machine. It takes out text that looks like a password or a key, but it cannot find every one. The run has no tools and keeps no session. It is on by default. `aetop config set insights.enabled false` turns it off.
+
 ### Files and the collector
 
 - aetop's folder `~/.ae/aetop/` has mode `0700`, and the database, the setup manifest and the collector state have mode `0600`. The manifest and the state can hold the collector's bearer token.

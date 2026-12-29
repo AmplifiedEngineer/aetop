@@ -144,6 +144,7 @@ fn run<R: CommandRunner>(runner: &R, program: &str, args: &[&str]) -> Result<Str
         env: Vec::new(),
         cwd: None,
         timeout: COMMAND_TIMEOUT,
+        input: None,
     };
     match runner.run(&spec) {
         Ok(out) if out.success => Ok(out.stdout),

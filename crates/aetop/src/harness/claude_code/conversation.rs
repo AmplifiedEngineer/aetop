@@ -116,7 +116,7 @@ pub(super) fn marks(line: &str) -> Vec<(String, Mark)> {
 
 fn line_entries(line: &Value, out: &mut Vec<Entry>) {
     let is = |key: &str| line.get(key).and_then(Value::as_bool) == Some(true);
-    if is("isMeta") || is("isSidechain") || is("isCompactSummary") {
+    if is("isMeta") || is("isSidechain") || is("isCompactSummary") || !from_the_user(line) {
         return;
     }
     let Some(at) = parse_iso8601_utc(str_field(line, "timestamp")) else {
@@ -160,7 +160,7 @@ fn line_entries(line: &Value, out: &mut Vec<Entry>) {
             let Some(sent) = line.get("attachment") else {
                 return;
             };
-            let queued = str_field(sent, "type") == "queued_command";
+            let queued = str_field(sent, "type") == "queued_command" && from_the_user(sent);
             if let Some(prompt) = sent.get("prompt").filter(|_| queued) {
                 push(Speaker::You, typed(&text_of(prompt, "text")));
                 out.extend(images_of(prompt).map(|data| picture(at, Speaker::You, data)));
@@ -168,6 +168,13 @@ fn line_entries(line: &Value, out: &mut Vec<Entry>) {
         }
         _ => {}
     }
+}
+
+/// Whether nothing names another sender, such as a subagent that reports back.
+/// Older transcripts name no sender.
+fn from_the_user(sent: &Value) -> bool {
+    let kind = sent.get("origin").and_then(|o| o.get("kind"));
+    kind.and_then(Value::as_str).is_none_or(|k| k == "human")
 }
 
 fn picture(at: i64, speaker: Speaker, data: &str) -> Entry {
@@ -331,6 +338,16 @@ mod tests {
                 7,
                 json!({"attachment": {
                     "type": "queued_command", "prompt": [{"type": "text", "text": "wait"}],
+                    "origin": {"kind": "human"},
+                }}),
+            ),
+            line(
+                "attachment",
+                "8",
+                8,
+                json!({"attachment": {
+                    "type": "queued_command", "prompt": "<agent-message>report</agent-message>",
+                    "origin": {"kind": "peer"},
                 }}),
             ),
             "not json".to_string(),

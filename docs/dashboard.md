@@ -38,6 +38,7 @@ Session details shows the whole life of that session, also when it started befor
 - **Cost by day**, or by hour for a session of one day.
 - **What you paid for** splits the cost. `cache writes` is new context, `rereading` is context the cache already held, and `answers` is what the agent wrote. A warning counts the breaks of an hour or more after which the agent wrote the cache again, and what that cost.
 - **Models**, with the agents, skills and tools the session used.
+- **Insights** gives up to four tips on how to spend less, see [Insights](#insights).
 - **Costliest prompts** lists your prompts, dearest first. The cost of a prompt is every message from it until your next prompt, with the agents it started.
 
 The live sessions are read ahead in the background, a few at a time, so their details are ready when you select them. Another session shows its figures first and its transcript a moment later.
@@ -45,6 +46,23 @@ The live sessions are read ahead in the background, a few at a time, so their de
 The charts need a panel of about 94 columns by 32 rows. A smaller panel shows the main figures as text, with the prompts under them.
 
 To see the last messages on the dashboard as well, add the Conversation panel in the [layout editor](#edit-the-layout).
+
+### Insights
+
+About once an hour, the background service asks a small model for tips on each active session. A tip shows what it could save, or what the prompts it names cost. aetop measures the money itself, and the model only writes the words.
+
+**It is on by default. To turn it off, run:**
+
+```sh
+aetop config set insights.enabled false
+```
+
+- **Who writes them:** Haiku, through your `claude` program. On a machine with Codex and no Claude Code, GPT Luna writes them through `codex`. They run on your own plan or key, and one run costs less than $0.01.
+- **When:** a session gets tips when it has at least 20 messages and one of them is less than 2 hours old. aetop asks again after an hour, and only when the session went on.
+- **What it sends:** the name of the project, the figures of the session as counts and shares of the cost, and up to 24 of your prompts, each cut to 200 characters. It takes out text that looks like a password or a key, and that check can miss one. It does not send replies or the output of tools.
+- **What it keeps:** the tips stay in `history.db` on this machine for `history.days`, and sync does not send them. With `history.days` at `0` there are no insights.
+
+The background service must run, see [Setup](setup.md). A panel with too few rows for both shows one tip in place of the costliest prompts.
 
 ### Read what was said
 
