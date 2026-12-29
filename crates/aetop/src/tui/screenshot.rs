@@ -260,7 +260,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "breakdown",
-        label: "AE Agent Budget Dashboard Breakdown tab: health, models, skills, agents, projects, live sessions and tools",
+        label: "AE Agent Budget Dashboard Breakdown tab: health, models, live sessions, tools, skills, agents and projects",
         setup: breakdown,
         reading: false,
     },
