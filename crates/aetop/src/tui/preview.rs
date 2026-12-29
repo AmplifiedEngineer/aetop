@@ -9,12 +9,12 @@ use super::reader::Reader;
 use super::theme::Palette;
 use super::view;
 use crate::run::Paths;
+use aekit::tui::images::Picker;
 use aekit::tui::ratatui::layout::Rect;
 use aekit::tui::ratatui::text::Line;
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
 use aekit::tui::widgets::{self, Panel};
-use ratatui_image::picker::Picker;
 
 const TITLE: &str = "Conversation";
 
