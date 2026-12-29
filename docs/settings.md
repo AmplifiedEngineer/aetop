@@ -48,7 +48,7 @@ Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|
 | `live` | sessions active in the last 15 minutes |
 | `sessions` | every session of the period, by day |
 | `session.list` | the active sessions, then the others of the period, with their total cost and tokens |
-| `session.details` | the figures of the session selected in a list of sessions |
+| `session.details` | the figures of the session selected in a list of sessions, and its prompts with what each one cost |
 | `session.conversation` | the last messages of the session selected in a list of sessions. In a row of 3, a screen under 120 columns leaves it out |
 | `breakdown` | projects, agents, skills, tools or health, `v` switches |
 | `breakdown.projects`, `breakdown.agents`, `breakdown.skills`, `breakdown.tools`, `breakdown.health` | one breakdown view |

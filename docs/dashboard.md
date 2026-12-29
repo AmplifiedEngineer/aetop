@@ -29,11 +29,13 @@ A blue border marks the panel your keys act on.
 
 ## Look at a session
 
-Open the Sessions tab. The list on the left starts with the active sessions: `live` for one that works right now, and `idle` for one with a message in the last 15 minutes. The other sessions of the period follow, newest day first. Each row shows the project, and the total tokens and cost of the whole session. Move through the list with the arrow keys. The details and the conversation follow.
+Open the Sessions tab. The list on the left starts with the active sessions: `live` for one that works right now, and `idle` for one with a message in the last 15 minutes. The other sessions of the period follow, newest day first. Each row shows the project, and the total tokens and cost of the whole session. Move through the list with the arrow keys. The details follow.
 
 Session details shows the whole life of that session, also when it started before the period on the screen: when it ran, its cost, messages and tokens, its models, and the agents and skills it used. Context is the size of the newest prompt.
 
-The Conversation panel on the right shows the last messages of that session, without the tool calls. It is left out on a screen under 120 columns. Press `Enter` to read all of it.
+It also lists your prompts, newest first, each with what it cost. The cost of a prompt is every message from it until your next prompt, with the agents it started. The bar compares it with the dearest prompt of the session. On a wide screen the prompts stand beside the figures, and otherwise under them.
+
+To see the last messages on the dashboard as well, add the Conversation panel in the [layout editor](#edit-the-layout).
 
 ### Read what was said
 

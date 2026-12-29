@@ -248,7 +248,7 @@ fn event_loop(
     );
     let mut sessions = SessionsLoop::new(paths.clone());
     let mut reader: Option<reader::Reader> = None;
-    let mut details = session_details::Reader::new(paths.db.clone());
+    let mut details = session_details::Reader::new(paths.clone());
     // A frame costs far more than the check for one, so an idle screen is left alone.
     let mut dirty = true;
     let mut drawn_at = 0;
