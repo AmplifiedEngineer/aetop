@@ -13,7 +13,7 @@ use super::scale::ROW_EIGHTHS;
 use super::session_details::{
     day_and_time, listed, prompts_or_note, span, Activity, SessionDetails, Use, PROMPTS_ROWS,
 };
-use super::theme::{Ink, Palette, Rgb};
+use super::theme::{Ink, Palette, PaletteExt, Rgb};
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, weekday};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -184,7 +184,7 @@ fn dot_rows(
         fill.fill_column(x, from, height - 1, Dot::used(percent));
     }
     let cell = |col, row| match fill.cell(col, row).or_else(|| lines.cell(col, row)) {
-        Some((ch, dot)) => Span::styled(ch.to_string(), fg(pal, dot.ink(pal))),
+        Some((ch, dot)) => Span::styled(ch.to_string(), dot.cell_style(ch, pal)),
         None => Span::raw(" "),
     };
     (0..rows)
@@ -251,7 +251,7 @@ fn context_chart(
     let mut out = vec![Line::from(vec![
         Span::styled(title, bold()),
         quiet(pal, format!("{note}{}", " ".repeat(gap))),
-        Span::styled(count, mark),
+        Span::styled(count, fg(pal, pal.warn)),
     ])];
 
     let mut arrows = vec![" "; width];
@@ -364,7 +364,7 @@ fn gauges(
     activity: Option<&Activity>,
     pal: &Palette,
 ) -> Vec<Gauge> {
-    let (hi, live, cool) = (pal.hi, pal.live, pal.series[2]);
+    let (hi, live, cool, rose) = (pal.hi, pal.live, pal.series[2], pal.series[1]);
     let now = points.last().map_or(0, |(_, t)| *t);
     let peak = points.iter().map(|(_, t)| *t).max().unwrap_or(0);
     let top = scale_of(peak);
@@ -372,7 +372,7 @@ fn gauges(
     let mut out = vec![Gauge {
         name: "Context now",
         figure: compact(now),
-        note: format!("of {}, highest {}", tick(top), compact(peak)),
+        note: format!("of {}, peak {}", tick(top), compact(peak)),
         share: percent_of(now, top) / PERCENT,
         ink: Box::new(move |t| heat.usage_ink(t * PERCENT)),
     }];
@@ -391,7 +391,7 @@ fn gauges(
             figure: percent(share),
             note: "the rest is context".to_string(),
             share,
-            ink: Box::new(move |t| blend(cool, hi, t)),
+            ink: Box::new(move |t| blend(cool, rose, t)),
         });
     }
     if let Some((a, failed)) = activity.and_then(|a| Some((a, a.failed?))) {

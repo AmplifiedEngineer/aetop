@@ -17,9 +17,11 @@ checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 [[package]]
 name = "aekit"
 version = "0.2.0"
-source = "git+https://github.com/AmplifiedEngineer/aekit?tag=v0.2.0#af8eb8e7e4d9a778137e4eb0f2b59a03dcd48afc"
+source = "git+https://github.com/AmplifiedEngineer/aekit?rev=5dd4b4ad5e735104d3e8e59950f717cadba2436b#5dd4b4ad5e735104d3e8e59950f717cadba2436b"
 dependencies = [
  "ratatui",
+ "ratatui-core",
+ "ratatui-widgets",
 ]
 
 [[package]]

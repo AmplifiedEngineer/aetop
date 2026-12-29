@@ -4,7 +4,7 @@
 //! The one frame every panel, box and window wears: a rounded neutral border,
 //! the title at the left of the top edge and quiet notes at its right.
 
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -58,7 +58,7 @@ pub(super) fn panel(
         name = name.add_modifier(Modifier::REVERSED);
     }
     let edge = fg(pal, if focused { pal.hi } else { pal.border });
-    let mut block = boxed(edge, title, name).padding(padding(area));
+    let mut block = boxed(pal, edge, title, name).padding(padding(area));
     let mut room = note_room(area, title) + TEXT_MARGIN;
     for note in notes {
         let need = width(&note);
@@ -89,13 +89,13 @@ pub(super) fn key_note(pal: &Palette, key: &str, text: &str) -> Line<'static> {
 
 /// A small box whose title is quiet, for a figure that is louder than its name.
 pub(super) fn quiet(pal: &Palette, title: &str) -> Block<'static> {
-    boxed(fg(pal, pal.border), title, fg(pal, pal.inactive)).padding(Padding::horizontal(1))
+    boxed(pal, fg(pal, pal.border), title, fg(pal, pal.inactive)).padding(Padding::horizontal(1))
 }
 
 /// The box of a message among the panels, in `ink`.
 pub(super) fn message(pal: &Palette, ink: Ink, title: &str) -> Block<'static> {
     let edge = fg(pal, ink);
-    boxed(edge, title, edge.add_modifier(Modifier::BOLD)).padding(Padding::horizontal(1))
+    boxed(pal, edge, title, edge.add_modifier(Modifier::BOLD)).padding(Padding::horizontal(1))
 }
 
 /// A window over the screen.
@@ -139,6 +139,7 @@ pub(super) fn open(screen: &mut Frame, area: Rect, pal: &Palette, window: &Windo
     );
     let edge = fg(pal, window.ink);
     let block = boxed(
+        pal,
         edge,
         window.title,
         fg(pal, pal.title).add_modifier(Modifier::BOLD),
@@ -196,9 +197,10 @@ fn fade(screen: &mut Frame, area: Rect, pal: &Palette) {
     }
 }
 
-fn boxed(edge: Style, title: &str, name: Style) -> Block<'static> {
+fn boxed(pal: &Palette, edge: Style, title: &str, name: Style) -> Block<'static> {
     Block::bordered()
         .border_type(BorderType::Rounded)
+        .style(Style::default().bg(pal.color(pal.panel)))
         .border_style(edge)
         .title(Line::from(vec![
             Span::styled("\u{2500}", edge),

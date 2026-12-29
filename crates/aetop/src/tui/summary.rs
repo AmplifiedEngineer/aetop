@@ -10,7 +10,7 @@ use super::budget;
 use super::data::Data;
 use super::fmt::{compact, fit, money, month_day, signed_percent};
 use super::frame;
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use super::view::column_gap;
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, Range};

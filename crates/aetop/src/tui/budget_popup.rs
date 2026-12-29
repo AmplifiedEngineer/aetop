@@ -6,7 +6,7 @@
 //! its own config. A detected limit still wins over it.
 
 use super::frame::Window;
-use super::theme::Palette;
+use super::theme::{Palette, PaletteExt};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};

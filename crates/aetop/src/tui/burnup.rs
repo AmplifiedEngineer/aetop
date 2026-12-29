@@ -18,7 +18,7 @@ use super::dots::{line_dots, DotGrid, DOT_COLS};
 use super::fmt::{axis_money, fit, month_day, WEEKDAYS};
 use super::frame;
 use super::icon::Icon;
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use crate::burnup::Basis;
 use crate::burnup::Burnup;
 use crate::limits::{CrossState, LimitPeriod, Unit};
@@ -465,6 +465,17 @@ impl Dot {
         }
     }
 
+    /// The style of a cell of the fill. A full cell gets a wash of its color,
+    /// so the area reads as one shape on a light ground.
+    pub(super) fn cell_style(self, ch: char, pal: &Palette) -> Style {
+        let ink = self.ink(pal);
+        let washed = matches!(self, Dot::Used(_)) && ch == DOT_ACTUAL;
+        match pal.wash_of(ink).filter(|_| washed) {
+            Some(ground) => style(pal, ink).bg(pal.color(ground)),
+            None => style(pal, ink),
+        }
+    }
+
     /// The used area at `percent` of the limit, to the nearest whole percent.
     pub(super) fn used(percent: f64) -> Dot {
         Dot::Used(percent.clamp(0.0, 255.0).round() as u8)
@@ -587,7 +598,7 @@ fn dot_rows(b: &Burnup, pal: &Palette, plot: &Plot) -> Vec<Vec<Span<'static>>> {
                         .or_else(|| dots.cell(col, row));
                     match (glyphs[row][col], drawn) {
                         (Role::Empty, Some((ch, dot))) => {
-                            Span::styled(ch.to_string(), style(pal, dot.ink(pal)))
+                            Span::styled(ch.to_string(), dot.cell_style(ch, pal))
                         }
                         (Role::Empty, None) => Span::raw(" "),
                         (role, _) => {
@@ -753,6 +764,18 @@ mod tests {
         assert_eq!(Dot::used(0.0).ink(&pal), pal.usage_ink(0.0));
         assert_eq!(Dot::used(69.6).ink(&pal), pal.usage_ink(70.0));
         assert_eq!(Dot::used(400.0).ink(&pal), pal.usage_ink(255.0));
+    }
+
+    #[test]
+    fn a_full_cell_of_the_fill_has_a_wash_in_the_light_theme_only() {
+        let ground =
+            |theme: Theme, dot: Dot, ch| dot.cell_style(ch, &theme.palette(ColorDepth::True)).bg;
+        let used = Dot::used(10.0);
+
+        assert!(ground(Theme::Light, used, DOT_ACTUAL).is_some());
+        assert_eq!(ground(Theme::Light, used, '\u{28c0}'), None);
+        assert_eq!(ground(Theme::Light, Dot::Limit, DOT_ACTUAL), None);
+        assert_eq!(ground(Theme::Standard, used, DOT_ACTUAL), None);
     }
 
     #[test]

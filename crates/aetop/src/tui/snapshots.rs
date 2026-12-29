@@ -14,7 +14,7 @@ use super::data::LimitsView;
 use super::icon::Icon;
 use super::layout::PanelId;
 use super::sort::Panel;
-use super::theme::{ColorDepth, Theme};
+use super::theme::{ColorDepth, PaletteExt, Theme};
 use super::view::render;
 use crate::limits::store::{self, LimitRow};
 use crate::limits::LimitPeriod;

@@ -7,7 +7,7 @@
 use super::frame::{self, Window};
 use super::markdown::{self, Kind, Piece};
 use super::pictures::Pictures;
-use super::theme::Palette;
+use super::theme::{Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{clock, day_of, short_id, weekday};

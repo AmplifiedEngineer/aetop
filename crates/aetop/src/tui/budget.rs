@@ -24,7 +24,7 @@ use super::fmt::{fit, money, WEEKDAYS};
 use super::icon::{Cue, Icon};
 use super::panels::{METER, METER_THIN};
 use super::projection::Reach;
-use super::theme::{Ink, Palette};
+use super::theme::{Ink, Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::limits::{Limit, LimitPeriod, Origin, State, Unit};
 use crate::limits_source::STALE_SECONDS;
@@ -422,7 +422,7 @@ fn limit_tail(
     let mut tail = vec![Seg::text(
         KEEP,
         format!("{pct:>3.0}%"),
-        fg(pal, pal.usage_ink(pct)).add_modifier(Modifier::BOLD),
+        fg(pal, pal.usage_text_ink(pct)).add_modifier(Modifier::BOLD),
     )];
     // A percent limit says its amount in the percent already.
     if l.unit == Unit::Dollars {
@@ -853,7 +853,7 @@ pub fn box_lines(
         Line::from(vec![
             Span::styled(
                 used,
-                fg(pal, pal.usage_ink(pct)).add_modifier(Modifier::BOLD),
+                fg(pal, pal.usage_text_ink(pct)).add_modifier(Modifier::BOLD),
             ),
             Span::styled(said, dim),
             Span::raw(" ".repeat(gap)),

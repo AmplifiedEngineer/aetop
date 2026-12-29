@@ -19,7 +19,7 @@ use super::panels;
 use super::preview;
 use super::session_details;
 use super::summary;
-use super::theme::Palette;
+use super::theme::{Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::period::{elapsed_text, Comparison, Span as TimeSpan};
 use crate::query::{clock, day_of, Range};
@@ -2617,7 +2617,7 @@ mod tests {
     #[test]
     fn no_filled_row_stays_behind_a_window_on_the_ground_of_the_terminal() {
         let mut app = tabbed_app();
-        app.theme = crate::tui::theme::Theme::Light;
+        app.theme = crate::tui::theme::Theme::Dark;
         app.details = true;
         let pal = app.theme.palette(app.depth);
         let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
