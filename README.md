@@ -121,7 +121,7 @@ By default aetop sends only these requests:
 
 - A download of the public model price list from `raw.githubusercontent.com`. It carries no data about you. Set `usage.priceRefresh` to `off` to stop it. aetop then prices usage from the list built into the program.
 - The `claude` program run for the `/usage` probe, which makes its own calls to Anthropic as any Claude Code command does. It costs no tokens.
-- The figures and up to 24 shortened prompts of each active session, about once an hour, to Anthropic through your `claude` program, or to OpenAI through `codex` when there is no `claude`. A small model turns them into [insights](docs/dashboard.md#insights). **To turn this off, run `aetop config set insights.enabled false`.**
+- The figures and up to 24 shortened prompts of each active session, about once an hour, to OpenAI through your `codex` program, or to Anthropic through `claude` when there is no `codex` or it cannot answer. This covers the sessions of both agents. A small model turns them into [insights](docs/dashboard.md#insights). **To turn this off, run `aetop config set insights.enabled false`.**
 
 The telemetry receiver listens on 127.0.0.1 only. Claude Code and Codex send to it, and aetop forwards nothing. Sync sends data only when you turn it on (see [Sync](docs/sync.md)).
 
