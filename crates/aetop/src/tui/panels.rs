@@ -23,11 +23,11 @@ use crate::aggregate::date_key;
 use crate::period::Change;
 use crate::query::{short_id, weekday, ActiveSession, Range, ACTIVE_SECONDS};
 use crate::telemetry_db::{Health, ToolStat};
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, Wrap};
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span, Text};
+use aekit::tui::ratatui::widgets::{Block, Cell, Paragraph, Row, Table, Wrap};
+use aekit::tui::ratatui::Frame;
 
 /// The day number no bar holds, for a chart that marks no day as today.
 const NO_DAY: i64 = -1;
@@ -1390,8 +1390,8 @@ mod tests {
     type DrawFn = fn(&mut Frame, Rect, &App, &Data, &Palette, PanelId);
 
     fn empty_breakdown(slot: PanelId, draw: DrawFn) -> String {
-        use ratatui::backend::TestBackend;
-        use ratatui::Terminal;
+        use aekit::tui::ratatui::backend::TestBackend;
+        use aekit::tui::ratatui::Terminal;
         let mut app = App::new(crate::query::Range::All);
         let mut data = Data::build(
             &[],

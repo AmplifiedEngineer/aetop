@@ -26,11 +26,11 @@ use crate::period::{elapsed_text, Comparison, Span as TimeSpan};
 use crate::query::{clock, day_of, Range};
 use crate::telemetry_status::Mode;
 use aetop_sync::sync_cmd::LastRun;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 /// Smallest screen the layout fits.
 pub const MIN_WIDTH: u16 = 80;
@@ -416,7 +416,7 @@ fn render_no_tabs(frame: &mut Frame, area: Rect, editing: bool) {
         height,
     );
     frame.render_widget(
-        Paragraph::new(lines).alignment(ratatui::layout::Alignment::Center),
+        Paragraph::new(lines).alignment(aekit::tui::ratatui::layout::Alignment::Center),
         middle,
     );
 }
@@ -519,10 +519,10 @@ fn render_notice(frame: &mut Frame, area: Rect, n: &Notice, pal: &Palette) {
     let ink = if n.error { pal.error } else { pal.hi };
     let block = super::frame::message(pal, ink, &n.title);
     let lines: Vec<Line> = n.lines.iter().map(|l| Line::raw(l.clone())).collect();
-    frame.render_widget(ratatui::widgets::Clear, area);
+    frame.render_widget(aekit::tui::ratatui::widgets::Clear, area);
     frame.render_widget(
         Paragraph::new(lines)
-            .wrap(ratatui::widgets::Wrap { trim: false })
+            .wrap(aekit::tui::ratatui::widgets::Wrap { trim: false })
             .block(block),
         area,
     );
@@ -1026,8 +1026,8 @@ mod tests {
     use super::*;
     use crate::query::{LiveView, Range};
     use crate::UsageEvent;
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
+    use aekit::tui::ratatui::backend::TestBackend;
+    use aekit::tui::ratatui::Terminal;
 
     const NOW: i64 = 1_788_400_000;
 
@@ -1306,9 +1306,9 @@ mod tests {
         assert!(text.contains("v by model"), "{text}");
         assert!(text.contains("v projects"), "{text}");
         app.focus = crate::tui::sort::Panel::Projects;
-        app.key(ratatui::crossterm::event::KeyEvent::new(
-            ratatui::crossterm::event::KeyCode::Char('v'),
-            ratatui::crossterm::event::KeyModifiers::NONE,
+        app.key(aekit::tui::ratatui::crossterm::event::KeyEvent::new(
+            aekit::tui::ratatui::crossterm::event::KeyCode::Char('v'),
+            aekit::tui::ratatui::crossterm::event::KeyModifiers::NONE,
         ));
         assert!(screen(&app, 120, 30).contains("v agents"));
     }
@@ -1566,7 +1566,7 @@ mod tests {
             .buffer()
             .content()
             .iter()
-            .filter(|c| c.fg != ratatui::style::Color::Reset)
+            .filter(|c| c.fg != aekit::tui::ratatui::style::Color::Reset)
             .count();
         assert_eq!(colored, 0);
     }
@@ -1662,7 +1662,7 @@ mod tests {
     }
 
     use super::super::layout::{Layout, ALL};
-    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use aekit::tui::ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn tabbed_app() -> App {
         let mut app = app_with(&[event("opus", "alpha", 1.0)]);
@@ -2444,7 +2444,7 @@ mod tests {
     #[test]
     fn a_drag_on_the_dashboard_moves_the_panel_and_stores_the_layout() {
         use crate::tui::app::Effect;
-        use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        use aekit::tui::ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
         // Arrange
         let mut app = tabbed_app();
         app.area = Rect::new(0, 0, 100, 30);

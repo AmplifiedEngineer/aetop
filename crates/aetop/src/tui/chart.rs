@@ -17,9 +17,9 @@ use super::scale::{Axis, ROW_EIGHTHS};
 use super::theme::{Ink, Palette, PaletteExt, SERIES};
 use crate::aggregate::date_key;
 use crate::query::weekday;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::buffer::Buffer;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::style::{Modifier, Style};
 use std::collections::BTreeMap;
 
 /// Vertical eighth blocks, one to eight eighths of a cell.
@@ -1676,7 +1676,7 @@ mod tests {
         // once going up.
         let colors: Vec<_> = (0..h).map(|r| cell(r).fg).collect();
         assert!(colors.windows(2).filter(|w| w[0] != w[1]).count() == 1);
-        assert!((0..h).all(|r| cell(r).bg == ratatui::style::Color::Reset));
+        assert!((0..h).all(|r| cell(r).bg == aekit::tui::ratatui::style::Color::Reset));
     }
 
     #[test]
@@ -1726,7 +1726,7 @@ mod tests {
         assert!(buf
             .content()
             .iter()
-            .all(|c| c.fg == ratatui::style::Color::Reset));
+            .all(|c| c.fg == aekit::tui::ratatui::style::Color::Reset));
     }
 
     #[test]

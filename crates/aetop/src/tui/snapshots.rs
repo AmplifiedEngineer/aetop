@@ -22,10 +22,10 @@ use crate::limits::LimitPeriod;
 use crate::limits_source::Sources;
 use crate::query::{live_view, Range, WeekStart};
 use crate::UsageEvent;
-use ratatui::backend::TestBackend;
-use ratatui::buffer::Buffer;
-use ratatui::style::Color;
-use ratatui::Terminal;
+use aekit::tui::ratatui::backend::TestBackend;
+use aekit::tui::ratatui::buffer::Buffer;
+use aekit::tui::ratatui::style::Color;
+use aekit::tui::ratatui::Terminal;
 use std::path::PathBuf;
 
 const NOW: i64 = 1_788_400_000;
@@ -105,7 +105,11 @@ fn draw(app: &App, width: u16, height: u16) -> String {
 }
 
 /// Draws with `paint` and returns the text and the buffer.
-fn draw_with(width: u16, height: u16, paint: impl FnOnce(&mut ratatui::Frame)) -> (String, Buffer) {
+fn draw_with(
+    width: u16,
+    height: u16,
+    paint: impl FnOnce(&mut aekit::tui::ratatui::Frame),
+) -> (String, Buffer) {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(paint).unwrap();
     let buffer = terminal.backend().buffer().clone();
@@ -153,7 +157,7 @@ fn wide_screen_160x50() {
 fn the_help_window_at_three_sizes() {
     for (w, h) in [(80, 24), (100, 30), (160, 50)] {
         let mut a = app(Theme::Standard);
-        a.area = ratatui::layout::Rect::new(0, 0, w, h);
+        a.area = aekit::tui::ratatui::layout::Rect::new(0, 0, w, h);
         a.help = Some(0);
         check(&format!("help_{w}x{h}"), &draw(&a, w, h));
     }
@@ -183,7 +187,7 @@ fn the_title_names_the_machine_for_each_choice() {
 #[test]
 fn the_help_window_scrolled_to_the_end_at_80x24() {
     let mut a = app(Theme::Standard);
-    a.area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    a.area = aekit::tui::ratatui::layout::Rect::new(0, 0, 80, 24);
     a.help = Some(usize::MAX);
     check("help_end_80x24", &draw(&a, 80, 24));
 }
@@ -324,7 +328,9 @@ fn the_daily_table_marks_today_and_the_peak_day() {
     let today = &buf[(spend.x + 2, spend.y + 2)];
     let hi = pal.color(pal.hi);
     assert_eq!(today.fg, hi);
-    assert!(today.modifier.contains(ratatui::style::Modifier::BOLD));
+    assert!(today
+        .modifier
+        .contains(aekit::tui::ratatui::style::Modifier::BOLD));
     // By cost, the peak day ($6.01) is the first row.
     a.sorts[Panel::Spend.index()] = crate::tui::sort::Sort::new(3, true);
     let buf = buffer(&a, 100, 30);
@@ -496,9 +502,9 @@ fn the_default_theme_paints_its_own_ground_everywhere() {
 }
 
 /// The place of a panel of the sample screen.
-fn panel(id: PanelId) -> ratatui::layout::Rect {
+fn panel(id: PanelId) -> aekit::tui::ratatui::layout::Rect {
     let a = app(Theme::Standard);
-    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let area = aekit::tui::ratatui::layout::Rect::new(0, 0, 100, 30);
     crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), a.tab_wide(), id).unwrap()
 }
 
@@ -598,7 +604,7 @@ fn mono_draws_no_color_at_all_but_still_marks_the_selection() {
     let models = panel(PanelId::Models);
     assert!(buf[(models.x + 2, models.y + 2)]
         .modifier
-        .contains(ratatui::style::Modifier::REVERSED));
+        .contains(aekit::tui::ratatui::style::Modifier::REVERSED));
 }
 
 #[test]
@@ -1044,9 +1050,9 @@ fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_has_the_acc
     a.layout = crate::tui::layout::Layout::parse("A=spend.total,spend.model|tokens").unwrap();
     a.go_tab(0);
     a.focus = crate::tui::sort::Panel::Spend;
-    a.key(ratatui::crossterm::event::KeyEvent::new(
-        ratatui::crossterm::event::KeyCode::Tab,
-        ratatui::crossterm::event::KeyModifiers::NONE,
+    a.key(aekit::tui::ratatui::crossterm::event::KeyEvent::new(
+        aekit::tui::ratatui::crossterm::event::KeyCode::Tab,
+        aekit::tui::ratatui::crossterm::event::KeyModifiers::NONE,
     ));
 
     // Act
@@ -1058,7 +1064,7 @@ fn two_pinned_spend_views_draw_side_by_side_and_only_the_focused_one_has_the_acc
     assert!(title.contains("by model"), "{text}");
     assert!(!text.contains("v total"), "{text}");
     let pal = Theme::Standard.palette(ColorDepth::True);
-    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let area = aekit::tui::ratatui::layout::Rect::new(0, 0, 100, 30);
     let edge = |id| {
         let r = crate::tui::view::panel_rect(area, a.tab_ids(), a.tab_rows(), a.tab_wide(), id)
             .unwrap();
@@ -1115,8 +1121,8 @@ fn a_pinned_breakdown_slot_without_the_focus_does_not_scroll_with_its_sibling() 
     a.go_tab(0);
     a.focus = Panel::Projects;
     for _ in 0..25 {
-        a.key(ratatui::crossterm::event::KeyEvent::from(
-            ratatui::crossterm::event::KeyCode::Down,
+        a.key(aekit::tui::ratatui::crossterm::event::KeyEvent::from(
+            aekit::tui::ratatui::crossterm::event::KeyCode::Down,
         ));
     }
 
@@ -1193,7 +1199,7 @@ fn the_layout_editor_window_at_100x30() {
 fn the_layout_editor_picker_at_100x30() {
     let mut a = tabbed(0);
     let mut editor = crate::tui::editor::Editor::new(&a.layout, 0);
-    editor.key(ratatui::crossterm::event::KeyCode::Char('a'));
+    editor.key(aekit::tui::ratatui::crossterm::event::KeyCode::Char('a'));
     a.editor = Some(editor);
 
     check("layout_editor_picker_100x30", &draw(&a, 100, 30));
@@ -1870,7 +1876,7 @@ fn the_charted_burnup_is_the_most_used_limit_else_the_spend_alone() {
 
 /// The title and the boxes under it.
 fn header_rows(a: &App, width: u16, height: u16) -> String {
-    let area = ratatui::layout::Rect::new(0, 0, width, height);
+    let area = aekit::tui::ratatui::layout::Rect::new(0, 0, width, height);
     let boxes = crate::tui::view::place(area, a.tab_ids(), a.tab_rows(), a.tab_wide()).boxes;
     draw(a, width, height)
         .lines()
@@ -1990,7 +1996,7 @@ fn the_default_charts_tab_with_a_previous_period_hides_no_panel_at_every_narrow_
     let two = with_sources(tabbed(0), &two_limits(), week);
 
     for width in [80u16, 91, 92, 100, 105] {
-        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        let area = aekit::tui::ratatui::layout::Rect::new(0, 0, width, 24);
         for (name, a) in [
             ("no limit", &none),
             ("one limit", &one),

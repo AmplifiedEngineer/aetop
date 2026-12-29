@@ -11,7 +11,7 @@
 //! the next free place.
 
 use super::layout::{auto_rows, PanelId, Tab, MAX_ROWS, MAX_ROW_PANELS, MAX_TAB_PANELS};
-use ratatui::layout::{Position, Rect};
+use aekit::tui::ratatui::layout::{Position, Rect};
 
 /// A row takes added panels up to this many while the tab has a free row left,
 /// so three in a row is a choice and not where adding leads.

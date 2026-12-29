@@ -14,11 +14,11 @@ use super::theme::{Ink, Palette, PaletteExt};
 use super::view::column_gap;
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, Range};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 /// Three lines and the border.
 pub(super) const BOX_HEIGHT: u16 = 5;

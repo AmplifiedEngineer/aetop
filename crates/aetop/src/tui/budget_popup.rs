@@ -6,13 +6,14 @@
 //! its own config. A detected limit still wins over it.
 
 use super::frame::Window;
-use super::theme::{Palette, PaletteExt};
-use ratatui::crossterm::event::KeyCode;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use super::theme::Palette;
+use aekit::tui::ratatui::crossterm::event::KeyCode;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
+use aekit::tui::PaletteExt;
 
 /// The setting the popup writes.
 pub const KEY: &str = "usage.budget.monthlyUsd";

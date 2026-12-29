@@ -17,11 +17,11 @@ use super::session_insights;
 use super::theme::{Ink, Palette, PaletteExt, Rgb};
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, weekday};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 /// The smallest panel that holds every part.
 const MIN_WIDTH: u16 = 90;

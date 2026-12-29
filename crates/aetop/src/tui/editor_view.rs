@@ -13,11 +13,11 @@ use super::icon::{Cue, Icon};
 use super::layout::PanelId;
 use super::theme::{Palette, PaletteExt};
 use super::view::Hidden;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Position, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 type Keys = [(&'static str, &'static str)];
 

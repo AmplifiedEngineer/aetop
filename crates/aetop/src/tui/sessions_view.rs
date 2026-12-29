@@ -13,12 +13,12 @@ use super::theme::{Palette, PaletteExt};
 use crate::query::{clock, short_id};
 use crate::session_view::{age, tokens, Record, State};
 use crate::tz::Zone;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Cell, Paragraph, Row, Table, TableState};
-use ratatui::Frame;
+use aekit::tui::ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use aekit::tui::ratatui::layout::{Constraint, Layout};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Block, BorderType, Cell, Paragraph, Row, Table, TableState};
+use aekit::tui::ratatui::Frame;
 
 /// Seconds between re-reads while the view is open.
 pub const REFRESH_SECONDS: u64 = 30;
@@ -178,7 +178,7 @@ impl SessionsView {
     }
 }
 
-fn state_ink(pal: &Palette, r: &Record) -> ratatui::style::Color {
+fn state_ink(pal: &Palette, r: &Record) -> aekit::tui::ratatui::style::Color {
     match r.state {
         Some(State::Working) => pal.color(pal.live),
         Some(State::Waiting) => pal.color(pal.warn),
@@ -201,7 +201,7 @@ pub fn render(
     let box_ink = Style::default().fg(pal.color(pal.border));
     let title = Line::from(vec![
         Span::styled("\u{2500} ", box_ink),
-        Span::styled(icon.prefix(), box_ink),
+        Span::styled(super::icon::prefix(icon), box_ink),
         Span::styled(
             "Sessions ",
             Style::default()
@@ -324,9 +324,9 @@ mod tests {
     use super::*;
     use crate::tui::icon::Icon;
     use crate::tui::theme::{ColorDepth, Theme};
-    use ratatui::backend::TestBackend;
-    use ratatui::crossterm::event::KeyEventKind;
-    use ratatui::Terminal;
+    use aekit::tui::ratatui::backend::TestBackend;
+    use aekit::tui::ratatui::crossterm::event::KeyEventKind;
+    use aekit::tui::ratatui::Terminal;
 
     const NOW: i64 = 1_788_400_000;
 

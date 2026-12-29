@@ -36,7 +36,6 @@ dependencies = [
  "jiff",
  "mermaid-text",
  "pulldown-cmark",
- "ratatui",
  "ratatui-image",
  "rustix 1.1.6",
  "serde",

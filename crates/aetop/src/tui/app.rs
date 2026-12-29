@@ -22,10 +22,10 @@ use super::worker::REFRESH_SECONDS;
 use crate::overview::Overview;
 use crate::period::pair_groups;
 use crate::query::{Range, WeekStart};
-use ratatui::crossterm::event::{
+use aekit::tui::ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use ratatui::layout::{Position, Rect};
+use aekit::tui::ratatui::layout::{Position, Rect};
 use std::time::Duration;
 
 /// Every range the view can show: the calendar ranges from the shortest to
@@ -832,7 +832,7 @@ impl App {
             return self.editor_key(editor_code(key.code, shift), ctrl);
         }
         match keys::lookup(key.code, ctrl) {
-            Some(binding) => self.run(binding.cmd, key.code),
+            Some(cmd) => self.run(cmd, key.code),
             None => Effect::None,
         }
     }
@@ -2308,11 +2308,7 @@ mod tests {
                 b.shown
             );
             for code in b.keys {
-                assert_eq!(
-                    keys::lookup(*code, b.ctrl).map(|x| x.cmd),
-                    Some(b.cmd),
-                    "{code:?}"
-                );
+                assert_eq!(keys::lookup(*code, b.ctrl), Some(b.cmd), "{code:?}");
             }
         }
     }

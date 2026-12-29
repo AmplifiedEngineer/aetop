@@ -6,11 +6,11 @@
 
 use super::frame::Window;
 use super::theme::Palette;
-use ratatui::crossterm::event::KeyCode;
-use ratatui::layout::Rect;
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::crossterm::event::KeyCode;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::text::Line;
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 /// The keys that confirm: `Y` too, so Caps Lock does not make the answer miss.
 const CONFIRM: [KeyCode; 2] = [KeyCode::Char('y'), KeyCode::Char('Y')];

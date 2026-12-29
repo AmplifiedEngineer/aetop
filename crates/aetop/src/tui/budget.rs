@@ -30,8 +30,8 @@ use crate::limits::{Limit, LimitPeriod, Origin, State, Unit};
 use crate::limits_source::STALE_SECONDS;
 use crate::period::{elapsed_text, Change};
 use crate::query::{clock, day_of, weekday};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
 
 /// The width of the name column, so the bars of all rows start together.
 const NAME_WIDTH: usize = 8;
