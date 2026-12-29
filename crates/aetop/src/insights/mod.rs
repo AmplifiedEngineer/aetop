@@ -66,9 +66,10 @@ fn update<R: CommandRunner>(
     {
         return Ok(());
     }
-    let Some(writer) = Writer::find(paths, search) else {
+    let writers = Writer::all(paths, search);
+    if writers.is_empty() {
         return Ok(());
-    };
+    }
     for (id, last) in store::due(paths, now())? {
         store::tried(paths, &id, last, now())?;
         let conn = crate::db::open_read_only(&paths.db, store::READ_WAIT)?;
@@ -80,10 +81,10 @@ fn update<R: CommandRunner>(
         let Some(found) = findings::of(&events, &Activity::of(&marked)) else {
             continue;
         };
-        let answer = writer.ask(runner, &found.packet.to_string())?;
+        let (answer, by) = writer::ask_first(&writers, runner, &found.packet.to_string())?;
         let insights = Insights {
             at: now(),
-            by: writer.name().to_string(),
+            by: by.to_string(),
             tips: found.tips(answer),
         };
         store::save(paths, &id, &insights)?;
@@ -121,7 +122,7 @@ impl Keeper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::command::{FakeRunner, RunError};
+    use crate::util::command::{CommandSpec, FakeRunner, Output, RunError};
     use crate::UsageEvent;
     use std::path::PathBuf;
 
@@ -272,6 +273,40 @@ mod tests {
         let runner = claude_says(&one_tip());
         both.update(&runner, NOW).unwrap();
         assert!(runner.calls()[0].program.ends_with("claude"));
+    }
+
+    /// A runner whose `claude` is not logged in and whose `codex` answers.
+    struct OnlyCodexAnswers(FakeRunner);
+
+    impl CommandRunner for OnlyCodexAnswers {
+        fn run(&self, spec: &CommandSpec) -> Result<Output, RunError> {
+            let answer = self.0.run(spec)?;
+            if spec.program.ends_with("claude") {
+                return Ok(Output {
+                    success: false,
+                    stdout: r#"{"is_error":true,"result":"Not logged in"}"#.into(),
+                });
+            }
+            Ok(answer)
+        }
+    }
+
+    #[test]
+    fn codex_answers_when_claude_is_installed_and_cannot() {
+        let said = serde_json::json!({"item": {
+            "type": "agent_message",
+            "text": serde_json::json!({"tips": one_tip()}).to_string(),
+        }});
+        let fake = FakeRunner::printing(&said.to_string());
+        let runner = OnlyCodexAnswers(std::sync::Arc::into_inner(fake).unwrap());
+        let both = Machine::with("insights-fallback", &["codex", "claude"], MIN_MESSAGES);
+        let alone = Machine::with("insights-no-fallback", &["claude"], MIN_MESSAGES);
+
+        update(&both.paths, &runner, both.bin.as_os_str(), || NOW).unwrap();
+        let failed = update(&alone.paths, &runner, alone.bin.as_os_str(), || NOW);
+
+        assert_eq!(read(&both.paths, "one").unwrap().by, "GPT Luna");
+        assert!(failed.unwrap_err().contains("Not logged in"));
     }
 
     #[test]

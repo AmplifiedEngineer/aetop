@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The model that writes the tips, run through the agent the user already has:
-//! Haiku through `claude`, or GPT Luna through `codex` on a machine without
-//! `claude`. The run has no tools, reads no settings and keeps no session.
+//! Haiku through `claude`, or GPT Luna through `codex` when `claude` is missing
+//! or does not answer. The run has no tools, reads no settings and keeps no session.
 
 use crate::hook::{PROBE_ON, PROBE_VAR};
 use crate::run::Paths;
@@ -60,6 +60,23 @@ pub(super) struct Writer {
     workdir: PathBuf,
 }
 
+/// The tips from the first of `writers` that answers, with its name. One can
+/// be installed and not logged in.
+pub(super) fn ask_first<R: CommandRunner>(
+    writers: &[Writer],
+    runner: &R,
+    packet: &str,
+) -> Result<(Vec<Said>, &'static str), String> {
+    let mut failed = Vec::new();
+    for writer in writers {
+        match writer.ask(runner, packet) {
+            Ok(tips) => return Ok((tips, writer.name())),
+            Err(why) => failed.push(why),
+        }
+    }
+    Err(failed.join("; "))
+}
+
 fn program_in(search: &OsStr, name: &str) -> Option<PathBuf> {
     std::env::split_paths(search)
         .map(|dir| dir.join(name))
@@ -67,22 +84,25 @@ fn program_in(search: &OsStr, name: &str) -> Option<PathBuf> {
 }
 
 impl Writer {
-    /// The agent of this machine, `None` without one.
-    pub(super) fn find(paths: &Paths, search: &OsStr) -> Option<Writer> {
+    /// The agents of this machine, the cheapest first. Both models have the same
+    /// price, but `codex` adds about 15,000 tokens of its own to a run.
+    pub(super) fn all(paths: &Paths, search: &OsStr) -> Vec<Writer> {
         let claude = crate::config::claude_command(&paths.home)
             .or_else(|| program_in(search, "claude"))
             .map(|program| (Agent::Claude, program));
-        let (agent, program) =
-            claude.or_else(|| program_in(search, "codex").map(|p| (Agent::Codex, p)))?;
+        let codex = program_in(search, "codex").map(|program| (Agent::Codex, program));
         let data = paths.db.parent().unwrap_or_else(|| Path::new("."));
-        Some(Writer {
-            agent,
-            program,
-            workdir: data.join(RUN_DIR),
-        })
+        let found = claude.into_iter().chain(codex);
+        found
+            .map(|(agent, program)| Writer {
+                agent,
+                program,
+                workdir: data.join(RUN_DIR),
+            })
+            .collect()
     }
 
-    pub(super) fn name(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self.agent {
             Agent::Claude => "Haiku",
             Agent::Codex => "GPT Luna",
@@ -138,11 +158,7 @@ impl Writer {
     }
 
     /// Sends `packet` and gives back the tips.
-    pub(super) fn ask<R: CommandRunner>(
-        &self,
-        runner: &R,
-        packet: &str,
-    ) -> Result<Vec<Said>, String> {
+    fn ask<R: CommandRunner>(&self, runner: &R, packet: &str) -> Result<Vec<Said>, String> {
         ensure_private_dir(&self.workdir).map_err(|e| e.to_string())?;
         let input = match self.agent {
             Agent::Claude => packet.to_string(),
