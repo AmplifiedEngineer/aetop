@@ -4,7 +4,6 @@
 //! The reader: the whole conversation of one session in a large window over
 //! the dashboard. It reads the transcript on a thread of its own and changes nothing.
 
-use super::frame::{self, Window};
 use super::markdown::{self, Kind, Piece};
 use super::pictures::Pictures;
 use super::theme::{Palette, PaletteExt};
@@ -18,6 +17,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::{Paragraph, Wrap};
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Window};
 use ratatui_image::picker::Picker;
 use ratatui_image::sliced::SlicedImage;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -86,7 +86,7 @@ pub(super) struct Reader {
 
 /// The columns a window holds on a screen of `area`.
 fn content_width(area: Rect) -> u16 {
-    area.width.saturating_sub(frame::WINDOW_COLUMNS + 2 * SIDE)
+    area.width.saturating_sub(Window::COLUMNS + 2 * SIDE)
 }
 
 /// How a piece of a message is drawn. The text keeps the colour of the window.
@@ -286,7 +286,7 @@ impl Reader {
     /// Cuts the conversation for a screen of `area`, when that changed.
     pub(super) fn fit_to(&mut self, area: Rect) {
         // One row stays blank above the keys.
-        let page = frame::window_rows(area, area.height).saturating_sub(1);
+        let page = Window::rows(area, area.height).saturating_sub(1);
         self.cut(content_width(area), page);
     }
 
@@ -422,21 +422,17 @@ impl Reader {
                 crate::tz::current().name()
             ));
         }
-        let window = Window {
-            title: &title,
-            ink: pal.hi,
-            width: content_width(area),
-            height: area.height,
-            keys: KEYS,
-        };
-        let content = frame::open(screen, area, pal, &window);
+        let content = Window::new(&title)
+            .size(content_width(area), area.height)
+            .keys(KEYS)
+            .open(screen, area, pal);
         self.draw(screen, content, pal, true);
     }
 
     /// Draws the rows in view into `content`, with their images when `pictures`.
     pub(super) fn draw(&self, screen: &mut Frame, content: Rect, pal: &Palette, pictures: bool) {
         let shown = (self.top + self.page).min(self.rows.len());
-        let say = |text: &str| vec![Line::from(frame::dim(pal, text))];
+        let say = |text: &str| vec![Line::from(widgets::dim(pal, text))];
         let lines = match &self.loaded {
             None => say("Reading the transcript..."),
             Some(Err(why)) => say(why),

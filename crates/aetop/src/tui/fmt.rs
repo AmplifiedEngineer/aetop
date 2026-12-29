@@ -103,16 +103,6 @@ fn axis_number(n: f64, decimals: usize) -> String {
 /// `Mon` to `Sun` for a weekday index with Monday as 0.
 pub const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/// A horizontal bar `width` cells wide, filled to `fraction` (0 to 1).
-pub fn bar(fraction: f64, width: usize) -> String {
-    let filled = ((fraction.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
-    format!(
-        "{}{}",
-        "\u{2588}".repeat(filled),
-        "\u{2591}".repeat(width - filled)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,12 +152,5 @@ mod tests {
         assert_eq!(signed_money(-0.5), "-$0.50");
         assert_eq!(signed_money(0.001), "$0.00");
         assert_eq!(signed_money(-0.001), "$0.00");
-    }
-
-    #[test]
-    fn bar_fills_in_proportion_and_clamps() {
-        assert_eq!(bar(0.5, 4), "\u{2588}\u{2588}\u{2591}\u{2591}");
-        assert_eq!(bar(2.0, 2), "\u{2588}\u{2588}");
-        assert_eq!(bar(-1.0, 2), "\u{2591}\u{2591}");
     }
 }

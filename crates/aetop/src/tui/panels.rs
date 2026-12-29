@@ -10,7 +10,6 @@ use super::data::{Data, DayPoint, Slots};
 use super::fmt::{
     compact, duration_ms, fit, money, percent, signed_money, signed_percent, WEEKDAYS,
 };
-use super::frame;
 use super::icon::Icon;
 use super::layout::PanelId;
 use super::sort::{
@@ -28,6 +27,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span, Text};
 use aekit::tui::ratatui::widgets::{Block, Cell, Paragraph, Row, Table, Wrap};
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Fill, Panel as WidgetPanel, Progress};
 
 /// The day number no bar holds, for a chart that marks no day as today.
 const NO_DAY: i64 = -1;
@@ -77,7 +77,7 @@ fn view_note(pal: &Palette, app: &App, panel: Panel, slot: PanelId) -> Vec<Span<
             slot.projects_view().is_some(),
         ),
     };
-    let mut note = frame::dim(pal, name);
+    let mut note = widgets::dim(pal, name);
     if !pinned {
         let key = fg(pal, pal.hi).add_modifier(Modifier::BOLD);
         note.insert(0, Span::styled("v ", key));
@@ -105,8 +105,8 @@ fn breakdown_block(
     // Each part stands alone, so a narrow panel keeps the source.
     let note = note.unwrap_or_default();
     let parts = note.split(NOTE_GAP).filter(|part| !part.is_empty());
-    notes.extend(parts.map(|part| frame::dim(pal, part)));
-    frame::panel(pal, area, title, notes, app.focus_slot() == Some(slot))
+    notes.extend(parts.map(|part| widgets::dim(pal, part)));
+    framed(pal, area, title, notes, app.focus_slot() == Some(slot))
 }
 
 pub(super) fn num(text: impl Into<String>) -> Cell<'static> {
@@ -273,13 +273,29 @@ pub(super) fn empty(
 
 /// A meter filled up to `fraction` in `ink`. Any share above zero shows.
 pub(super) fn meter(pal: &Palette, ink: Ink, fraction: f64, width: usize) -> Cell<'static> {
-    let filled = (fraction.clamp(0.0, 1.0) * width as f64).round() as usize;
-    let filled = filled.max(usize::from(fraction > 0.0));
-    let rest = if pal.mono { METER_THIN } else { METER };
-    Cell::from(Line::from(vec![
-        Span::styled(METER.repeat(filled), fg(pal, ink)),
-        Span::styled(rest.repeat(width - filled), fg(pal, pal.track)),
-    ]))
+    Cell::from(
+        Progress::new(fraction)
+            .width(width)
+            .fill(Fill::Solid(ink))
+            .glyphs(Icon::Wide)
+            .min_visible(true)
+            .line(pal),
+    )
+}
+
+/// A panel frame with its notes, focused when `focused`.
+fn framed(
+    pal: &Palette,
+    area: Rect,
+    title: &str,
+    notes: Vec<Vec<Span<'static>>>,
+    focused: bool,
+) -> Block<'static> {
+    notes
+        .into_iter()
+        .fold(WidgetPanel::new(title), WidgetPanel::note)
+        .focused(focused)
+        .block(pal, area)
 }
 
 /// A cost, the figure a row is read for.
@@ -334,12 +350,12 @@ fn model_legend(pal: &Palette, slots: &Slots, plot: &Plot, room: usize) -> Line<
             0
         };
         if used + need + reserve > room {
-            spans.extend(frame::dim(pal, format!("{gap}+{left}")));
+            spans.extend(widgets::dim(pal, format!("{gap}+{left}")));
             break;
         }
         spans.push(Span::raw(gap));
         spans.push(swatch(pal, slots.slot(name)));
-        spans.extend(frame::dim(pal, format!(" {short}")));
+        spans.extend(widgets::dim(pal, format!(" {short}")));
         used += need;
     }
     Line::from(spans)
@@ -376,7 +392,7 @@ fn chart_panel(
     let focused = app.focus_slot() == Some(slot);
     let view_tag = (panel == Panel::Spend).then(|| view_note(pal, app, panel, slot));
     if data.series.is_empty() {
-        let block = frame::panel(pal, area, name, view_tag.into_iter().collect(), focused);
+        let block = framed(pal, area, name, view_tag.into_iter().collect(), focused);
         return empty(frame, area, pal, block, "No usage in this range.");
     }
     let plot = chart_plot(area, data, panel);
@@ -391,18 +407,18 @@ fn chart_panel(
     let mut notes = Vec::new();
     match cursor {
         Some(i) => {
-            let text = chart::readout_at(&plot, i, today, frame::note_room(area, &title));
+            let text = chart::readout_at(&plot, i, today, WidgetPanel::new(&title).note_room(area));
             notes.push(vec![Span::styled(text, fg(pal, pal.title))]);
         }
         None => {
             notes.extend(view_tag);
             // Today charts the last seven days.
             if data.range == Range::Today {
-                notes.push(frame::dim(pal, "last 7 days"));
+                notes.push(widgets::dim(pal, "last 7 days"));
             }
         }
     }
-    frame.render_widget(frame::panel(pal, area, &title, notes, focused), area);
+    frame.render_widget(framed(pal, area, &title, notes, focused), area);
     let view = chart::View {
         stack: stacked.then_some(&data.slots),
         cursor,
@@ -459,7 +475,7 @@ fn daily_table(
         notes.push(view_note(pal, app, Panel::Spend, slot));
     }
     notes.push(marks);
-    let block = frame::panel(pal, area, "Cost per day", notes, focused);
+    let block = framed(pal, area, "Cost per day", notes, focused);
     let rows = sort::day_rows(&data.series, today, app.sort(Panel::Spend));
     if rows.is_empty() {
         return empty(frame, area, pal, block, "No usage in this range.");
@@ -530,8 +546,8 @@ fn daily_table(
 /// Cost per hour over the last 24 hours, with the total and the peak under it.
 /// It takes no focus and has no cursor.
 pub fn hourly(frame: &mut Frame, area: Rect, data: &Data, pal: &Palette) {
-    let notes = vec![frame::dim(pal, "last 24 hours")];
-    let block = frame::panel(pal, area, "Spend per hour", notes, false);
+    let notes = vec![widgets::dim(pal, "last 24 hours")];
+    let block = framed(pal, area, "Spend per hour", notes, false);
     if data.hours.iter().all(|h| h.messages == 0) {
         return empty(frame, area, pal, block, "No usage in the last 24 hours.");
     }
@@ -573,13 +589,15 @@ fn change_cell(pal: &Palette, text: String, amount: f64) -> Cell<'static> {
 /// change, for every model of either period.
 pub fn models(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let focused = app.focus == Panel::Models;
-    let inner = area.width.saturating_sub(2 + frame::padding(area).left * 2);
+    let inner = area
+        .width
+        .saturating_sub(2 + WidgetPanel::padding(area).left * 2);
     let compared = data.comparison.as_ref().filter(|_| inner >= COMPARE_WIDTH);
     let note = match compared {
         Some(c) => format!("vs {}", c.period.previous_label()),
         None => data.range.label().to_string(),
     };
-    let block = frame::panel(pal, area, "Models", vec![frame::dim(pal, note)], focused);
+    let block = framed(pal, area, "Models", vec![widgets::dim(pal, note)], focused);
     let sorted = pair_rows(&data.models, &data.models_before, app.sort(Panel::Models));
     if sorted.is_empty() {
         return empty(frame, area, pal, block, "No usage in this range.");
@@ -1162,11 +1180,11 @@ fn live_counts(data: &Data) -> String {
 pub fn live(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let live = &data.live;
     let focused = app.focus == Panel::Live;
-    let block = frame::panel(
+    let block = framed(
         pal,
         area,
         "Live sessions",
-        vec![frame::dim(pal, live_counts(data))],
+        vec![widgets::dim(pal, live_counts(data))],
         focused,
     );
     if live.active.is_empty() {
@@ -1233,11 +1251,11 @@ fn session_mark(icon: Icon, working: bool) -> &'static str {
 /// project and its totals. The details panel has the rest.
 pub fn session_list(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let focused = app.focus == Panel::SessionList;
-    let mut notes = vec![frame::dim(pal, data.range.label())];
+    let mut notes = vec![widgets::dim(pal, data.range.label())];
     if !data.live.active.is_empty() {
-        notes.push(frame::dim(pal, live_counts(data)));
+        notes.push(widgets::dim(pal, live_counts(data)));
     }
-    let block = frame::panel(pal, area, "Sessions", notes, focused);
+    let block = framed(pal, area, "Sessions", notes, focused);
     if data.session_list.is_empty() {
         return empty(frame, area, pal, block, "No sessions in this range.");
     }
@@ -1306,12 +1324,12 @@ pub fn session_list(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: 
 /// model, messages, tokens and cost of that day.
 pub fn sessions(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette) {
     let focused = app.focus == Panel::Sessions;
-    let mut notes = vec![frame::dim(pal, data.range.label())];
+    let mut notes = vec![widgets::dim(pal, data.range.label())];
     let live = &data.live.active;
     if !live.is_empty() {
-        notes.push(frame::dim(pal, live_counts(data)));
+        notes.push(widgets::dim(pal, live_counts(data)));
     }
-    let block = frame::panel(pal, area, "Sessions per day", notes, focused);
+    let block = framed(pal, area, "Sessions per day", notes, focused);
     if data.sessions.is_empty() {
         return empty(frame, area, pal, block, "No sessions in this range.");
     }

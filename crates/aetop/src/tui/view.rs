@@ -30,6 +30,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Panel, Window};
 use aetop_sync::sync_cmd::LastRun;
 
 /// Smallest screen the layout fits.
@@ -432,7 +433,7 @@ const HELP_KEY: usize = 10;
 /// part between two groups where they are the most even.
 fn help_columns(area: Rect) -> Vec<Vec<HelpLine>> {
     let mut lines = keys::help_lines();
-    if area.width < 2 * HELP_COLUMN + HELP_GAP + super::frame::WINDOW_COLUMNS {
+    if area.width < 2 * HELP_COLUMN + HELP_GAP + Window::COLUMNS {
         return vec![lines];
     }
     let half = lines.len() / 2;
@@ -450,7 +451,7 @@ fn help_columns(area: Rect) -> Vec<Vec<HelpLine>> {
 /// The lines of help the window shows at once on `area`, and all it has.
 pub fn help_rows(area: Rect) -> (usize, usize) {
     let all = help_columns(area).iter().map(Vec::len).max().unwrap_or(0);
-    let page = super::frame::window_rows(area, all as u16);
+    let page = Window::rows(area, all as u16);
     (usize::from(page), all)
 }
 
@@ -487,18 +488,15 @@ fn render_help(frame: &mut Frame, area: Rect, scroll: usize, pal: &Palette) {
     let (page, all) = help_rows(area);
     let count = columns.len() as u16;
     let scrolls = [("j/k", "scroll"), ("any other key", "closes")];
-    let window = super::frame::Window {
-        title: "Help",
-        ink: pal.hi,
-        width: count * HELP_COLUMN + (count - 1) * HELP_GAP,
-        height: all as u16,
-        keys: if all > page {
-            &scrolls
-        } else {
-            &[("any key", "closes")]
-        },
+    let keys: &[(&str, &str)] = if all > page {
+        &scrolls
+    } else {
+        &[("any key", "closes")]
     };
-    let content = super::frame::open(frame, area, pal, &window);
+    let content = Window::new("Help")
+        .size(count * HELP_COLUMN + (count - 1) * HELP_GAP, all as u16)
+        .keys(keys)
+        .open(frame, area, pal);
     let top = scroll.min(all.saturating_sub(page));
     let places = Layout::horizontal(columns.iter().map(|_| Constraint::Fill(1)))
         .spacing(HELP_GAP)
@@ -517,7 +515,7 @@ fn render_help(frame: &mut Frame, area: Rect, scroll: usize, pal: &Palette) {
 /// Draws a message in a bordered box that clears what is under it.
 fn render_notice(frame: &mut Frame, area: Rect, n: &Notice, pal: &Palette) {
     let ink = if n.error { pal.error } else { pal.hi };
-    let block = super::frame::message(pal, ink, &n.title);
+    let block = Panel::message(&n.title, ink).block(pal, area);
     let lines: Vec<Line> = n.lines.iter().map(|l| Line::raw(l.clone())).collect();
     frame.render_widget(aekit::tui::ratatui::widgets::Clear, area);
     frame.render_widget(
@@ -976,17 +974,13 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
     let Some(d) = &app.data else { return };
     let width = area
         .width
-        .saturating_sub(super::frame::WINDOW_COLUMNS + 2)
+        .saturating_sub(Window::COLUMNS + 2)
         .min(DETAILS_WIDTH);
     let details = Details::new(app, d, pal, usize::from(width));
-    let window = super::frame::Window {
-        title: "Details",
-        ink: pal.hi,
-        width,
-        height: u16::try_from(details.rows()).unwrap_or(u16::MAX),
-        keys: &[("any key", "closes")],
-    };
-    let content = super::frame::open(frame, area, pal, &window);
+    let content = Window::new("Details")
+        .size(width, u16::try_from(details.rows()).unwrap_or(u16::MAX))
+        .keys(&[("any key", "closes")])
+        .open(frame, area, pal);
     let [top, zone, sync, _, rest] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -996,7 +990,7 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App, pal: &Palette) {
     ])
     .areas(content);
     frame.render_widget(Paragraph::new(details.top), top);
-    let whose = Line::from(super::frame::dim(pal, zone_note(app)));
+    let whose = Line::from(widgets::dim(pal, zone_note(app)));
     frame.render_widget(Paragraph::new(whose), zone);
     if let Some(line) = details.sync {
         frame.render_widget(Paragraph::new(line), sync);

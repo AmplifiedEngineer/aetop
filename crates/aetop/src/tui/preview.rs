@@ -4,7 +4,6 @@
 //! The Conversation panel: the last messages of the selected session.
 
 use super::app::App;
-use super::frame;
 use super::layout::PanelId;
 use super::reader::Reader;
 use super::theme::Palette;
@@ -14,6 +13,7 @@ use aekit::tui::ratatui::layout::Rect;
 use aekit::tui::ratatui::text::Line;
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Panel};
 use ratatui_image::picker::Picker;
 
 const TITLE: &str = "Conversation";
@@ -47,7 +47,7 @@ fn room(app: &App, pal: &Palette) -> Option<Rect> {
         .panels
         .into_iter()
         .find(|(id, _)| *id == PanelId::Conversation)?;
-    Some(frame::panel(pal, area, TITLE, Vec::new(), false).inner(area))
+    Some(Panel::new(TITLE).block(pal, area).inner(area))
 }
 
 /// Cuts the conversation to the panel, which follows the size of the screen.
@@ -121,13 +121,13 @@ pub(super) fn poll(app: &mut App, paths: &Paths, picker: &Picker, overlay: bool)
 }
 
 pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, pal: &Palette) {
-    let block = frame::panel(pal, area, TITLE, Vec::new(), false);
+    let block = Panel::new(TITLE).block(pal, area);
     let inner = block.inner(area);
     screen.render_widget(block, area);
     match &app.preview {
         Some(p) => p.reader.draw(screen, inner, pal, !p.covered),
         None => {
-            let line = Line::from(frame::dim(pal, "No session selected."));
+            let line = Line::from(widgets::dim(pal, "No session selected."));
             screen.render_widget(Paragraph::new(line), inner);
         }
     }
