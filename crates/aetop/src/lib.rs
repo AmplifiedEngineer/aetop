@@ -39,6 +39,7 @@ pub mod limits_source;
 pub mod machine;
 pub mod machine_rows;
 pub mod otlp;
+pub mod overview;
 pub mod period;
 pub mod plan;
 pub mod price_refresh;

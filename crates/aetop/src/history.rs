@@ -6,7 +6,7 @@
 //! file of its own, `history.db`, which the sync and the backups of the usage
 //! store never read.
 
-use crate::conversation::{Conversation, Entry, Speaker};
+use crate::conversation::{Conversation, Entry, Speaker, ToolCall};
 use crate::harness::claude_code::source::{modified_before, read_lines_in};
 use crate::harness::{registry, Harness};
 use crate::run::Paths;
@@ -54,6 +54,33 @@ CREATE TABLE IF NOT EXISTS insights (
     tips TEXT
 );";
 
+/// The tool calls and whether each one failed, without its output.
+const CALLS_SQL: &str = "
+CREATE TABLE tool_calls (
+    session_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    timestamp INTEGER NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, id)
+);
+DELETE FROM files;";
+
+/// Adds the table of the tool calls to an older history. The positions in the
+/// transcripts go, so the next update reads the calls of the days it keeps.
+fn add_calls(conn: &Connection) -> Result<(), crate::util::store::Error> {
+    let has = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'tool_calls')";
+    if conn.query_row(has, [], |r| r.get(0))? {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // Another process may have added it while this one waited.
+    if !tx.query_row(has, [], |r| r.get(0))? {
+        tx.execute_batch(CALLS_SQL)?;
+    }
+    tx.commit()
+}
+
 /// Where the kept conversations are, beside the usage store.
 pub fn path(paths: &Paths) -> PathBuf {
     paths.db.with_file_name(FILE_NAME)
@@ -83,13 +110,22 @@ pub(crate) fn open(db: &Path) -> Result<Connection, String> {
     let conn = Connection::open(db).map_err(|e| e.to_string())?;
     conn.busy_timeout(WRITE_WAIT).map_err(|e| e.to_string())?;
     conn.execute_batch(SCHEMA_SQL).map_err(|e| e.to_string())?;
+    add_calls(&conn).map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+/// Opens the history without a write. The table of the tool calls is missing
+/// until the collector updated an older history once.
+pub(crate) fn open_read_only(db: &Path) -> Result<Connection, String> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
+    conn.busy_timeout(READ_WAIT).map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
 /// What was kept of session `id`, `None` when nothing was.
 pub fn read(db: &Path, id: &str) -> Option<Conversation> {
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    conn.busy_timeout(READ_WAIT).ok()?;
+    let conn = open_read_only(db).ok()?;
     let mut stmt = conn
         .prepare(
             "SELECT agent, timestamp, speaker, text FROM entries
@@ -139,6 +175,12 @@ pub fn update(paths: &Paths, days: u64, now: i64) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     let removed = removed
+        + conn
+            .execute(
+                "DELETE FROM tool_calls WHERE timestamp < ?1 OR ?2 = 0",
+                (since, kept),
+            )
+            .map_err(|e| e.to_string())?
         + conn
             .execute(
                 "DELETE FROM insights WHERE last_message < ?1 OR ?2 = 0",
@@ -211,8 +253,10 @@ fn add(
         return Ok(());
     }
     let mut said = Vec::new();
+    let mut calls = Vec::new();
     let read = read_lines_in(&mut BufReader::new(source), &mut |line| {
         said.extend(harness.said(line));
+        calls.extend(harness.tool_calls(line));
     });
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(err)?;
     {
@@ -235,6 +279,7 @@ fn add(
                 .map_err(err)?;
         }
     }
+    keep_calls(&tx, session, &calls, since).map_err(err)?;
     tx.execute(
         "INSERT OR REPLACE INTO files (path, read_to, since) VALUES (?1, ?2, ?3)",
         (
@@ -245,6 +290,31 @@ fn add(
     )
     .map_err(err)?;
     tx.commit().map_err(err)
+}
+
+fn keep_calls(
+    tx: &Transaction<'_>,
+    session: &str,
+    calls: &[ToolCall],
+    since: i64,
+) -> Result<(), crate::util::store::Error> {
+    let mut made = tx.prepare(
+        "INSERT OR IGNORE INTO tool_calls (session_id, id, tool, timestamp) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    let mut failed =
+        tx.prepare("UPDATE tool_calls SET failed = 1 WHERE session_id = ?1 AND id = ?2")?;
+    for call in calls {
+        match call {
+            ToolCall::Made { id, tool, at } if *at >= since => {
+                made.execute((session, id, tool, at))?;
+            }
+            ToolCall::Made { .. } => {}
+            ToolCall::Failed { id } => {
+                failed.execute((session, id))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Runs [`update`] once a minute on a thread of its own, one at a time, for a

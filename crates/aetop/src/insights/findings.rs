@@ -9,14 +9,14 @@ use super::writer::Said;
 use super::Tip;
 use crate::tui::fmt::fit;
 use crate::tui::session_details::{
-    one_line, parts_of, prompt_tokens, rebuilds, Activity, SessionDetails,
+    one_line, parts_of, prompt_tokens, rebuilds, Activity, Rebuild, SessionDetails,
 };
 use crate::UsageEvent;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 
 /// The context above this size counts as avoidable: a summary fits well under.
-const LARGE_CONTEXT: u64 = 200_000;
+pub(crate) const LARGE_CONTEXT: u64 = 200_000;
 /// About what a new session writes to the cache before its first prompt.
 const FRESH_CONTEXT: f64 = 30_000.0;
 /// The share of failed tool calls that is worth a word.
@@ -49,6 +49,19 @@ struct Request {
     cost_usd: f64,
     messages: usize,
     context: u64,
+}
+
+/// What a new session after each long pause would have saved.
+pub(crate) fn pause_saving(lost: &[Rebuild]) -> f64 {
+    let saved = |context: u64| (1.0 - FRESH_CONTEXT / context.max(1) as f64).max(0.0);
+    lost.iter().map(|r| r.cost_usd * saved(r.context)).sum()
+}
+
+/// What rereading the context above [`LARGE_CONTEXT`] cost.
+pub(crate) fn large_saving(ordered: &[&UsageEvent]) -> f64 {
+    let above = |e: &UsageEvent| 1.0 - LARGE_CONTEXT as f64 / prompt_tokens(e) as f64;
+    let large = ordered.iter().filter(|e| prompt_tokens(e) > LARGE_CONTEXT);
+    large.map(|e| parts_of(e).cache_read * above(e)).sum()
 }
 
 fn requests(ordered: &[&UsageEvent], activity: &Activity) -> Vec<Request> {
@@ -84,8 +97,7 @@ pub(super) fn of(events: &[UsageEvent], activity: &Activity) -> Option<Findings>
 
     let mut lost = rebuilds(&ordered);
     if !lost.is_empty() {
-        let saved = |context: u64| (1.0 - FRESH_CONTEXT / context.max(1) as f64).max(0.0);
-        let saving = lost.iter().map(|r| r.cost_usd * saved(r.context)).sum();
+        let saving = pause_saving(&lost);
         lost.sort_by_key(|r| r.context);
         let longest = lost.iter().map(|r| r.pause).max().unwrap_or(0);
         found.insert(
@@ -106,11 +118,7 @@ pub(super) fn of(events: &[UsageEvent], activity: &Activity) -> Option<Findings>
         .filter(|e| prompt_tokens(e) > LARGE_CONTEXT)
         .collect();
     if !large.is_empty() {
-        let above = |e: &UsageEvent| 1.0 - LARGE_CONTEXT as f64 / prompt_tokens(e) as f64;
-        let saving = large
-            .iter()
-            .map(|e| parts_of(e).cache_read * above(e))
-            .sum();
+        let saving = large_saving(&ordered);
         found.insert(
             LARGE.into(),
             json!({

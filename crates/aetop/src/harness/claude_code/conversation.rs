@@ -5,7 +5,8 @@
 
 use super::source::{parse_iso8601_utc, str_field};
 use crate::conversation::{
-    block, call_line, images_of, text_of, without_blocks, Entry, Mark, Speaker, IMAGE_LABEL,
+    block, call_line, images_of, text_of, without_blocks, Entry, Mark, Speaker, ToolCall,
+    IMAGE_LABEL,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,41 @@ const FAILED: &str = "\"is_error\":true";
 const COMPACTED: &str = "\"compact_boundary\"";
 /// What the raw line of a reply holds, with the token counts of its prompt.
 const REPLY: &str = "\"type\":\"assistant\"";
+
+/// What the raw line of a tool call holds.
+const CALL: &str = "\"tool_use\"";
+
+/// The calls of the main agent, and those that failed.
+pub(super) fn tool_calls(line: &str) -> Vec<ToolCall> {
+    if !line.contains(CALL) && !line.contains(FAILED) {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let sidechain = value.get("isSidechain").and_then(Value::as_bool) == Some(true);
+    let at = parse_iso8601_utc(str_field(&value, "timestamp"));
+    let (Some(at), false) = (at, sidechain) else {
+        return Vec::new();
+    };
+    let parts = value.get("message").and_then(|m| m.get("content"));
+    let parts = parts.and_then(Value::as_array).into_iter().flatten();
+    parts
+        .filter_map(|part| match str_field(part, "type") {
+            "tool_use" => Some(ToolCall::Made {
+                id: str_field(part, "id").to_string(),
+                tool: str_field(part, "name").to_string(),
+                at,
+            }),
+            "tool_result" if part.get("is_error").and_then(Value::as_bool) == Some(true) => {
+                Some(ToolCall::Failed {
+                    id: str_field(part, "tool_use_id").to_string(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
 
 /// The compactions, the failed tool calls and the size of each prompt.
 pub(super) fn marks(line: &str) -> Vec<(String, Mark)> {
