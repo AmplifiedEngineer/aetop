@@ -12,7 +12,7 @@ pub mod telemetry;
 use super::telemetry::TelemetryDecoder;
 use super::{Harness, JoinKey};
 use crate::account::UNKNOWN_ACCOUNT;
-use crate::conversation::Entry;
+use crate::conversation::{Entry, Mark};
 use crate::ingest::{ingest_new, IngestStats};
 use crate::limits::poller::store_first_fresh;
 use crate::limits::source::LimitsSource;
@@ -60,6 +60,14 @@ impl Harness for Codex {
 
     fn said(&self, line: &str) -> Vec<(String, Entry)> {
         conversation::said(line)
+    }
+
+    fn marks(&self, line: &str) -> Vec<(String, Mark)> {
+        conversation::marks(line)
+    }
+
+    fn marks_failures(&self) -> bool {
+        false
     }
 
     fn telemetry(&self) -> Box<dyn TelemetryDecoder> {

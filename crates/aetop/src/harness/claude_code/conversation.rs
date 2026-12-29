@@ -5,7 +5,7 @@
 
 use super::source::{parse_iso8601_utc, str_field};
 use crate::conversation::{
-    block, call_line, images_of, text_of, without_blocks, Entry, Speaker, IMAGE_LABEL,
+    block, call_line, images_of, text_of, without_blocks, Entry, Mark, Speaker, IMAGE_LABEL,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -55,6 +55,63 @@ pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
         .enumerate()
         .map(|(i, entry)| (format!("{uuid}:{i}"), entry))
         .collect()
+}
+
+/// What the raw line of a failed tool call holds.
+const FAILED: &str = "\"is_error\":true";
+/// What the raw line where the context was compacted holds.
+const COMPACTED: &str = "\"compact_boundary\"";
+/// What the raw line of a reply holds, with the token counts of its prompt.
+const REPLY: &str = "\"type\":\"assistant\"";
+
+/// The compactions, the failed tool calls and the size of each prompt.
+pub(super) fn marks(line: &str) -> Vec<(String, Mark)> {
+    if ![FAILED, COMPACTED, REPLY].iter().any(|s| line.contains(s)) {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let uuid = str_field(&value, "uuid");
+    let sidechain = value.get("isSidechain").and_then(Value::as_bool) == Some(true);
+    let Some(at) = parse_iso8601_utc(str_field(&value, "timestamp")) else {
+        return Vec::new();
+    };
+    if uuid.is_empty() || sidechain {
+        return Vec::new();
+    }
+    let message = value.get("message");
+    let mark = match str_field(&value, "type") {
+        "system" if str_field(&value, "subtype") == "compact_boundary" => Mark::Compacted(at),
+        "assistant" => {
+            let usage = message.and_then(|m| m.get("usage"));
+            let tokens = |key: &str| usage.and_then(|u| u.get(key)).and_then(Value::as_u64);
+            let prompt = [
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ]
+            .iter()
+            .filter_map(|key| tokens(key))
+            .sum();
+            Mark::Context(at, prompt)
+        }
+        "user" => {
+            let parts = message.and_then(|m| m.get("content")?.as_array());
+            let failed = parts
+                .into_iter()
+                .flatten()
+                .filter(|p| p.get("is_error").and_then(Value::as_bool) == Some(true))
+                .count();
+            Mark::Failed(failed as u64)
+        }
+        _ => return Vec::new(),
+    };
+    match mark {
+        // A reply Claude Code wrote itself has no prompt.
+        Mark::Context(_, 0) | Mark::Failed(0) => Vec::new(),
+        mark => vec![(uuid.to_string(), mark)],
+    }
 }
 
 fn line_entries(line: &Value, out: &mut Vec<Entry>) {
@@ -151,6 +208,34 @@ mod tests {
             line[key] = value.clone();
         }
         line.to_string()
+    }
+
+    #[test]
+    fn a_line_marks_a_compaction_failed_tools_and_the_size_of_a_prompt() {
+        let usage = json!({
+            "input_tokens": 5, "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 100, "output_tokens": 7,
+        });
+        let reply = json!({ "message": { "usage": usage } });
+        let aside = json!({ "isSidechain": true, "message": { "usage": usage } });
+        let empty = json!({ "message": { "usage": { "input_tokens": 0 } } });
+        let boundary = json!({ "subtype": "compact_boundary" });
+        let results = json!({ "message": { "content": [
+            { "type": "tool_result", "is_error": true },
+            { "type": "tool_result", "is_error": false },
+            { "type": "tool_result", "is_error": true },
+        ] } });
+        let at = parse_iso8601_utc("2026-09-03T01:00:01.000Z").unwrap();
+        let of = |kind: &str, rest: &Value| marks(&line(kind, "u1", 1, rest.clone()));
+        let one = |mark: Mark| vec![("u1".to_string(), mark)];
+
+        assert_eq!(of("assistant", &reply), one(Mark::Context(at, 115)));
+        assert_eq!(of("system", &boundary), one(Mark::Compacted(at)));
+        assert_eq!(of("user", &results), one(Mark::Failed(2)));
+        assert_eq!(of("assistant", &aside), []);
+        assert_eq!(of("assistant", &empty), []);
+        assert_eq!(marks("{\"type\":\"assistant\""), []);
+        assert_eq!(marks("not json"), []);
     }
 
     #[test]

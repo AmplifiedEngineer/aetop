@@ -5,7 +5,7 @@
 //! messages and the calls.
 
 use super::source::{file_session_id, is_rollout};
-use crate::conversation::{call_line, text_of, Entry, Speaker, IMAGE_LABEL};
+use crate::conversation::{call_line, text_of, Entry, Mark, Speaker, IMAGE_LABEL};
 use crate::harness::claude_code::source::{collect_jsonl, parse_iso8601_utc, str_field};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -47,6 +47,24 @@ pub(super) fn said(line: &str) -> Vec<(String, Entry)> {
         out.push((format!("{key}:{i}"), picture));
     }
     out
+}
+
+/// The compactions. The prompt sizes come from the usage rows, since a rollout
+/// holds one agent only.
+pub(super) fn marks(line: &str) -> Vec<(String, Mark)> {
+    if !line.contains("\"compacted\"") {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let time = str_field(&value, "timestamp");
+    match parse_iso8601_utc(time) {
+        Some(at) if str_field(&value, "type") == "compacted" => {
+            vec![(time.to_string(), Mark::Compacted(at))]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The images of a prompt, which Codex keeps as data addresses.
@@ -110,6 +128,21 @@ fn entry(line: &Value) -> Option<Entry> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_compacted_line_marks_a_compaction() {
+        let time = "2026-09-03T01:00:00.000Z";
+        let of = |kind: &str| {
+            marks(
+                &json!({"timestamp": time, "type": kind, "payload": {"was": "compacted"}})
+                    .to_string(),
+            )
+        };
+        let at = parse_iso8601_utc(time).unwrap();
+
+        assert_eq!(of("compacted"), [(time.to_string(), Mark::Compacted(at))]);
+        assert_eq!(of("response_item"), []);
+    }
 
     #[test]
     fn a_rollout_reads_as_what_was_typed_said_and_called() {

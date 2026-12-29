@@ -41,6 +41,7 @@ mod sample;
 pub mod scale;
 #[cfg(test)]
 mod screenshot;
+mod session_charts;
 pub mod session_details;
 pub mod sessions_view;
 #[cfg(test)]

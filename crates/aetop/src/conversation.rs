@@ -34,6 +34,27 @@ pub struct Conversation {
     pub entries: Vec<Entry>,
 }
 
+/// Something a transcript records beside what was said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// The agent replaced its context with a summary at this time.
+    Compacted(i64),
+    /// This many tool calls failed.
+    Failed(u64),
+    /// The prompt tokens of a message of the main agent, at this time.
+    Context(i64, u64),
+}
+
+/// A conversation with its marks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Marked {
+    pub conversation: Conversation,
+    pub marks: Vec<Mark>,
+    /// Whether `marks` can name failed tool calls. The kept copy and some
+    /// harnesses cannot.
+    pub knows_failures: bool,
+}
+
 /// The text of an entry that is an image.
 pub const IMAGE_LABEL: &str = "[image]";
 
@@ -66,12 +87,32 @@ const TELLING: [&str; 10] = [
 /// The conversation of session `id`: from its transcript, else from what the
 /// history kept of it.
 pub fn read(paths: &crate::run::Paths, id: &str) -> Result<Conversation, String> {
-    from_transcript(paths, id)
-        .or_else(|| crate::history::read(&crate::history::path(paths), id))
+    or_kept_copy(from_transcript(paths, id, false), paths, id).map(|m| m.conversation)
+}
+
+/// [`read`] with the marks of the transcript.
+pub fn read_marked(paths: &crate::run::Paths, id: &str) -> Result<Marked, String> {
+    or_kept_copy(from_transcript(paths, id, true), paths, id)
+}
+
+fn or_kept_copy(
+    found: Option<Marked>,
+    paths: &crate::run::Paths,
+    id: &str,
+) -> Result<Marked, String> {
+    found
+        .or_else(|| {
+            let conversation = crate::history::read(&crate::history::path(paths), id)?;
+            Some(Marked {
+                conversation,
+                marks: Vec::new(),
+                knows_failures: false,
+            })
+        })
         .ok_or_else(|| "The transcript is gone, and no copy of it was kept.".to_string())
 }
 
-fn from_transcript(paths: &crate::run::Paths, id: &str) -> Option<Conversation> {
+fn from_transcript(paths: &crate::run::Paths, id: &str, marked: bool) -> Option<Marked> {
     let (agent, harness, path) = crate::harness::registry().into_iter().find_map(|h| {
         let files = h.conversation_files(paths);
         let (_, path) = files.into_iter().find(|(of, _)| of == id)?;
@@ -80,17 +121,30 @@ fn from_transcript(paths: &crate::run::Paths, id: &str) -> Option<Conversation> 
     let mut entries = Vec::new();
     // A resumed session repeats the lines it started from.
     let mut seen = std::collections::HashSet::new();
+    let mut marks = Vec::new();
+    let mut marks_seen = std::collections::HashSet::new();
     read_lines(&path, &mut |line| {
         for (key, entry) in harness.said(line) {
             if seen.insert(key) {
                 entries.push(entry);
             }
         }
+        if marked {
+            for (key, mark) in harness.marks(line) {
+                if marks_seen.insert(key) {
+                    marks.push(mark);
+                }
+            }
+        }
     });
     entries.sort_by_key(|e| e.at);
-    Some(Conversation {
-        agent: agent.to_string(),
-        entries,
+    Some(Marked {
+        conversation: Conversation {
+            agent: agent.to_string(),
+            entries,
+        },
+        marks,
+        knows_failures: harness.marks_failures(),
     })
 }
 
