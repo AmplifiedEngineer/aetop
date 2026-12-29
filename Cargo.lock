@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "aetop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ae-tui",
  "aetop-sync",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "aetop-sync"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "rusqlite",
  "serde_json",
