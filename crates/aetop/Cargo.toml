@@ -19,7 +19,7 @@ name = "aetop"
 path = "src/bin/aetop.rs"
 
 [dependencies]
-ae-tui = { git = "https://github.com/amplifiedengineer/ae-tui", tag = "v0.1.0" }
+aekit = { git = "https://github.com/AmplifiedEngineer/aekit", tag = "v0.2.0" }
 aetop-sync = { path = "../sync" }
 base64 = "=0.22.1"
 clap = { version = "=4.6.10", features = ["derive"] }
