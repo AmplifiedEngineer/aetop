@@ -51,14 +51,16 @@ The sessions of each day, beside the cost of each day. Sort by any column with `
 
 ## Breakdown
 
-Which agent, skill, project or tool the cost comes from.
+Which model, agent, skill, project or tool the cost comes from.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="images/aetop/breakdown-dark.svg"></picture>
 
 - **Health** counts API errors, retries, tool errors and cache hits, with the change from the period before.
-- **Tools** shows the calls, the error rate and the time of each tool.
-- **Agents** and **Skills** show the requests, tokens and cost of each one.
+- **Models** shows the messages, tokens and cost of each model, with the change from the period before.
+- **Skills** and **Agents** show the requests, tokens and cost of each one.
 - **Projects** adds up each repo.
+- **Live sessions** shows what runs right now.
+- **Tools** shows the calls, the error rate and the time of each tool.
 
 Agent and skill costs, error rates and times need telemetry, which `aetop setup` turns on. Without it, you still see how often each one ran.
 
