@@ -2015,7 +2015,7 @@ mod tests {
     fn a_wide_range_moves_the_cursor_one_bar_which_is_several_days() {
         let mut app = charted(Range::LastDays(90), 90);
         let plot = app.plot(Panel::Spend).expect("a chart");
-        let per = plot.geo.per as i64;
+        let per = plot.layout.per() as i64;
         assert!(per > 1, "90 days do not fit one column each at 100 wide");
         app.key(press(KeyCode::Left));
         let first = app.cursor.unwrap();
