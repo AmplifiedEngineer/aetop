@@ -15,12 +15,15 @@ use crate::run::Paths;
 use crate::session_state::{self, Status};
 use crate::util::time::{Clock, SharedClock};
 use std::io::{IsTerminal, Read};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// When set to `1`, a probe such as the `/usage` run is calling, and the hook
 /// must not count it as a session.
 pub const PROBE_VAR: &str = "AETOP_PROBE";
 pub const PROBE_ON: &str = "1";
+/// Marks another program's argv in the hook's arguments, which the hook starts.
+pub const CHAIN_FLAG: &str = "--then";
 /// The key that names the session in Claude Code's hook JSON, then in Codex's
 /// notify JSON.
 const SESSION_KEYS: [&str; 2] = ["session_id", "thread-id"];
@@ -215,6 +218,7 @@ fn read_json(stdin: &mut dyn Read) -> Option<serde_json::Value> {
 /// The hook as `aetop hook <event>` runs it: the real clock, collector and
 /// stdin. A terminal is never read, because it has no end.
 pub fn run_from_command_line(paths: &Paths, event: &str, args: &[String]) {
+    start_chained(args);
     let probing = std::env::var(PROBE_VAR).is_ok_and(|v| v == PROBE_ON);
     Hook::new(
         paths,
@@ -224,6 +228,24 @@ pub fn run_from_command_line(paths: &Paths, event: &str, args: &[String]) {
         probing,
     )
     .run(event, args, &mut stdin_source());
+}
+
+/// Starts the program named after `CHAIN_FLAG` with every argument that follows,
+/// which ends with the JSON Codex adds. Nothing waits for it, so neither
+/// program can delay or fail the other.
+fn start_chained(args: &[String]) {
+    let [flag, program, rest @ ..] = args else {
+        return;
+    };
+    if flag != CHAIN_FLAG {
+        return;
+    }
+    let _ = Command::new(program)
+        .args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 /// Stdin as the hook reads it: empty when it is a terminal.

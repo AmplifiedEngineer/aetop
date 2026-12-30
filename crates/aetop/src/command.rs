@@ -128,8 +128,9 @@ pub enum UsageCommand {
     Hook {
         /// start, prompt, stop, waiting, end or turn
         event: String,
-        /// Codex passes its notify JSON here, as the last argument
-        #[arg(num_args = 0.., allow_hyphen_values = true)]
+        /// Codex passes its notify JSON here, as the last argument. After
+        /// `--then` comes another program to start with the same JSON
+        #[arg(num_args = 0.., allow_hyphen_values = true, trailing_var_arg = true)]
         args: Vec<String>,
     },
     /// Point Claude Code and Codex at AE Agent Budget Dashboard
@@ -140,8 +141,9 @@ pub enum UsageCommand {
     /// can put it back. Without `--harness` it asks which harness to set up.
     /// When a harness already sends its telemetry elsewhere, it asks whether to
     /// overwrite that, and the default is yes. With no telemetry set it adds its own
-    /// without asking. `--keep-telemetry` leaves what is there. It also asks before it
-    /// replaces another program Codex runs at the end of a turn, and the default is no.
+    /// without asking. `--keep-telemetry` leaves what is there. When Codex already runs
+    /// another program at the end of a turn, it asks to keep that program and start it
+    /// from the aetop hook, and the default is yes.
     /// `--yes` takes these defaults.
     ///
     /// Setup also offers a background service that keeps collecting while aetop is

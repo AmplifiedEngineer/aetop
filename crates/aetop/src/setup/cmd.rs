@@ -346,7 +346,7 @@ pub fn change_note(harness_id: &str, own: Option<&str>, overwrite: bool) -> Stri
         Some(own) => format!("keep {own}"),
     };
     let rest = if harness_id == codex::ID {
-        "add the notify program when none is set"
+        "add the notify program and keep the one you have"
     } else {
         "add session hooks"
     };

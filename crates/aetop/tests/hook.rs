@@ -62,3 +62,50 @@ fn an_event_it_does_not_know_exits_zero_and_prints_nothing() {
 
     assert_quiet_success(&out, "unknown event");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_chained_program_gets_every_argument_as_codex_sends_it() {
+    // Arrange
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+    const JSON: &str = r#"{"type":"agent-turn-complete","thread-id":"t1"}"#;
+    let home = scratch_home("chain");
+    let seen = home.join("seen");
+    let partial = home.join("partial");
+    let script = r#"out=$1; tmp=$2; shift 2; printf '%s\n' "$@" > "$tmp"; mv "$tmp" "$out""#;
+
+    // Act
+    let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
+        .args(["hook", "bogus", "--then", "sh", "-c", script, "sh"])
+        .args([&seen, &partial])
+        .args(["--help", "--", "two words", JSON])
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run the binary");
+    let started = std::time::Instant::now();
+    while !seen.exists() && started.elapsed() < PATIENCE {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    // Assert
+    assert_quiet_success(&out, "chain");
+    assert_eq!(
+        std::fs::read_to_string(&seen).expect("the program ran"),
+        format!("--help\n--\ntwo words\n{JSON}\n")
+    );
+}
+
+#[test]
+fn a_chained_program_that_cannot_start_is_no_failure() {
+    let home = scratch_home("chain-missing");
+
+    let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
+        .args(["hook", "bogus", "--then", "aetop-no-such-program", "{}"])
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run the binary");
+
+    assert_quiet_success(&out, "missing program");
+}

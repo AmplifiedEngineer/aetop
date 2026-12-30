@@ -9,6 +9,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::collector::{self, State};
+use crate::hook::CHAIN_FLAG;
 use crate::program;
 use crate::run::Paths;
 use crate::setup::manifest::{Format, Owner, Setup, Target};
@@ -20,8 +21,8 @@ const NOTIFY_KEY: &str = "notify";
 const HOOK_SUBCOMMAND: &str = "hook";
 const TURN_EVENT: &str = "turn";
 const OTEL_KEY: &str = "otel";
-const REPLACE_QUESTION: &str = "Codex already runs another program when a turn ends, and it runs only one. Replace it with AE Agent Budget Dashboard? Uninstall puts it back.";
-const SKIPPED_LINE: &str = "Codex already has a notify program, so AE Agent Budget Dashboard left it and does not see Codex turns. Run `aetop setup --harness codex` to replace it.";
+const CHAIN_QUESTION: &str = "Codex already runs another program when a turn ends, and it runs only one. Keep that program and let AE Agent Budget Dashboard start it after each turn? Uninstall puts the setting back.";
+const UNREADABLE_LINE: &str = "Codex's notify setting is not a list of words, so AE Agent Budget Dashboard left it and does not see Codex turns.";
 const OWN_OTEL: &str = "telemetry settings in [otel]";
 
 pub struct CodexSetup;
@@ -44,20 +45,46 @@ impl HarnessSetup for CodexSetup {
     }
 }
 
-/// Codex's `notify` is the argv of one program, so another program's
-/// cannot be chained: it is replaced only on a yes.
+/// The `notify` value that runs aetop, then the program in `existing`. `None`
+/// when `existing` is not an argv.
+fn chained(ours: &[&str], existing: &Value) -> Option<Value> {
+    let program = existing
+        .as_array()?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()?;
+    if program.is_empty() {
+        return Some(json!(ours));
+    }
+    Some(json!([ours, &[CHAIN_FLAG], &program].concat()))
+}
+
+/// Whether `value` already runs aetop, alone or before another program.
+fn runs_aetop(ours: &[&str], value: &Value) -> bool {
+    value.as_array().is_some_and(|argv| {
+        argv.len() >= ours.len() && ours.iter().zip(argv).all(|(word, arg)| arg == word)
+    })
+}
+
+/// Codex's `notify` is the argv of one program, so another program's argv goes
+/// after aetop's own and the hook starts it.
 fn set_up_notify(ctx: &mut SetupContext<'_, '_>) -> Result<Vec<String>, String> {
     let target = Target::new(CONFIG_FILE, Format::Toml, &[NOTIFY_KEY]);
-    let ours = json!([program::NAME, HOOK_SUBCOMMAND, TURN_EVENT]);
-    let current = ctx.setup.current_value(&target)?;
-    if current.is_some_and(|existing| existing != ours) {
-        match ctx.consent.ask(REPLACE_QUESTION, false) {
-            Some(true) => {}
-            Some(false) => return Ok(Vec::new()),
-            None => return Ok(vec![SKIPPED_LINE.to_string()]),
+    let ours = [program::NAME, HOOK_SUBCOMMAND, TURN_EVENT];
+    let wanted = match ctx.setup.current_value(&target)? {
+        None => json!(ours),
+        Some(existing) if runs_aetop(&ours, &existing) => existing,
+        Some(existing) => {
+            let Some(wanted) = chained(&ours, &existing) else {
+                return Ok(vec![UNREADABLE_LINE.to_string()]);
+            };
+            if ctx.consent.ask(CHAIN_QUESTION, true) == Some(false) {
+                return Ok(Vec::new());
+            }
+            wanted
         }
-    }
-    ctx.setup.apply_value(&target, &ours, Owner::Aetop)?;
+    };
+    ctx.setup.apply_value(&target, &wanted, Owner::Aetop)?;
     Ok(Vec::new())
 }
 
