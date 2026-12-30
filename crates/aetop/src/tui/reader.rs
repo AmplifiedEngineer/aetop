@@ -4,13 +4,14 @@
 //! The reader: the whole conversation of one session in a large window over
 //! the dashboard. It reads the transcript on a thread of its own and changes nothing.
 
-use super::markdown::{self, Kind, Piece};
-use super::pictures::Pictures;
 use super::theme::{Palette, PaletteExt};
 use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{clock, day_of, short_id, weekday};
 use crate::run::Paths;
+use aekit::highlight::{Kind, Piece};
+use aekit::tui::images::{ImageCache, Picker};
+use aekit::tui::markdown::{self, style};
 use aekit::tui::ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use aekit::tui::ratatui::layout::{Rect, Size};
 use aekit::tui::ratatui::style::{Modifier, Style};
@@ -18,8 +19,6 @@ use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::{Paragraph, Wrap};
 use aekit::tui::ratatui::Frame;
 use aekit::tui::widgets::{self, Window};
-use ratatui_image::picker::Picker;
-use ratatui_image::sliced::SlicedImage;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// The column the text starts at, after the time.
@@ -79,7 +78,7 @@ pub(super) struct Reader {
     /// The rows of text on the screen.
     page: usize,
     tools: bool,
-    pictures: Pictures,
+    pictures: ImageCache,
     /// Whether the view stays on the last row.
     follow: bool,
 }
@@ -87,26 +86,6 @@ pub(super) struct Reader {
 /// The columns a window holds on a screen of `area`.
 fn content_width(area: Rect) -> u16 {
     area.width.saturating_sub(Window::COLUMNS + 2 * SIDE)
-}
-
-/// How a piece of a message is drawn. The text keeps the colour of the window.
-fn style(kind: Kind, pal: &Palette) -> Style {
-    let plain = Style::default();
-    let ink = |i| plain.fg(pal.color(i));
-    let bold = Modifier::BOLD;
-    match kind {
-        Kind::Text => plain,
-        Kind::Strong => plain.add_modifier(bold),
-        Kind::Emphasis => plain.add_modifier(Modifier::ITALIC),
-        Kind::Struck => plain.add_modifier(Modifier::CROSSED_OUT),
-        Kind::Heading => ink(pal.title).add_modifier(bold | Modifier::UNDERLINED),
-        Kind::Code => ink(pal.hi),
-        Kind::Keyword => ink(pal.hi).add_modifier(bold),
-        Kind::Str | Kind::Added => ink(pal.live),
-        Kind::Number => ink(pal.warn),
-        Kind::Removed => ink(pal.error),
-        Kind::Quiet | Kind::Comment => ink(pal.inactive),
-    }
 }
 
 fn day_text(at: i64) -> String {
@@ -120,7 +99,7 @@ fn rows(
     agent: &str,
     tools: bool,
     width: usize,
-    pictures: &Pictures,
+    pictures: &ImageCache,
 ) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
     let mut day = None;
@@ -203,7 +182,7 @@ impl Reader {
             top: 0,
             page: 1,
             tools: true,
-            pictures: Pictures::new(picker),
+            pictures: ImageCache::new(picker),
             follow: false,
         };
         reader.start();
@@ -223,7 +202,7 @@ impl Reader {
             top: 0,
             page: 1,
             tools: true,
-            pictures: Pictures::new(Picker::halfblocks()),
+            pictures: ImageCache::new(Picker::halfblocks()),
             follow: false,
         };
         reader.fit_to(area);
@@ -471,7 +450,7 @@ impl Reader {
             let above = i16::try_from(at - self.top).unwrap_or(i16::MAX);
             let y = above.saturating_sub_unsigned(line);
             let x = i16::try_from(INDENT).unwrap_or(0);
-            screen.render_widget(SlicedImage::new(picture, (x, y).into()), area);
+            picture.render_at(area, screen.buffer_mut(), x, y);
         }
     }
 }
@@ -631,6 +610,30 @@ mod tests {
             r.fit_to(area);
             draw(&r, 80, 12);
         }
+    }
+
+    #[test]
+    fn an_image_wider_than_the_pixel_limit_shows_its_text_label() {
+        use base64::Engine;
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::GrayImage::new(8193, 1)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let mut entries = vec![
+            entry(0, Speaker::You, "look"),
+            entry(0, Speaker::You, "[image]"),
+        ];
+        entries[1].image =
+            Some(base64::engine::general_purpose::STANDARD.encode(bytes.into_inner()));
+        let r = reader(entries, Rect::new(0, 0, 80, 12));
+
+        let screen = draw(&r, 80, 12);
+
+        assert!(screen.contains("[image]"), "{screen}");
+        assert!(
+            !screen.contains('\u{2580}') && !screen.contains('\u{2584}'),
+            "{screen}"
+        );
     }
 
     #[test]
