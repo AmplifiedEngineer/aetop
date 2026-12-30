@@ -5,16 +5,18 @@ SPDX-License-Identifier: Apache-2.0
 
 # Releasing aetop
 
-Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the tag until `release-gate` passed on that commit. That check needs every `ci` job, on Linux and macOS. Nothing else releases aetop, and a person does only two things: set the version, then push the tag.
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the tag until `release-gate` passed on that commit. That check needs every `ci` job, including the all-OS tests and the build. Nothing else releases aetop, and a person does only two things: set the version, then push the tag.
+
+## How a release is made
+
+`ci.yml` builds the release files, and a tag only publishes them. On a push to `main`, the `candidate` job checks whether `v<version>` of `Cargo.toml` has a published release. If not, the commit is a release candidate: the tests run on every OS and `build` makes four archives, `aetop-X.Y.Z-<target>.tar.gz`, one for each of `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`. The shared `rust-build.yml` workflow attests each archive. A pull request runs Linux only.
 
 ## What a tag does
 
-1. `draft` checks that the tag matches the version in `Cargo.toml` and that the tagged commit is on the default branch, then opens a draft release. While the repository is private, `draft` is skipped, so nothing is drafted, built or published, and the jobs after it are skipped too.
-2. `build` builds three targets, ad-hoc signs the macOS binaries, packs `aetop-X.Y.Z-<target>.tar.gz` and attests it. The targets are `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-musl`.
-3. `publish` checks every archive against its attestation, writes and attests `SHA256SUMS`, and publishes the release as the latest.
-4. `verify` downloads the published release on Linux, and also on macOS when the repository variable `VERIFY_MACOS` is `true`. The variable is unset, because a wait for a macOS runner delays the next two steps. `verify` checks the checksums and attestations, runs `install.sh` into a temporary folder and runs `aetop --version`.
-5. `homebrew` starts the tap workflow and waits until `Formula/aetop.rb` points at the release. It is skipped while the repository is private, because the tap cannot read a private repository's releases.
-6. `nix` starts the `release` workflow of `amplifiedengineer/nix` and waits until `aetop.json` there carries the release. It runs beside `homebrew` and is skipped in the same case.
+1. `release` finds the successful `ci` run of the tagged commit, downloads its archives and checks each attestation and the version of the Linux binary. It adds `SHA256SUMS`, drafts the release, attests the files again so the signer is `release.yml`, and publishes the release as the latest. Nothing is compiled. `install.sh` checks that signer. While the repository is private, `release` is skipped, and so are the jobs after it.
+2. `verify` downloads the published release on Linux, runs `install.sh` into a temporary folder with `AETOP_REQUIRE_ATTESTATION=1` and runs `aetop --version`.
+3. `prepare` writes the new `Formula/aetop.rb` with the script of `homebrew-tap` and the new `aetop.json` with the script of `nix`. It holds no secret.
+4. `packages` runs in the `cicd` environment, gets an app token for each repo and opens a pull request there with auto-merge on. It does not wait for the merge. Check later that both pull requests merged.
 
 A published release is never built or uploaded again, and a tag is never moved.
 
@@ -22,25 +24,24 @@ A published release is never built or uploaded again, and a tag is never moved.
 
 - A ruleset protects `v*` tags, so nobody can move or delete one.
 - The `Release needs green CI` tag ruleset requires `release-gate` and has no bypass.
-- The organization secrets `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` are shared with this repository. The app is installed on `homebrew-tap` and `nix` with `actions: write` and `contents: read`. Without the secrets `homebrew` and `nix` stop with a notice.
+- The organization secrets `BOT_APP_CLIENT_ID` and `BOT_APP_PRIVATE_KEY` are shared with this repository through the `cicd` environment. The app is installed on `homebrew-tap` and `nix` with `contents: write` and `pull_requests: write`.
+- The Homebrew formula and the Nix file still list three targets. Intel Macs get an archive from the release, but not yet a package.
 
 ## Cut a release
 
 1. Open a pull request that sets `version` in `[workspace.package]` of `Cargo.toml` and updates `Cargo.lock`. Merge it.
-2. Wait until `release-gate` on the merge commit is green. If a job failed, fix it or rerun it first.
+2. Wait until `release-gate` on the merge commit is green, with the `build` job done. If a job failed, fix it or rerun it first.
 3. Tag the merge commit and push the tag. `Reference update failed` or a rejected push means `release-gate` is missing, still running or red:
 
    ```bash
    git switch main && git pull --ff-only
-   git tag -s vX.Y.Z -m "aetop X.Y.Z"
+   git tag -s vX.Y.Z -m vX.Y.Z
    git push origin vX.Y.Z
    ```
 
-4. Watch the run. When `verify` is green, the release is installable. When `homebrew` is green, so is `brew install amplifiedengineer/tap/aetop`. When `nix` is green, so is `nix profile install github:amplifiedengineer/nix#aetop`.
+4. Watch the run. When `verify` is green, the release is installable. When the pull requests of `packages` merge, `brew install amplifiedengineer/tap/aetop` and `nix profile install github:amplifiedengineer/nix#aetop` follow.
 
-To rehearse on a fork, push the default branch and then the tag to the fork. A fork has no tag ruleset, so check its `ci` run yourself. The run uses the fork's repository for the release, the attestations and the `install.sh` check. `homebrew` and `nix` have no secrets there, and stop.
-
-A run that failed before `publish` leaves a draft release. Run the failed jobs again: the draft is reused. If the code must change, delete the draft and ship the next patch tag, since the tag itself is never moved.
+A run that failed before the release was published leaves nothing public, or a draft that the next run reuses. If the artifacts of the `ci` run expired (they last 90 days), release a new version, because GitHub does not rerun old runs. If the code must change, ship the next patch tag, since the tag itself is never moved.
 
 ## A bad release
 
