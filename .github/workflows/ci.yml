@@ -63,6 +63,7 @@ jobs:
         id: candidate
         uses: AmplifiedEngineer/workflows/ci/candidate@v1
 
+  # Runs fmt, deny, secrets, license and zizmor.
   fast-checks:
     name: fast checks
     permissions:
@@ -120,18 +121,12 @@ jobs:
           node --test scripts/install.test.mjs
           node --test scripts/codex-otlp/capture.test.mjs
 
-  zizmor:
-    name: zizmor
-    permissions:
-      contents: read
-    uses: AmplifiedEngineer/workflows/.github/workflows/zizmor.yml@v1
-
   # Both gates need always(): a failed job would skip them, and GitHub counts a skipped check as
   # passed.
   pr-gate:
     name: pr-gate
     if: always()
-    needs: [changes, fast-checks, test, docs, zizmor]
+    needs: [changes, fast-checks, test, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -146,7 +141,7 @@ jobs:
   release-gate:
     name: ${{ github.ref == 'refs/heads/main' && 'release-gate' || 'release-gate (preview)' }}
     if: always()
-    needs: [changes, candidate, fast-checks, test, docs, zizmor, build]
+    needs: [changes, candidate, fast-checks, test, docs, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
