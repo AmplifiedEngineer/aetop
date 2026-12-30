@@ -83,8 +83,10 @@ pub(super) fn lines(
         "Insights",
         Style::default().add_modifier(Modifier::BOLD),
     )];
-    heading.extend(widgets::dim(pal, format!("  by {}", insights.by)));
     let written = format!("written {} ago", age(now - insights.at));
+    let room = width.saturating_sub(heading[0].width() + written.len() + 1);
+    let by = fit(&format!("  by {}", insights.by), room);
+    heading.extend(widgets::dim(pal, by));
     let mut out = vec![ends(heading, widgets::dim(pal, written).remove(0), width)];
     for tip in &insights.tips {
         let tip = tip_lines(tip, width, pal);
