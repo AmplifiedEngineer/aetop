@@ -4,16 +4,13 @@
 //! The small generic helpers the tool needs: the clock, private file writes,
 //! and a bounded `git` call.
 
-#[cfg(any(unix, test))]
 use std::time::Duration;
 
 /// How often [`within`] checks its condition.
-#[cfg(any(unix, test))]
 const POLL: Duration = Duration::from_millis(50);
 
 /// Polls `done` every `POLL` until `bound`, checking it before the deadline so
 /// a condition met on the last poll still counts.
-#[cfg(any(unix, test))]
 pub(crate) fn within(bound: Duration, mut done: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + bound;
     loop {

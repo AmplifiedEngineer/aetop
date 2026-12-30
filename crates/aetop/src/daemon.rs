@@ -305,7 +305,6 @@ impl Stamp {
 }
 
 /// The stamp window a starter uses: `SPAWN_WINDOW`, or the test override.
-#[cfg(any(unix, test))]
 fn spawn_window() -> Duration {
     test_var(STAMP_SECS_VAR)
         .and_then(|v| v.parse().ok())
@@ -315,7 +314,6 @@ fn spawn_window() -> Duration {
 /// Takes the right to spawn now. False while a stamp is fresh, or while
 /// another starter is deciding: the exclusive `try_lock` on the stamp file
 /// makes the check and the rewrite one step, so concurrent starters spawn once.
-#[cfg(any(unix, test))]
 fn take_stamp(paths: &Paths, window: Duration, now: i64) -> bool {
     let Ok(file) = open_private(&stamp_path(paths)) else {
         return false;
@@ -373,8 +371,6 @@ pub enum Ensured {
     /// None runs and none was started: the stamp holds spawns off, the old
     /// one did not stop in time, or the new one did not come up in `wait`.
     Down,
-    /// This platform has no daemon support.
-    NotSupported,
 }
 
 /// How hard `ensure` tries.
@@ -406,42 +402,25 @@ pub enum Stopped {
     Unavailable,
 }
 
-#[cfg(unix)]
-pub use unix::{
-    ensure_with, stop_with, Connector, Deps, ProcessCheck, RealProcess, RealSpawner, Spawner,
-    TcpConnector,
+pub use starter::{
+    ensure_with, spawn_detached, stop_with, Connector, Deps, ProcessCheck, RealProcess,
+    RealSpawner, Spawner, TcpConnector,
 };
 
 /// Makes sure a collector at this version runs. Never panics.
-#[cfg(unix)]
 pub fn ensure(paths: &Paths, exe: &Path, opts: EnsureOpts) -> Ensured {
     ensure_with(paths, exe, opts, &Deps::real())
 }
 
-#[cfg(not(unix))]
-pub fn ensure(_paths: &Paths, _exe: &Path, _opts: EnsureOpts) -> Ensured {
-    Ensured::NotSupported
-}
-
 /// Stops the collector that holds the lock, waiting up to `budget`; with
 /// `may_kill`, a holder that ignores the request is killed after the checks.
-#[cfg(unix)]
 pub fn stop(paths: &Paths, budget: Duration, may_kill: bool) -> Stopped {
     stop_with(paths, budget, may_kill, &Deps::real())
 }
 
-#[cfg(not(unix))]
-pub fn stop(paths: &Paths, _budget: Duration, _may_kill: bool) -> Stopped {
-    // Nothing can signal a holder here, so a held lock is reported, not hidden.
-    match lock_state(paths) {
-        LockState::Free => Stopped::NotRunning,
-        LockState::Held(_) => Stopped::StillRunning,
-        LockState::Unavailable => Stopped::Unavailable,
-    }
-}
-
-#[cfg(unix)]
-mod unix {
+/// How a starter finds, starts and stops a collector process. The few calls
+/// that differ by OS are marked with `cfg`.
+mod starter {
     use super::{
         lock_state, spawn_window, take_stamp, EnsureOpts, Ensured, LockState, Paths, Stopped,
         TEST_VARS,
@@ -450,7 +429,22 @@ mod unix {
     use crate::collector::{pid_alive, probe_stream, read_state, state_path, Probe, State};
     use crate::receiver::SHUTDOWN_PATH;
     use crate::util::within;
-    use rustix::process::{Pid, Signal};
+    #[cfg(unix)]
+    use rustix::process::Pid;
+    #[cfg(unix)]
+    use rustix::process::Signal;
+
+    /// The signals a starter sends. Windows has no signals: `KILL` ends the
+    /// process and `TERM` asks nothing.
+    #[cfg(not(unix))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Signal(bool);
+
+    #[cfg(not(unix))]
+    impl Signal {
+        pub const KILL: Signal = Signal(true);
+        pub const TERM: Signal = Signal(false);
+    }
     use std::io::Write;
     use std::net::{Ipv4Addr, SocketAddr, TcpStream};
     use std::path::{Path, PathBuf};
@@ -462,7 +456,14 @@ mod unix {
     /// the collector listens on this host.
     const CONNECT_DEADLINE: Duration = Duration::from_millis(300);
     /// The executable file name of a collector.
+    #[cfg(not(windows))]
     const EXE_NAME: &str = "aetop";
+    #[cfg(windows)]
+    const EXE_NAME: &str = "aetop.exe";
+    /// Windows creation flags: no console, and a process group of its own,
+    /// so the collector outlives the hook that starts it.
+    #[cfg(windows)]
+    const DETACHED: u32 = 0x0000_0008 | 0x0000_0200;
     /// Linux appends this to `/proc/<pid>/exe` once the binary is replaced,
     /// which an upgrade does under a running collector.
     #[cfg(target_os = "linux")]
@@ -518,12 +519,25 @@ mod unix {
     pub trait ProcessCheck: Sync {
         fn is_aetop(&self, pid: u32) -> bool;
 
+        #[cfg(unix)]
         fn signal(&self, pid: u32, signal: Signal) -> bool {
             // `Pid` rejects 0 and negative ids, which `kill` would take as groups.
             i32::try_from(pid)
                 .ok()
                 .and_then(Pid::from_raw)
                 .is_some_and(|pid| rustix::process::kill_process(pid, signal).is_ok())
+        }
+
+        #[cfg(not(unix))]
+        fn signal(&self, pid: u32, signal: Signal) -> bool {
+            signal == Signal::KILL
+                && std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/F"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
         }
     }
 
@@ -584,7 +598,12 @@ mod unix {
         std::fs::read_link(format!("/proc/{pid}/exe")).ok()
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    fn exe_path(pid: u32) -> Option<PathBuf> {
+        crate::collector::image_name(pid).map(PathBuf::from)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     fn exe_path(_pid: u32) -> Option<PathBuf> {
         None
     }
@@ -605,10 +624,17 @@ mod unix {
 
     impl Spawner for RealSpawner {
         fn spawn(&self, exe: &Path, paths: &Paths) -> std::io::Result<()> {
-            let mut cmd = collector_command(exe, paths)?;
-            // Not waited on: it outlives this process on purpose.
-            spawn_retrying(&mut cmd).map(drop)
+            spawn_detached(exe, paths, &[])
         }
+    }
+
+    /// Starts `exe collect` with the `collect` options in `options` as a
+    /// detached collector and does not wait for it: it outlives this process
+    /// on purpose.
+    pub fn spawn_detached(exe: &Path, paths: &Paths, options: &[&str]) -> std::io::Result<()> {
+        let mut cmd = collector_command(exe, paths)?;
+        cmd.args(options);
+        spawn_retrying(&mut cmd).map(drop)
     }
 
     /// The detached collector command: no terminal, stderr appended to
@@ -618,12 +644,12 @@ mod unix {
         exe: &Path,
         paths: &Paths,
     ) -> std::io::Result<std::process::Command> {
-        use std::os::unix::process::CommandExt;
         let state = state_path(paths);
         let dir = state.parent().unwrap_or_else(|| Path::new("."));
         let log = {
             let mut options = std::fs::OpenOptions::new();
             options.create(true).append(true);
+            #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, super::LOCK_MODE);
             let path = dir.join(LOG_FILE);
             let too_big = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG_BYTES);
@@ -642,7 +668,10 @@ mod unix {
         for var in TEST_VARS.into_iter().chain(SESSION_VARS) {
             cmd.env_remove(var);
         }
-        cmd.process_group(0);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, DETACHED);
         Ok(cmd)
     }
 
@@ -841,6 +870,7 @@ mod tests {
         within(UNLOCK_BOUND, || lock_state(p) == LockState::Free)
     }
 
+    #[cfg(unix)]
     /// A stamp taken at `at`, written without the stamp's lock: a lock held
     /// here could outlive this call in a child another test spawns, and then
     /// the starter under test would find the stamp busy.
@@ -1297,7 +1327,7 @@ mod tests {
                     .stdout(Stdio::null())
                     .stderr(Stdio::null());
                 // A just-copied binary can report ETXTBSY for a moment.
-                let child = unix::spawn_retrying(&mut cmd).unwrap();
+                let child = starter::spawn_retrying(&mut cmd).unwrap();
                 let me = Self(child);
                 let pid = me.pid();
                 let up = within(START_BOUND, || match mode {
@@ -1705,7 +1735,7 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
 
-            let mut cmd = unix::collector_command(&script, &p).unwrap();
+            let mut cmd = starter::collector_command(&script, &p).unwrap();
             let removed: Vec<_> = cmd
                 .get_envs()
                 .filter(|(_, v)| v.is_none())

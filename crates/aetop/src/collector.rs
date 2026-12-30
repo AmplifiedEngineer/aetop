@@ -106,7 +106,28 @@ pub(super) fn pid_alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(super) fn pid_alive(pid: u32) -> bool {
+    image_name(pid).is_some()
+}
+
+/// The executable file name of a running process, from `tasklist`, which
+/// prints `"<name>","<pid>",...` for a match and a note without quotes for none.
+#[cfg(windows)]
+pub(crate) fn image_name(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut fields = text.trim().strip_prefix('"')?.split("\",\"");
+    let name = fields.next()?.to_string();
+    (fields.next()? == pid.to_string()).then_some(name)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(super) fn pid_alive(_pid: u32) -> bool {
     false
 }
