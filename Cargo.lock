@@ -19,8 +19,13 @@ name = "aekit"
 version = "0.3.0"
 source = "git+https://github.com/AmplifiedEngineer/aekit?tag=v0.3.0#3b8c61362683ac719f4d11f9948818d615e1ea07"
 dependencies = [
+ "base64 0.22.1",
+ "image",
+ "mermaid-text",
+ "pulldown-cmark",
  "ratatui",
  "ratatui-core",
+ "ratatui-image",
  "ratatui-widgets",
 ]
 
@@ -34,9 +39,6 @@ dependencies = [
  "clap",
  "image",
  "jiff",
- "mermaid-text",
- "pulldown-cmark",
- "ratatui-image",
  "rustix 1.1.6",
  "serde",
  "serde_json",
