@@ -7,8 +7,9 @@
 use super::app::App;
 use super::data::Data;
 use super::fmt::{fit, money, percent};
-use super::frame;
-use super::panels::{col, cost_cell, empty, fg, head, num, table, METER, METER_THIN, SORTED};
+use super::panels::{
+    col, cost_cell, empty, fg, framed, head, num, table, METER, METER_THIN, SORTED,
+};
 use super::session_details::day_and_time;
 use super::session_insights::wrapped;
 use super::sort::{top_prompt_rows, top_session_rows, Panel, Sort};
@@ -21,6 +22,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::{Block, Cell, Paragraph, Row, Table};
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets;
 
 const READING: &str = "Reading the sessions...";
 const NO_HISTORY: &str =
@@ -34,8 +36,8 @@ const ADVICE_ROWS: usize = 3;
 
 fn block(area: Rect, title: &str, data: &Data, focused: bool, pal: &Palette) -> Block<'static> {
     let notes = [data.range.label().to_string(), "this machine".to_string()];
-    let notes = notes.map(|note| frame::dim(pal, note)).to_vec();
-    frame::panel(pal, area, title, notes, focused)
+    let notes = notes.map(|note| widgets::dim(pal, note)).to_vec();
+    framed(pal, area, title, notes, focused)
 }
 
 /// The overview, or the line that says why there is none.
@@ -80,7 +82,10 @@ fn cause_lines(
         ]),
     ];
     let rows = wrapped(advice, width, ADVICE_ROWS);
-    out.extend(rows.into_iter().map(|row| Line::from(frame::dim(pal, row))));
+    out.extend(
+        rows.into_iter()
+            .map(|row| Line::from(widgets::dim(pal, row))),
+    );
     out
 }
 
@@ -100,7 +105,7 @@ pub(super) fn savings(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal
     let live = fg(pal, pal.live).add_modifier(Modifier::BOLD);
     let share = percent(avoidable / overview.cost_usd);
     let mut total = vec![Span::styled(money(avoidable), live)];
-    total.extend(frame::dim(
+    total.extend(widgets::dim(
         pal,
         format!(" of {}, {share}", money(overview.cost_usd)),
     ));

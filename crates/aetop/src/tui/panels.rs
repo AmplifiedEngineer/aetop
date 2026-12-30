@@ -284,7 +284,7 @@ pub(super) fn meter(pal: &Palette, ink: Ink, fraction: f64, width: usize) -> Cel
 }
 
 /// A panel frame with its notes, focused when `focused`.
-fn framed(
+pub(super) fn framed(
     pal: &Palette,
     area: Rect,
     title: &str,
