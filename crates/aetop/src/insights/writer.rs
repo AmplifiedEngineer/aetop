@@ -31,6 +31,10 @@ const EFFORT: &str = "low";
 const REASON_TEXT: usize = 160;
 const HAIKU: &str = "haiku";
 const LUNA: &str = "gpt-6-luna";
+/// What `codex` says when the plan has no usage left.
+const CODEX_LIMIT: &str = "hit your usage limit";
+/// Follows the name of a model that answered in place of `codex` at its limit.
+const LIMIT_NOTE: &str = " (Codex limit reached)";
 /// Hooks and telemetry are off, so the run never counts as a session.
 const CLAUDE_SETTINGS: &str =
     r#"{"disableAllHooks":true,"env":{"CLAUDE_CODE_ENABLE_TELEMETRY":"0"}}"#;
@@ -93,11 +97,15 @@ pub(super) fn ask_first<R: CommandRunner>(
     writers: &[Writer],
     runner: &R,
     packet: &str,
-) -> Result<(Vec<Said>, &'static str), String> {
-    let mut failed = Vec::new();
+) -> Result<(Vec<Said>, String), String> {
+    let mut failed: Vec<String> = Vec::new();
     for writer in writers {
         match writer.ask(runner, packet) {
-            Ok(tips) => return Ok((tips, writer.name())),
+            Ok(tips) => {
+                let limited = failed.iter().any(|why| why.contains(CODEX_LIMIT));
+                let note = if limited { LIMIT_NOTE } else { "" };
+                return Ok((tips, format!("{}{note}", writer.name())));
+            }
             Err(why) => failed.push(why),
         }
     }
@@ -227,7 +235,11 @@ impl Writer {
         match reply {
             Some(reply) if output.success => Ok(reply.tips),
             _ => {
-                let why = reason(&output.stdout).map_or_else(String::new, |r| format!(": {r}"));
+                let said = match self.agent {
+                    Agent::Claude => claude_reason(&output.stdout),
+                    Agent::Codex | Agent::PlainCodex => codex_reason(&output.stdout),
+                };
+                let why = said.map_or_else(String::new, |r| format!(": {r}"));
                 Err(format!("{} gave no answer{why}", self.name()))
             }
         }
@@ -252,11 +264,21 @@ impl Writer {
 }
 
 /// Why `claude` could not answer, in its own words.
-fn reason(stdout: &str) -> Option<String> {
+fn claude_reason(stdout: &str) -> Option<String> {
     let said: Value = serde_json::from_str(stdout).ok()?;
     let failed = said.get("is_error")?.as_bool()?;
     let text = said.get("result")?.as_str()?;
     failed.then(|| fit(&one_line(text), REASON_TEXT))
+}
+
+/// Why `codex` could not answer, in its own words, from the event lines of
+/// `codex exec --json`.
+fn codex_reason(stdout: &str) -> Option<String> {
+    stdout.lines().find_map(|line| {
+        let event: Value = serde_json::from_str(line).ok()?;
+        let text = event.get("error")?.get("message")?.as_str()?;
+        Some(fit(&one_line(text), REASON_TEXT))
+    })
 }
 
 fn claude_reply(stdout: &str) -> Option<Reply> {
@@ -286,10 +308,14 @@ mod tests {
         let failed = r#"{"is_error":true,"result":"Not logged in\nPlease run /login"}"#;
 
         assert_eq!(
-            reason(failed).as_deref(),
+            claude_reason(failed).as_deref(),
             Some("Not logged in Please run /login")
         );
-        assert_eq!(reason(r#"{"is_error":false,"result":"ok"}"#), None);
-        assert_eq!(reason("not json"), None);
+        assert_eq!(claude_reason(r#"{"is_error":false,"result":"ok"}"#), None);
+        assert_eq!(claude_reason("not json"), None);
+
+        let failed = "{\"type\":\"turn.started\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"No\\nplan\"}}";
+        assert_eq!(codex_reason(failed).as_deref(), Some("No plan"));
+        assert_eq!(codex_reason("not json"), None);
     }
 }

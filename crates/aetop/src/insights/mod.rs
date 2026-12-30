@@ -85,7 +85,7 @@ fn update<R: CommandRunner>(
         let (answer, by) = writer::ask_first(&writers, runner, &found.packet.to_string())?;
         let insights = Insights {
             at: now(),
-            by: by.to_string(),
+            by,
             tips: found.tips(answer),
         };
         store::save(paths, &id, &insights)?;
@@ -322,6 +322,37 @@ mod tests {
         }
         let (why, _) = written_by(&["claude"], false, false);
         assert!(why.contains("Not logged in"), "{why}");
+    }
+
+    #[test]
+    fn the_name_says_when_codex_was_at_its_limit() {
+        /// `codex` at its usage limit, and a `claude` that answers.
+        struct CodexAtLimit;
+
+        impl CommandRunner for CodexAtLimit {
+            fn run(&self, spec: &CommandSpec) -> Result<Output, RunError> {
+                let claude = spec.program.ends_with("claude");
+                let said = if claude {
+                    serde_json::json!({"structured_output": {"tips": one_tip()}})
+                } else {
+                    let why = "You\u{2019}ve hit your usage limit. Try again at 1:14 PM.";
+                    serde_json::json!({"type": "turn.failed", "error": {"message": why}})
+                };
+                Ok(Output {
+                    success: claude,
+                    stdout: said.to_string(),
+                })
+            }
+        }
+        // Arrange
+        let m = Machine::with("insights-limit", &["codex", "claude"], MIN_MESSAGES);
+
+        // Act
+        update(&m.paths, &CodexAtLimit, m.bin.as_os_str(), || NOW).unwrap();
+
+        // Assert
+        let by = read(&m.paths, "one").unwrap().by;
+        assert_eq!(by, "Haiku (Codex limit reached)");
     }
 
     #[test]
