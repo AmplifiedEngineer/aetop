@@ -32,13 +32,13 @@ It puts back each value setup changed, removes the files setup created, and dele
 
 ## Background service
 
-The service keeps `aetop collect` running, so your data is current when you open the dashboard. It is on by default. It starts at login, and restarts 30 seconds after it stops.
+The service keeps `aetop collect` running, so your data is current when you open the dashboard. It is on by default. It starts at login. On macOS and Linux it restarts 30 seconds after it stops. On Windows it does not restart, and the session hooks start a collector when none runs.
 
-| | macOS | Linux |
-| --- | --- | --- |
-| Kind | launchd agent | systemd user unit |
-| File | `~/Library/LaunchAgents/com.amplifiedengineer.aetop.plist` | `~/.config/systemd/user/aetop.service` |
-| Log | `~/.ae/aetop/collector.log` | the user journal |
+| | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Kind | launchd agent | systemd user unit | a value in the user's `Run` registry key, no admin rights needed |
+| File | `~/Library/LaunchAgents/com.amplifiedengineer.aetop.plist` | `~/.config/systemd/user/aetop.service` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\aetop` |
+| Log | `~/.ae/aetop/collector.log` | the user journal | `~/.ae/aetop/collector.log` |
 
 - **If `claude` moves:** run `aetop setup` again. The service keeps the PATH of the terminal that ran setup, and it needs `claude` to read the plan limits.
 - **If a session already runs a collector:** the service waits for it to stop, then takes over.

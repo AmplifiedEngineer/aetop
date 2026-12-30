@@ -23,7 +23,9 @@
 #   aarch64-apple-darwin        macos-latest, native
 #   x86_64-unknown-linux-musl   ubuntu-latest, native musl-gcc and rust-lld
 #   aarch64-unknown-linux-musl  ubuntu-24.04-arm, native musl-gcc and rust-lld
-# Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary.
+#   x86_64-pc-windows-msvc      windows-latest, native
+# Each target gives aetop-X.Y.Z-<target>.tar.gz with the single aetop binary,
+# and Windows gives aetop-X.Y.Z-<target>.zip with aetop.exe.
 #
 # rusqlite's `bundled` feature compiles SQLite's C source and needs a real C
 # compiler, which is why both musl legs install musl-tools and still link
@@ -50,6 +52,7 @@ env:
     aarch64-apple-darwin
     x86_64-unknown-linux-musl
     aarch64-unknown-linux-musl
+    x86_64-pc-windows-msvc
   # The workflow that follows a release, in the Homebrew tap and in the Nix flake.
   DOWNSTREAM_WORKFLOW: release.yml
 
@@ -126,6 +129,8 @@ jobs:
             os: ubuntu-24.04-arm
             linker: rust-lld
             cc: musl-gcc
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -217,12 +222,22 @@ jobs:
         run: |
           set -euo pipefail
           dir="target/$TARGET/release"
+          exe="$BIN"
+          if [ "$RUNNER_OS" = Windows ]; then exe="$BIN.exe"; fi
           # The binary must run and report the version before anything is
           # uploaded.
-          out="$("$dir/$BIN" --version)"
+          out="$("$dir/$exe" --version)"
           [ "$out" = "$BIN $VERSION" ] \
             || { echo "::error::$BIN --version says '$out', not '$BIN $VERSION'." >&2; exit 1; }
           mkdir -p dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            archive="dist/$BIN-$VERSION-$TARGET.zip"
+            7z a -tzip "$archive" "./$dir/$exe" >/dev/null
+            [ "$(7z l -ba -slt "$archive" | sed -n 's/^Path = //p')" = "$exe" ] \
+              || { echo "::error::$archive does not hold $exe alone." >&2; exit 1; }
+            cd dist && sha256sum ./*
+            exit 0
+          fi
           # bsdtar on macOS adds a ._name AppleDouble entry for a file with
           # extended attributes, which the installer refuses. Keep it out.
           export COPYFILE_DISABLE=1
@@ -300,8 +315,10 @@ jobs:
           read -ra targets <<<"$TARGETS"
           expected="${#targets[@]}"
           for t in "${targets[@]}"; do
-            [ -f "$BIN-$VERSION-$t.tar.gz" ] \
-              || { echo "::error::$BIN-$VERSION-$t.tar.gz is missing. Refusing to publish a partial release." >&2; exit 1; }
+            ext=tar.gz
+            case "$t" in *-windows-*) ext=zip ;; esac
+            [ -f "$BIN-$VERSION-$t.$ext" ] \
+              || { echo "::error::$BIN-$VERSION-$t.$ext is missing. Refusing to publish a partial release." >&2; exit 1; }
           done
           count="$(find . -type f | wc -l | tr -d ' ')"
           if [ "$count" -ne "$expected" ]; then

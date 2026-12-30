@@ -197,6 +197,31 @@ pub fn run(
             port,
             idle_seconds,
             wait,
+            detach: true,
+        }) => {
+            let port = port.map(|p| p.to_string());
+            let idle = idle_seconds.map(|s| s.to_string());
+            let mut options: Vec<&str> = Vec::new();
+            if let Some(port) = &port {
+                options.extend(["--port", port]);
+            }
+            if let Some(idle) = &idle {
+                options.extend(["--idle-seconds", idle]);
+            }
+            if wait {
+                options.push("--wait");
+            }
+            let exe =
+                std::env::current_exe().map_err(|e| format!("failed to find this program: {e}"))?;
+            super::daemon::spawn_detached(&exe, paths, &options)
+                .map(|()| String::new())
+                .map_err(|e| format!("failed to start the collector: {e}"))
+        }
+        Some(UsageCommand::Collect {
+            port,
+            idle_seconds,
+            wait,
+            detach: false,
         }) => {
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             if wait {
@@ -485,11 +510,15 @@ mod tests {
         std::fs::hard_link(&p.db, &link).unwrap();
         let err = on(&link).unwrap_err();
         assert!(err.contains("names the live usage database"), "{err}");
-        let sym = copy.with_file_name("sym.db");
-        std::os::unix::fs::symlink(&p.db, &sym).unwrap();
-        assert!(on(&sym).is_err());
+        #[cfg(unix)]
+        {
+            let sym = copy.with_file_name("sym.db");
+            std::os::unix::fs::symlink(&p.db, &sym).unwrap();
+            assert!(on(&sym).is_err());
+        }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_confirmed_move_on_a_copy_leaves_the_live_database_and_its_folder_alone() {
         use std::os::unix::fs::PermissionsExt;
