@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
 // Dev tool, not shipped. Copies a capture folder into the fixtures folder with
 // private values replaced, or checks that none are left.
 //   scrub.mjs <capture-dir> <fixtures-dir> [--account-id X] [--org-id Y] [--literal kind=value]...
