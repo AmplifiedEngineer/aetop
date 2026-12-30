@@ -848,7 +848,7 @@ fn telemetry_note(data: &Data) -> String {
 }
 
 /// The Tools title note. Its source depends on the rows: live ones, transcript
-/// counts, or both. Health keeps `telemetry_note`, since it is live only.
+/// counts, or both.
 fn tools_note(data: &Data) -> String {
     let tools = &data.health.tools;
     let transcript = tools.iter().any(|t| t.transcript_calls > 0);
@@ -859,6 +859,29 @@ fn tools_note(data: &Data) -> String {
         _ => "source telemetry",
     };
     note_with_source(data, source)
+}
+
+/// The Health title note. The tool errors count transcript calls too, beside
+/// figures that only telemetry has.
+fn health_note(data: &Data) -> String {
+    let tools = &data.health.tools;
+    if tools
+        .iter()
+        .any(|t| t.transcript_calls > 0 && t.has_outcome())
+    {
+        note_with_source(data, "source telemetry + transcripts")
+    } else {
+        telemetry_note(data)
+    }
+}
+
+/// The failed calls of all `tools`, with their share of the calls whose
+/// outcome is known.
+fn tool_errors(tools: &[ToolStat]) -> (f64, String) {
+    let failures: u64 = tools.iter().map(|t| t.failures).sum();
+    let outcomes: u64 = tools.iter().map(|t| t.outcomes).sum();
+    let rate = failures as f64 / outcomes.max(1) as f64;
+    (failures as f64, counted(failures, rate))
 }
 
 fn note_with_source(data: &Data, source: &str) -> String {
@@ -926,7 +949,7 @@ fn tools(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, s
                         Style::default()
                     };
                     // `~` marks a count that includes transcript calls, which
-                    // carry no outcome and no time. Those figures show `-`.
+                    // carry no time. An unknown figure shows `-`.
                     let calls = if t.transcript_calls > 0 {
                         format!("{}~", t.calls)
                     } else {
@@ -952,8 +975,9 @@ fn tools(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, s
                             cells.push(change_cell(pal, signed_percent(pct, t.calls > 0), delta));
                         }
                         None => {
+                            let change = if t.has_duration() { "new" } else { "-" };
                             cells.push(num("-").style(Style::default()));
-                            cells.push(change_cell(pal, "new".to_string(), 0.0));
+                            cells.push(change_cell(pal, change.to_string(), 0.0));
                         }
                     }
                     cells
@@ -1004,6 +1028,8 @@ fn figures(data: &Data) -> Vec<Figure> {
             better_up,
         }
     };
+    let (errors, errors_text) = tool_errors(&data.health.tools);
+    let errors_before = h.before.as_ref().map(|_| tool_errors(&h.tools_before));
     let cache = data.comparison.as_ref().map(|c| hit(&c.previous));
     vec![
         figure("API errors", false, &|h| {
@@ -1012,12 +1038,14 @@ fn figures(data: &Data) -> Vec<Figure> {
         figure("Retries", false, &|h| {
             (h.retried as f64, h.retried.to_string())
         }),
-        figure("Tool errors", false, &|h| {
-            (
-                h.tool_failures as f64,
-                counted(h.tool_failures, h.tool_error_rate()),
-            )
-        }),
+        Figure {
+            name: "Tool errors",
+            now: errors,
+            before: errors_before.as_ref().map(|b| b.0),
+            now_text: errors_text,
+            before_text: errors_before.map(|b| b.1),
+            better_up: false,
+        },
         // Claude Code's own active time when it was collected, else the
         // floor made of API and tool time.
         if active {
@@ -1058,7 +1086,7 @@ fn health(frame: &mut Frame, area: Rect, app: &App, data: &Data, pal: &Palette, 
     if !data.telemetry_rows {
         return empty(frame, area, pal, framed(None), &telemetry_off(app));
     }
-    let block = framed(Some(telemetry_note(data)));
+    let block = framed(Some(health_note(data)));
     // Without a period to compare with, both columns stay out at every width.
     let from = |inner| {
         if data.health.before.is_some() {

@@ -123,6 +123,34 @@ pub(crate) fn open_read_only(db: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+/// The name `attach` gives the history on the connection of the usage store.
+pub(crate) const ATTACHED: &str = "kept";
+
+/// Adds the history to `conn`, the usage store, so one query can read both.
+/// Without it, or when it cannot be read, `conn` stays as it was.
+pub(crate) fn attach(conn: &Connection, db: &Path) {
+    // Attaching a missing file would create it.
+    if !db.exists() || is_attached(conn) {
+        return;
+    }
+    let path = db.to_string_lossy();
+    let attached = conn.execute(&format!("ATTACH ?1 AS {ATTACHED}"), [&path]);
+    let calls = format!("SELECT COUNT(*) FROM (SELECT 1 FROM {ATTACHED}.tool_calls LIMIT 1)");
+    let readable = conn.query_row(&calls, [], |r| r.get::<_, i64>(0)).is_ok();
+    if attached.is_ok() && !readable {
+        let _ = conn.execute_batch(&format!("DETACH {ATTACHED}"));
+    }
+}
+
+pub(crate) fn is_attached(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_database_list WHERE name = ?1)",
+        [ATTACHED],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
 /// What was kept of session `id`, `None` when nothing was.
 pub fn read(db: &Path, id: &str) -> Option<Conversation> {
     let conn = open_read_only(db).ok()?;

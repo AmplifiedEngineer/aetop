@@ -112,6 +112,7 @@ fn this_machine_name(conn: &crate::util::store::Connection) -> Option<String> {
 
 /// Reads the store into a snapshot.
 fn snapshot(conn: &crate::util::store::Connection, paths: &Paths, query: &Query) -> Update {
+    crate::history::attach(conn, &crate::history::path(paths));
     match data::load(conn, query.0, &query.1, &query.2, &query.3, now_secs()) {
         Ok(mut d) => {
             if let Some(name) = this_machine_name(conn) {
