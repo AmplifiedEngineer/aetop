@@ -9,8 +9,8 @@
 
 use super::arrange::{self, Zone};
 use super::layout::{Layout, PanelId, Tab, ALL, MAX_NAME, MAX_TABS};
-use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
-use ratatui::layout::{Position, Rect};
+use aekit::tui::ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use aekit::tui::ratatui::layout::{Position, Rect};
 use std::collections::VecDeque;
 
 /// How many changes `u` can take back.

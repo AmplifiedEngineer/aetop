@@ -4,12 +4,13 @@
 //! The one frame every panel, box and window wears: a rounded neutral border,
 //! the title at the left of the top edge and quiet notes at its right.
 
-use super::theme::{Ink, Palette, PaletteExt};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
-use ratatui::Frame;
+use super::theme::{Ink, Palette};
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Color, Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
+use aekit::tui::ratatui::Frame;
+use aekit::tui::PaletteExt;
 
 /// Cells of a top edge that hold no text: the two corners and the line beside
 /// each of them.

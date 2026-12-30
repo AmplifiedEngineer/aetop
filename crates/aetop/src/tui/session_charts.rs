@@ -17,11 +17,11 @@ use super::session_insights;
 use super::theme::{Ink, Palette, PaletteExt, Rgb};
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, weekday};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 
 /// The smallest panel that holds every part.
 const MIN_WIDTH: u16 = 90;
@@ -992,8 +992,8 @@ mod tests {
         });
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
         let screen = |d: &SessionDetails, height| {
-            let backend = ratatui::backend::TestBackend::new(110, height);
-            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            let backend = aekit::tui::ratatui::backend::TestBackend::new(110, height);
+            let mut terminal = aekit::tui::ratatui::Terminal::new(backend).unwrap();
             terminal
                 .draw(|f| render(f, f.area(), d, Some(&activity), NOW, true, &pal))
                 .unwrap();

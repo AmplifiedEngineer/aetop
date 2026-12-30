@@ -12,12 +12,12 @@ use crate::aggregate::date_key;
 use crate::conversation::{Conversation, Entry, Speaker};
 use crate::query::{clock, day_of, short_id, weekday};
 use crate::run::Paths;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Rect, Size};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
-use ratatui::Frame;
+use aekit::tui::ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use aekit::tui::ratatui::layout::{Rect, Size};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Paragraph, Wrap};
+use aekit::tui::ratatui::Frame;
 use ratatui_image::picker::Picker;
 use ratatui_image::sliced::SlicedImage;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -516,7 +516,7 @@ mod tests {
     }
 
     fn draw(r: &Reader, width: u16, height: u16) -> String {
-        use ratatui::{backend::TestBackend, Terminal};
+        use aekit::tui::ratatui::{backend::TestBackend, Terminal};
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|f| r.render(f, &pal)).unwrap();

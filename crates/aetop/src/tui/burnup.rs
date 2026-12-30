@@ -23,11 +23,11 @@ use crate::burnup::Basis;
 use crate::burnup::Burnup;
 use crate::limits::{CrossState, LimitPeriod, Unit};
 use crate::query::weekday;
-use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Padding, Paragraph};
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::style::Style;
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Padding, Paragraph};
+use aekit::tui::ratatui::Frame;
 
 /// The plot rows that must stay before the dates and the crossings get a line.
 const MIN_PLOT_ROWS: usize = 3;

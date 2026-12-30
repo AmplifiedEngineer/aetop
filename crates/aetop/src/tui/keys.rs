@@ -5,7 +5,9 @@
 //! here, the footer takes its hints from here and the help window is built
 //! from here, so none of them can drift from the keys that really work.
 
-use ratatui::crossterm::event::KeyCode;
+use aekit::tui::keys::{self, Binding};
+pub use aekit::tui::keys::{HelpLine, Hint, ALL_PANELS};
+use aekit::tui::ratatui::crossterm::event::KeyCode;
 
 /// What a key does. `App::run` has one arm for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +61,7 @@ pub enum Group {
 }
 
 impl Group {
-    pub fn title(self) -> &'static str {
+    pub const fn title(self) -> &'static str {
         match self {
             Group::Navigation => "Navigation",
             Group::Periods => "Periods",
@@ -72,63 +74,29 @@ impl Group {
     }
 }
 
-/// A short hint for the footer. `order` places it from the left.
-#[derive(Debug, Clone, Copy)]
-pub struct Hint {
-    pub key: &'static str,
-    pub verb: &'static str,
-    pub order: u8,
-}
-
-pub struct Binding {
-    pub cmd: Cmd,
-    pub keys: &'static [KeyCode],
-    /// With Ctrl held.
-    pub ctrl: bool,
-    /// How the keys read in the help window.
-    pub shown: &'static str,
-    pub group: Group,
-    /// Which panels the key acts on.
-    pub panels: &'static str,
-    pub text: &'static str,
-    pub hint: Option<Hint>,
-}
-
 const fn c(ch: char) -> KeyCode {
     KeyCode::Char(ch)
 }
 
-const fn hint(key: &'static str, verb: &'static str, order: u8) -> Option<Hint> {
-    Some(Hint { key, verb, order })
-}
-
-/// What `Binding::panels` says of a key that works everywhere.
-pub const ALL_PANELS: &str = "all panels";
-
-pub const BINDINGS: &[Binding] = &[
-    Binding {
-        cmd: Cmd::NextPanel,
-        keys: &[KeyCode::Tab],
-        ctrl: false,
-        shown: "Tab",
-        group: Group::Navigation,
-        panels: ALL_PANELS,
-        text: "Focus the next panel of the tab",
-        hint: hint("Tab", "panel", 0),
-    },
-    Binding {
-        cmd: Cmd::PrevPanel,
-        keys: &[KeyCode::BackTab],
-        ctrl: false,
-        shown: "Shift-Tab",
-        group: Group::Navigation,
-        panels: ALL_PANELS,
-        text: "Focus the previous panel of the tab",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::GoTab,
-        keys: &[
+pub const BINDINGS: &[Binding<Cmd>] = &[
+    Binding::new(
+        Cmd::NextPanel,
+        &[KeyCode::Tab],
+        "Tab",
+        Group::Navigation.title(),
+        "Focus the next panel of the tab",
+    )
+    .hint("Tab", "panel", 0),
+    Binding::new(
+        Cmd::PrevPanel,
+        &[KeyCode::BackTab],
+        "Shift-Tab",
+        Group::Navigation.title(),
+        "Focus the previous panel of the tab",
+    ),
+    Binding::new(
+        Cmd::GoTab,
+        &[
             c('1'),
             c('2'),
             c('3'),
@@ -151,408 +119,295 @@ pub const BINDINGS: &[Binding] = &[
             KeyCode::F(11),
             KeyCode::F(12),
         ],
-        ctrl: false,
-        shown: "1 to 9",
-        group: Group::Navigation,
-        panels: ALL_PANELS,
-        text: "Show a tab by its number, or F1 to F12",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::NextTab,
-        keys: &[c(']')],
-        ctrl: false,
-        shown: "]",
-        group: Group::Navigation,
-        panels: ALL_PANELS,
-        text: "Show the next tab",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::PrevTab,
-        keys: &[c('[')],
-        ctrl: false,
-        shown: "[",
-        group: Group::Navigation,
-        panels: ALL_PANELS,
-        text: "Show the previous tab",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Down,
-        keys: &[KeyCode::Down, c('j')],
-        ctrl: false,
-        shown: "Down, j",
-        group: Group::Navigation,
-        panels: "tables",
-        text: "Select the next row",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Up,
-        keys: &[KeyCode::Up, c('k')],
-        ctrl: false,
-        shown: "Up, k",
-        group: Group::Navigation,
-        panels: "tables",
-        text: "Select the previous row",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::PageDown,
-        keys: &[KeyCode::PageDown],
-        ctrl: false,
-        shown: "PgDn",
-        group: Group::Navigation,
-        panels: "tables",
-        text: "Move five rows down",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::PageUp,
-        keys: &[KeyCode::PageUp],
-        ctrl: false,
-        shown: "PgUp",
-        group: Group::Navigation,
-        panels: "tables",
-        text: "Move five rows up",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::First,
-        keys: &[KeyCode::Home, c('g')],
-        ctrl: false,
-        shown: "Home, g",
-        group: Group::Navigation,
-        panels: "tables, charts",
-        text: "First row, or first day of a chart",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Last,
-        keys: &[KeyCode::End, c('G')],
-        ctrl: false,
-        shown: "End, G",
-        group: Group::Navigation,
-        panels: "tables, charts",
-        text: "Last row, or last day of a chart",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::CursorLeft,
-        keys: &[KeyCode::Left, c('h')],
-        ctrl: false,
-        shown: "Left, h",
-        group: Group::Navigation,
-        panels: "charts",
-        text: "Move the chart cursor one bar back",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::CursorRight,
-        keys: &[KeyCode::Right, c('l')],
-        ctrl: false,
-        shown: "Right, l",
-        group: Group::Navigation,
-        panels: "charts",
-        text: "Move the chart cursor one bar forward",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::LastWeek,
-        keys: &[c('W')],
-        ctrl: false,
-        shown: "W",
-        group: Group::Periods,
-        panels: ALL_PANELS,
-        text: "Show last week",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::LastMonth,
-        keys: &[c('M')],
-        ctrl: false,
-        shown: "M",
-        group: Group::Periods,
-        panels: ALL_PANELS,
-        text: "Show last month",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::CycleRange,
-        keys: &[c('r')],
-        ctrl: false,
-        shown: "r",
-        group: Group::Periods,
-        panels: ALL_PANELS,
-        text: "Cycle today, this week, this month, all",
-        hint: hint("r", "range", 1),
-    },
-    Binding {
-        cmd: Cmd::NextView,
-        keys: &[c('v')],
-        ctrl: false,
-        shown: "v",
-        group: Group::Views,
-        panels: "Spend, Projects",
-        text: "Next view of the focused panel",
-        hint: hint("v", "view", 2),
-    },
-    Binding {
-        cmd: Cmd::Theme,
-        keys: &[c('t')],
-        ctrl: false,
-        shown: "t",
-        group: Group::Views,
-        panels: ALL_PANELS,
-        text: "Next color theme (off with NO_COLOR)",
-        hint: hint("t", "theme", 3),
-    },
-    Binding {
-        cmd: Cmd::MaskAccount,
-        keys: &[c('o')],
-        ctrl: false,
-        shown: "o",
-        group: Group::Views,
-        panels: ALL_PANELS,
-        text: "Mask the account email, and save it",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Account,
-        keys: &[c('u'), c('U')],
-        ctrl: false,
-        shown: "u, U",
-        group: Group::Filtering,
-        panels: ALL_PANELS,
-        text: "Next account; U shows all, or the newest",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Machine,
-        keys: &[c('x')],
-        ctrl: false,
-        shown: "x",
-        group: Group::Filtering,
-        panels: ALL_PANELS,
-        text: "Next machine, then all machines",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Zone,
-        keys: &[c('z')],
-        ctrl: false,
-        shown: "z",
-        group: Group::Periods,
-        panels: ALL_PANELS,
-        text: "Switch between local time and UTC",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Sessions,
-        keys: &[c('p')],
-        ctrl: false,
-        shown: "p",
-        group: Group::Views,
-        panels: ALL_PANELS,
-        text: "Open the full screen Sessions list",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::EditLayout,
-        keys: &[c('e')],
-        ctrl: false,
-        shown: "e",
-        group: Group::Views,
-        panels: ALL_PANELS,
-        text: "Edit the tabs and the panels on each",
-        hint: hint("e", "layout", 4),
-    },
-    Binding {
-        cmd: Cmd::Help,
-        keys: &[c('?')],
-        ctrl: false,
-        shown: "?",
-        group: Group::Views,
-        panels: ALL_PANELS,
-        text: "Show this help",
-        hint: hint("?", "help", 5),
-    },
-    Binding {
-        cmd: Cmd::Sort,
-        keys: &[c('s')],
-        ctrl: false,
-        shown: "s",
-        group: Group::Sorting,
-        panels: "tables",
-        text: "Sort by the next column",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::SortFlip,
-        keys: &[c('S')],
-        ctrl: false,
-        shown: "S",
-        group: Group::Sorting,
-        panels: "tables",
-        text: "Reverse the sort order",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Filter,
-        keys: &[c('/')],
-        ctrl: false,
-        shown: "/",
-        group: Group::Filtering,
-        panels: ALL_PANELS,
-        text: "Type a filter on any field",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Pick,
-        keys: &[KeyCode::Enter],
-        ctrl: false,
-        shown: "Enter",
-        group: Group::Filtering,
-        panels: "tables",
-        text: "Read a session, or filter to the row",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::ClearFilter,
-        keys: &[c('c')],
-        ctrl: false,
-        shown: "c",
-        group: Group::Filtering,
-        panels: ALL_PANELS,
-        text: "Clear the filter",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Refresh,
-        keys: &[c('R'), c('B')],
-        ctrl: false,
-        shown: "R, B",
-        group: Group::Refresh,
-        panels: ALL_PANELS,
-        text: "Read usage and budget limits now",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Budget,
-        keys: &[c('b')],
-        ctrl: false,
-        shown: "b",
-        group: Group::Refresh,
-        panels: ALL_PANELS,
-        text: "Set the manual monthly budget",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Details,
-        keys: &[c('i')],
-        ctrl: false,
-        shown: "i",
-        group: Group::Views,
-        panels: "boxes",
-        text: "Show the figures behind the boxes",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::ResetUsage,
-        keys: &[c('X')],
-        ctrl: false,
-        shown: "X",
-        group: Group::Refresh,
-        panels: ALL_PANELS,
-        text: "Delete usage history, asks to confirm",
-        hint: None,
-    },
-    Binding {
-        cmd: Cmd::Quit,
-        keys: &[c('q'), KeyCode::Esc],
-        ctrl: false,
-        shown: "q, Esc",
-        group: Group::Quit,
-        panels: ALL_PANELS,
-        text: "Quit",
-        hint: hint("q", "quit", 6),
-    },
-    Binding {
-        cmd: Cmd::Quit,
-        keys: &[c('c')],
-        ctrl: true,
-        shown: "Ctrl-C",
-        group: Group::Quit,
-        panels: ALL_PANELS,
-        text: "Quit, also while typing a filter",
-        hint: None,
-    },
+        "1 to 9",
+        Group::Navigation.title(),
+        "Show a tab by its number, or F1 to F12",
+    ),
+    Binding::new(
+        Cmd::NextTab,
+        &[c(']')],
+        "]",
+        Group::Navigation.title(),
+        "Show the next tab",
+    ),
+    Binding::new(
+        Cmd::PrevTab,
+        &[c('[')],
+        "[",
+        Group::Navigation.title(),
+        "Show the previous tab",
+    ),
+    Binding::new(
+        Cmd::Down,
+        &[KeyCode::Down, c('j')],
+        "Down, j",
+        Group::Navigation.title(),
+        "Select the next row",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::Up,
+        &[KeyCode::Up, c('k')],
+        "Up, k",
+        Group::Navigation.title(),
+        "Select the previous row",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::PageDown,
+        &[KeyCode::PageDown],
+        "PgDn",
+        Group::Navigation.title(),
+        "Move five rows down",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::PageUp,
+        &[KeyCode::PageUp],
+        "PgUp",
+        Group::Navigation.title(),
+        "Move five rows up",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::First,
+        &[KeyCode::Home, c('g')],
+        "Home, g",
+        Group::Navigation.title(),
+        "First row, or first day of a chart",
+    )
+    .panels("tables, charts"),
+    Binding::new(
+        Cmd::Last,
+        &[KeyCode::End, c('G')],
+        "End, G",
+        Group::Navigation.title(),
+        "Last row, or last day of a chart",
+    )
+    .panels("tables, charts"),
+    Binding::new(
+        Cmd::CursorLeft,
+        &[KeyCode::Left, c('h')],
+        "Left, h",
+        Group::Navigation.title(),
+        "Move the chart cursor one bar back",
+    )
+    .panels("charts"),
+    Binding::new(
+        Cmd::CursorRight,
+        &[KeyCode::Right, c('l')],
+        "Right, l",
+        Group::Navigation.title(),
+        "Move the chart cursor one bar forward",
+    )
+    .panels("charts"),
+    Binding::new(
+        Cmd::LastWeek,
+        &[c('W')],
+        "W",
+        Group::Periods.title(),
+        "Show last week",
+    ),
+    Binding::new(
+        Cmd::LastMonth,
+        &[c('M')],
+        "M",
+        Group::Periods.title(),
+        "Show last month",
+    ),
+    Binding::new(
+        Cmd::CycleRange,
+        &[c('r')],
+        "r",
+        Group::Periods.title(),
+        "Cycle today, this week, this month, all",
+    )
+    .hint("r", "range", 1),
+    Binding::new(
+        Cmd::NextView,
+        &[c('v')],
+        "v",
+        Group::Views.title(),
+        "Next view of the focused panel",
+    )
+    .panels("Spend, Projects")
+    .hint("v", "view", 2),
+    Binding::new(
+        Cmd::Theme,
+        &[c('t')],
+        "t",
+        Group::Views.title(),
+        "Next color theme (off with NO_COLOR)",
+    )
+    .hint("t", "theme", 3),
+    Binding::new(
+        Cmd::MaskAccount,
+        &[c('o')],
+        "o",
+        Group::Views.title(),
+        "Mask the account email, and save it",
+    ),
+    Binding::new(
+        Cmd::Account,
+        &[c('u'), c('U')],
+        "u, U",
+        Group::Filtering.title(),
+        "Next account; U shows all, or the newest",
+    ),
+    Binding::new(
+        Cmd::Machine,
+        &[c('x')],
+        "x",
+        Group::Filtering.title(),
+        "Next machine, then all machines",
+    ),
+    Binding::new(
+        Cmd::Zone,
+        &[c('z')],
+        "z",
+        Group::Periods.title(),
+        "Switch between local time and UTC",
+    ),
+    Binding::new(
+        Cmd::Sessions,
+        &[c('p')],
+        "p",
+        Group::Views.title(),
+        "Open the full screen Sessions list",
+    ),
+    Binding::new(
+        Cmd::EditLayout,
+        &[c('e')],
+        "e",
+        Group::Views.title(),
+        "Edit the tabs and the panels on each",
+    )
+    .hint("e", "layout", 4),
+    Binding::new(
+        Cmd::Help,
+        &[c('?')],
+        "?",
+        Group::Views.title(),
+        "Show this help",
+    )
+    .hint("?", "help", 5),
+    Binding::new(
+        Cmd::Sort,
+        &[c('s')],
+        "s",
+        Group::Sorting.title(),
+        "Sort by the next column",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::SortFlip,
+        &[c('S')],
+        "S",
+        Group::Sorting.title(),
+        "Reverse the sort order",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::Filter,
+        &[c('/')],
+        "/",
+        Group::Filtering.title(),
+        "Type a filter on any field",
+    ),
+    Binding::new(
+        Cmd::Pick,
+        &[KeyCode::Enter],
+        "Enter",
+        Group::Filtering.title(),
+        "Read a session, or filter to the row",
+    )
+    .panels("tables"),
+    Binding::new(
+        Cmd::ClearFilter,
+        &[c('c')],
+        "c",
+        Group::Filtering.title(),
+        "Clear the filter",
+    ),
+    Binding::new(
+        Cmd::Refresh,
+        &[c('R'), c('B')],
+        "R, B",
+        Group::Refresh.title(),
+        "Read usage and budget limits now",
+    ),
+    Binding::new(
+        Cmd::Budget,
+        &[c('b')],
+        "b",
+        Group::Refresh.title(),
+        "Set the manual monthly budget",
+    ),
+    Binding::new(
+        Cmd::Details,
+        &[c('i')],
+        "i",
+        Group::Views.title(),
+        "Show the figures behind the boxes",
+    )
+    .panels("boxes"),
+    Binding::new(
+        Cmd::ResetUsage,
+        &[c('X')],
+        "X",
+        Group::Refresh.title(),
+        "Delete usage history, asks to confirm",
+    ),
+    Binding::new(
+        Cmd::Quit,
+        &[c('q'), KeyCode::Esc],
+        "q, Esc",
+        Group::Quit.title(),
+        "Quit",
+    )
+    .hint("q", "quit", 6),
+    Binding::new(
+        Cmd::Quit,
+        &[c('c')],
+        "Ctrl-C",
+        Group::Quit.title(),
+        "Quit, also while typing a filter",
+    )
+    .ctrl(),
 ];
 
 /// The command a key runs. A Ctrl key with no Ctrl binding falls back to the
 /// plain binding, as the handler always has.
-pub fn lookup(code: KeyCode, ctrl: bool) -> Option<&'static Binding> {
-    let find = |ctrl: bool| {
-        BINDINGS
-            .iter()
-            .find(|b| b.ctrl == ctrl && b.keys.contains(&code))
-    };
-    find(ctrl).or_else(|| if ctrl { find(false) } else { None })
+pub fn lookup(code: KeyCode, ctrl: bool) -> Option<Cmd> {
+    keys::lookup(BINDINGS, code, ctrl)
 }
 
-/// One line of the help window.
-#[derive(Debug, PartialEq, Eq)]
-pub enum HelpLine {
-    Heading(&'static str),
-    Key {
-        shown: &'static str,
-        text: &'static str,
-        panels: &'static str,
-    },
-    Blank,
-}
-
-const GROUPS: [Group; 7] = [
-    Group::Navigation,
-    Group::Periods,
-    Group::Views,
-    Group::Sorting,
-    Group::Filtering,
-    Group::Refresh,
-    Group::Quit,
+const GROUPS: [&str; 7] = [
+    Group::Navigation.title(),
+    Group::Periods.title(),
+    Group::Views.title(),
+    Group::Sorting.title(),
+    Group::Filtering.title(),
+    Group::Refresh.title(),
+    Group::Quit.title(),
 ];
 
-/// The help window's lines, grouped, built from `BINDINGS`, then the marks
-/// the tables use (no key triggers a mark).
-pub fn help_lines() -> Vec<HelpLine> {
-    let mut out = Vec::new();
-    for group in GROUPS {
-        if !out.is_empty() {
-            out.push(HelpLine::Blank);
-        }
-        out.push(HelpLine::Heading(group.title()));
-        for b in BINDINGS.iter().filter(|b| b.group == group) {
-            out.push(HelpLine::Key {
-                shown: b.shown,
-                text: b.text,
-                panels: b.panels,
-            });
-        }
-    }
-    out.push(HelpLine::Blank);
-    out.push(HelpLine::Heading("Marks"));
-    out.push(HelpLine::Key {
+/// The marks the tables use, which no key triggers.
+const MARKS: [HelpLine; 2] = [
+    HelpLine::Heading("Marks"),
+    HelpLine::Key {
         shown: "~",
         text: "Count only, from the session history",
         panels: "",
-    });
-    out
+    },
+];
+
+/// The help window's lines, grouped, built from `BINDINGS`, then the marks.
+pub fn help_lines() -> Vec<HelpLine> {
+    keys::help_lines(BINDINGS, &GROUPS, &MARKS)
 }
 
 /// The footer hints in the order they are shown.
 pub fn footer_hints() -> Vec<Hint> {
-    let mut hints: Vec<Hint> = BINDINGS.iter().filter_map(|b| b.hint).collect();
-    hints.sort_by_key(|h| h.order);
-    hints
+    keys::footer_hints(BINDINGS)
 }

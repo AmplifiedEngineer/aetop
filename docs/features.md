@@ -99,7 +99,7 @@ You can add, rename and reorder tabs too. aetop saves each change as you make it
 
 ## Themes
 
-Press `t` to change the colors: `default`, `spectrum`, `dark`, `light`, `mono`, and `safe`, whose colors stay apart with color blindness. `NO_COLOR` works as well.
+Press `t` to change the colors: `default`, `spectrum`, `dark`, `light`, `mono`, `safe`, whose colors stay apart with color blindness, and `contrast`, whose text meets WCAG 2.2 AAA. `NO_COLOR` works as well.
 
 ## Accounts and machines
 

@@ -9,8 +9,8 @@ use super::frame;
 use super::panels::age;
 use super::theme::{Palette, PaletteExt};
 use crate::insights::{Insights, Tip};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
 
 const BULLET: &str = "\u{25cf} ";
 const INDENT: usize = 2;

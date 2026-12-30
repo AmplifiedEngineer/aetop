@@ -20,11 +20,11 @@ use crate::insights::Insights;
 use crate::price_table::CostParts;
 use crate::query::{clock, day_of, short_id};
 use crate::UsageEvent;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 use std::collections::BTreeMap;
 
 const MINUTE: i64 = 60;
@@ -663,7 +663,10 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
         (None, _) => "No session to show.".to_string(),
     };
     let text = Paragraph::new(Line::from(frame::dim(pal, note)));
-    screen.render_widget(text.wrap(ratatui::widgets::Wrap { trim: false }), inner);
+    screen.render_widget(
+        text.wrap(aekit::tui::ratatui::widgets::Wrap { trim: false }),
+        inner,
+    );
 }
 
 #[cfg(test)]
@@ -867,8 +870,8 @@ mod tests {
         app.session = Some(("one".into(), Ok(details)));
         let pal = crate::tui::theme::Theme::Mono.palette(Default::default());
         let screen = |app: &App, width, height| {
-            let backend = ratatui::backend::TestBackend::new(width, height);
-            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            let backend = aekit::tui::ratatui::backend::TestBackend::new(width, height);
+            let mut terminal = aekit::tui::ratatui::Terminal::new(backend).unwrap();
             terminal
                 .draw(|f| render(f, f.area(), app, NOW, &pal))
                 .unwrap();

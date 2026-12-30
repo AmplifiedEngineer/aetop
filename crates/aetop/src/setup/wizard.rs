@@ -9,13 +9,15 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
-use ratatui::{DefaultTerminal, Frame};
+use aekit::tui::ratatui::buffer::Buffer;
+use aekit::tui::ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
+use aekit::tui::ratatui::layout::{Constraint, Layout, Rect};
+use aekit::tui::ratatui::style::{Color, Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
+use aekit::tui::ratatui::{DefaultTerminal, Frame};
 
 mod sync_form;
 
@@ -715,9 +717,9 @@ pub fn run<R: CommandRunner>(machine: &Machine<'_, R>) -> Result<String, String>
         Setup::manifest_path(machine.home).exists(),
     );
     crate::say::hold();
-    let mut terminal = ratatui::init();
+    let mut terminal = aekit::tui::ratatui::init();
     let result = event_loop(&mut terminal, &mut wizard, machine);
-    ratatui::restore();
+    aekit::tui::ratatui::restore();
     crate::say::release();
     result.map_err(|e| format!("terminal error: {e}"))?;
     Ok(wizard.summary())

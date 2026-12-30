@@ -5,8 +5,8 @@
 //! A line break stays a line break, and HTML tags stay on the screen as text.
 
 use super::highlight::Highlighter;
+use aekit::tui::ratatui::text::Span;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
-use ratatui::text::Span;
 
 /// What a piece of text is, which decides how it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

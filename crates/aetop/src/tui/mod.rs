@@ -25,7 +25,6 @@ pub mod icon;
 pub mod keys;
 pub mod layout;
 pub mod machine;
-mod mailbox;
 mod markdown;
 pub mod notice;
 mod overview_panels;
@@ -63,11 +62,11 @@ pub mod worker;
 
 use super::query::Range;
 use super::run::Paths;
-use app::{App, Effect};
-use ratatui::crossterm::event::{
+use aekit::tui::ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
 };
-use ratatui::crossterm::execute;
+use aekit::tui::ratatui::crossterm::execute;
+use app::{App, Effect};
 use serde_json::Value;
 use sessions_view::SessionsView;
 use std::path::Path;
@@ -172,12 +171,12 @@ pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> 
     // Nothing may write to stderr while the screen is drawn.
     crate::say::hold();
     let _pulse = crate::heartbeat::start_dashboard_pulse(paths);
-    let mut terminal = ratatui::init();
+    let mut terminal = aekit::tui::ratatui::init();
     release_mouse_on_panic();
     let picker = pictures::ask_terminal();
     let result = event_loop(&mut terminal, paths, range, account_key, &picker);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
-    ratatui::restore();
+    aekit::tui::ratatui::restore();
     crate::say::release();
     result.map_err(|e| format!("terminal error: {e}"))
 }
@@ -203,7 +202,7 @@ fn capture_mouse(on: bool) -> std::io::Result<()> {
 }
 
 fn event_loop(
-    terminal: &mut ratatui::DefaultTerminal,
+    terminal: &mut aekit::tui::ratatui::DefaultTerminal,
     paths: &Paths,
     range: Option<Range>,
     account_key: Option<String>,
@@ -480,7 +479,10 @@ impl SessionsLoop {
         self.last_read = Some(std::time::Instant::now());
     }
 
-    fn key(&mut self, key: ratatui::crossterm::event::KeyEvent) -> sessions_view::Action {
+    fn key(
+        &mut self,
+        key: aekit::tui::ratatui::crossterm::event::KeyEvent,
+    ) -> sessions_view::Action {
         let action = match self.view.as_mut() {
             Some(v) => v.key(key),
             None => sessions_view::Action::None,
@@ -569,9 +571,11 @@ mod tests {
         let mut app = App::new(Range::All);
         app.mask_account = start_mask_account(&home);
 
-        let Effect::SaveMaskAccount(mask) = app.key(ratatui::crossterm::event::KeyEvent::from(
-            ratatui::crossterm::event::KeyCode::Char('o'),
-        )) else {
+        let Effect::SaveMaskAccount(mask) =
+            app.key(aekit::tui::ratatui::crossterm::event::KeyEvent::from(
+                aekit::tui::ratatui::crossterm::event::KeyCode::Char('o'),
+            ))
+        else {
             panic!("the mask key must ask to store the choice");
         };
         let note = save_mask_account(&home, mask);

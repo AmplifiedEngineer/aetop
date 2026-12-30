@@ -4,9 +4,9 @@
 //! The images of a conversation, drawn with what the terminal supports: the
 //! Kitty, iTerm2 or Sixel protocol, else half blocks.
 
+use aekit::tui::ratatui::layout::Size;
 use base64::Engine;
 use image::{DynamicImage, ImageReader, Limits};
-use ratatui::layout::Size;
 use ratatui_image::picker::Picker;
 use ratatui_image::sliced::SlicedProtocol;
 use std::collections::HashMap;

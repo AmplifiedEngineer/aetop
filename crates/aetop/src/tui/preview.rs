@@ -10,10 +10,10 @@ use super::reader::Reader;
 use super::theme::Palette;
 use super::view;
 use crate::run::Paths;
-use ratatui::layout::Rect;
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::text::Line;
+use aekit::tui::ratatui::widgets::Paragraph;
+use aekit::tui::ratatui::Frame;
 use ratatui_image::picker::Picker;
 
 const TITLE: &str = "Conversation";
@@ -192,8 +192,10 @@ mod tests {
 
         // Act
         show(&mut app, reader);
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 40)).unwrap();
+        let mut terminal = aekit::tui::ratatui::Terminal::new(
+            aekit::tui::ratatui::backend::TestBackend::new(150, 40),
+        )
+        .unwrap();
         terminal.draw(|f| view::render(f, &app)).unwrap();
         let screen = format!("{}", terminal.backend());
 

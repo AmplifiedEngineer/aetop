@@ -16,11 +16,11 @@ use super::theme::Palette;
 use super::view::visible_rows;
 use crate::insights::LARGE_CONTEXT;
 use crate::overview::{Cause, Overview};
-use ratatui::layout::{Constraint, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Paragraph, Row, Table};
-use ratatui::Frame;
+use aekit::tui::ratatui::layout::{Constraint, Rect};
+use aekit::tui::ratatui::style::{Modifier, Style};
+use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::ratatui::widgets::{Block, Cell, Paragraph, Row, Table};
+use aekit::tui::ratatui::Frame;
 
 const READING: &str = "Reading the sessions...";
 const NO_HISTORY: &str =

@@ -17,12 +17,12 @@ use super::session_details::{Activity, Prompt, SessionDetails};
 use super::theme::{ColorDepth, PaletteExt, Theme};
 use super::view::render;
 use crate::query::{live_view, Range, WeekStart};
-use ratatui::backend::TestBackend;
-use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::KeyCode;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier};
-use ratatui::Terminal;
+use aekit::tui::ratatui::backend::TestBackend;
+use aekit::tui::ratatui::buffer::Buffer;
+use aekit::tui::ratatui::crossterm::event::KeyCode;
+use aekit::tui::ratatui::layout::Rect;
+use aekit::tui::ratatui::style::{Color, Modifier};
+use aekit::tui::ratatui::Terminal;
 use std::fmt::Write;
 use std::path::PathBuf;
 

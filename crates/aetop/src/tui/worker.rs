@@ -10,12 +10,12 @@
 use super::account::AccountSel;
 use super::data::{self, Data};
 use super::machine::MachineSel;
-use super::mailbox::{mailbox, Receiver};
 use crate::ingest::IngestStats;
 use crate::query::Range;
 use crate::read_progress::ReadProgress;
 use crate::run::{ingest_added, Paths};
 use crate::util::time::now_secs;
+use aekit::mailbox::{mailbox, Receiver, Slot, Slotted};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
@@ -44,9 +44,18 @@ pub enum Update {
     Indexing(Option<(usize, usize)>),
 }
 
+impl Slotted for Update {
+    fn slot(&self) -> Slot {
+        match self {
+            Update::Indexing(_) => Slot::Progress,
+            Update::Data(_) | Update::Error(_) => Slot::View,
+        }
+    }
+}
+
 pub struct Worker {
     requests: Sender<Request>,
-    pub(super) updates: Receiver,
+    pub(super) updates: Receiver<Update>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -300,6 +309,13 @@ mod tests {
     use crate::util::{scratch_paths, within};
 
     const BOUND: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn given_each_update_when_slotted_then_progress_and_view_slots_are_kept_apart() {
+        assert_eq!(Update::Indexing(Some((1, 2))).slot(), Slot::Progress);
+        assert_eq!(Update::Indexing(None).slot(), Slot::Progress);
+        assert_eq!(Update::Error("e".into()).slot(), Slot::View);
+    }
 
     fn count(conn: &crate::util::store::Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
