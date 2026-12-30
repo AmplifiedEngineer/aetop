@@ -45,7 +45,7 @@ Press `r` to change the period: today, this week, this month or all of it.
 
 ## History
 
-The sessions of each day, beside the cost of each day. Sort by any column with `s`, and turn the order around with `S`.
+This tab is off by default, see [Layout](settings.md#layout). The sessions of each day, beside the cost of each day. Sort by any column with `s`, and turn the order around with `S`.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/history-light.svg"><img alt="The History tab" src="images/aetop/history-dark.svg"></picture>
 
@@ -93,7 +93,7 @@ aetop keeps its own copy of the last 30 days, so a session stays readable after 
 
 ## Insights
 
-What to change to spend less, across every session of the period: the cost of long pauses and large contexts, your costliest prompts and sessions, and the tools that fail most. Press `Enter` on a prompt or a session to read its conversation. The figures come from the files on your machine, and no model reads them. [Find what costs too much](dashboard.md#find-what-costs-too-much) explains each panel.
+This tab is off by default, see [Layout](settings.md#layout). What to change to spend less, across every session of the period: the cost of long pauses and large contexts, your costliest prompts and sessions, and the tools that fail most. Press `Enter` on a prompt or a session to read its conversation. The figures come from the files on your machine, and no model reads them. [Find what costs too much](dashboard.md#find-what-costs-too-much) explains each panel.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/insights-light.svg"><img alt="The Insights tab: what could be saved, the costliest prompts and sessions, and the failed tool calls" src="images/aetop/insights-dark.svg"></picture>
 

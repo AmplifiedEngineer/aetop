@@ -38,6 +38,12 @@ Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|
 
 `;` starts a tab, `|` starts a row, and `,` puts panels side by side. A `|` at the end keeps a tab with one row on one row. A row holds up to 3 panels of the same width. In a row of 2 panels, add `:2` to one of them to give it two thirds: `session.list,session.details:2`. An empty value is the default layout, and `none` is a layout with no tabs.
 
+The default layout has the Charts, Breakdown and Sessions tabs. To add the History and Insights tabs, set every built in tab:
+
+```
+aetop config set usage.ui.layout 'Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2'
+```
+
 | Name | Panel |
 | --- | --- |
 | `spend` | cost per day as a chart or a table, `v` switches |

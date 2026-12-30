@@ -158,7 +158,7 @@ struct View {
 /// The default layout has five tabs; `App::new` starts with the one tab
 /// layout, so a tab shot sets the layout first.
 fn tabs(app: &mut App, tab: usize) {
-    app.layout = super::layout::Layout::default();
+    app.layout = super::layout::Layout::full();
     app.go_tab(tab as isize);
 }
 

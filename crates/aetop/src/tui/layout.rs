@@ -318,7 +318,20 @@ pub struct Layout {
 }
 
 impl Default for Layout {
+    /// The tabs most people need: History and Insights are opt in through the
+    /// layout setting.
     fn default() -> Layout {
+        let mut layout = Layout::full();
+        layout
+            .tabs
+            .retain(|t| t.name != "History" && t.name != "Insights");
+        layout
+    }
+}
+
+impl Layout {
+    /// Every built in tab, History and Insights included.
+    pub fn full() -> Layout {
         let tab = |name: &str, panels: &[PanelId]| Tab {
             name: name.to_string(),
             panels: panels.to_vec(),
@@ -711,18 +724,17 @@ mod tests {
     }
 
     #[test]
-    fn the_default_layout_has_its_five_tabs() {
+    fn the_default_layout_leaves_out_history_and_insights() {
         let layout = Layout::default();
 
         let names: Vec<&str> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
 
-        assert_eq!(
-            names,
-            ["Charts", "History", "Breakdown", "Sessions", "Insights"]
-        );
+        assert_eq!(names, ["Charts", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|";
+
+    const OWNER_FULL: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {
@@ -731,6 +743,14 @@ mod tests {
         assert_eq!(layout.to_text(), OWNER_DEFAULT);
         assert_eq!(Layout::parse(OWNER_DEFAULT).unwrap(), layout);
         assert_eq!(Layout::parse(&layout.to_text()).unwrap(), layout);
+    }
+
+    #[test]
+    fn the_full_layout_text_holds_every_built_in_tab_and_round_trips() {
+        let layout = Layout::full();
+
+        assert_eq!(layout.to_text(), OWNER_FULL);
+        assert_eq!(Layout::parse(OWNER_FULL).unwrap(), layout);
     }
 
     #[test]

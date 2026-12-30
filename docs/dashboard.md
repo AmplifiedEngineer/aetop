@@ -67,7 +67,7 @@ The background service must run, see [Setup](setup.md). A panel with too few row
 
 ## Find what costs too much
 
-Open the Insights tab. It covers every session of the period on this machine, and follows the filter and the account. It asks no model.
+Open the Insights tab. It is off by default, see [Layout](settings.md#layout) to add it. It covers every session of the period on this machine, and follows the filter and the account. It asks no model.
 
 - **Could save** adds up two costs you can avoid. A pause of an hour or more makes the agent write its context to the cache again. A context over 200K tokens costs more to read again with each message. The amounts are estimates.
 - **Costliest prompts** lists up to 50 prompts, dearest first. The cost of a prompt is every message from it until your next prompt in that session.

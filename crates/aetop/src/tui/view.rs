@@ -1666,7 +1666,7 @@ mod tests {
 
     fn tabbed_app() -> App {
         let mut app = app_with(&[event("opus", "alpha", 1.0)]);
-        app.layout = Layout::default();
+        app.layout = Layout::full();
         app
     }
 
@@ -1989,7 +1989,7 @@ mod tests {
     #[test]
     fn after_a_layout_is_loaded_the_focus_sits_on_a_panel_of_the_shown_tab() {
         let mut app = App::new(Range::All);
-        app.layout = Layout::default();
+        app.layout = Layout::full();
 
         app.apply_ui_state(&crate::tui::ui_state::UiState::default());
 
@@ -2112,7 +2112,7 @@ mod tests {
         assert!(open);
         assert!(app.editor.is_none());
         assert_eq!(effect, crate::tui::app::Effect::None);
-        assert_eq!(app.layout, Layout::default());
+        assert_eq!(app.layout, Layout::full());
     }
 
     #[test]
@@ -2168,7 +2168,7 @@ mod tests {
 
         // Assert
         assert_eq!(effect, crate::tui::app::Effect::None);
-        assert_eq!(app.layout, Layout::default());
+        assert_eq!(app.layout, Layout::full());
         assert!(app.editor.is_some_and(|e| e.message.is_some()));
     }
 

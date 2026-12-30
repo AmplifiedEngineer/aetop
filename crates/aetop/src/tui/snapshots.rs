@@ -969,7 +969,7 @@ fn the_title_starts_with_the_brand() {
 
 fn tabbed(tab: usize) -> App {
     let mut a = app(Theme::Standard);
-    a.layout = crate::tui::layout::Layout::default();
+    a.layout = crate::tui::layout::Layout::full();
     a.go_tab(tab as isize);
     a
 }
@@ -1194,7 +1194,7 @@ fn the_header_says_when_each_limit_is_reached_at_the_current_pace() {
         &[(LimitPeriod::Monthly, 100.0)],
         Range::LastDays(30),
     );
-    a.layout = crate::tui::layout::Layout::default();
+    a.layout = crate::tui::layout::Layout::full();
     a.go_tab(1);
 
     let text = draw(&a, 140, 40);
@@ -1229,7 +1229,7 @@ fn enterprise_sources(cache_age: i64) -> Sources {
 #[test]
 fn an_enterprise_account_shows_the_cached_spend_limit_and_says_the_windows_are_not_available() {
     let mut a = with_sources(tabbed(1), &enterprise_sources(600), Range::LastDays(30));
-    a.layout = crate::tui::layout::Layout::default();
+    a.layout = crate::tui::layout::Layout::full();
     a.go_tab(1);
     a.details = true;
 
