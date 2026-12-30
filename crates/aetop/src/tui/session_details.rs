@@ -9,7 +9,6 @@
 use super::app::App;
 use super::burnup::braille_ok;
 use super::fmt::{compact, fit, money, month_day, percent};
-use super::frame;
 use super::panels::{age, short_model, METER, METER_THIN};
 use super::session_charts;
 use super::session_insights;
@@ -25,6 +24,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Panel};
 use std::collections::BTreeMap;
 
 const MINUTE: i64 = 60;
@@ -574,7 +574,7 @@ pub(super) fn prompts_or_note(
     rows: usize,
     pal: &Palette,
 ) -> Vec<Line<'static>> {
-    let note = |text: &str| vec![Line::from(frame::dim(pal, fit(text, width)))];
+    let note = |text: &str| vec![Line::from(widgets::dim(pal, fit(text, width)))];
     match activity {
         Some(Ok(a)) => prompt_lines(&a.prompts, &d.uses, width, rows, pal),
         Some(Err(why)) => note(why),
@@ -638,17 +638,20 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
         let key = Style::default()
             .fg(pal.color(pal.hi))
             .add_modifier(Modifier::BOLD);
-        let mut read = frame::dim(pal, " read it");
+        let mut read = widgets::dim(pal, " read it");
         read.insert(0, Span::styled("Enter", key));
         notes.push(read);
     }
     if let Some(id) = &id {
-        notes.push(frame::dim(pal, short_id(id)));
+        notes.push(widgets::dim(pal, short_id(id)));
     }
     if let Some(Ok(d)) = loaded {
-        notes.push(frame::dim(pal, d.agent.clone()));
+        notes.push(widgets::dim(pal, d.agent.clone()));
     }
-    let block = frame::panel(pal, area, "Session details", notes, false);
+    let block = notes
+        .into_iter()
+        .fold(Panel::new("Session details"), Panel::note)
+        .block(pal, area);
     let inner = block.inner(area);
     screen.render_widget(block, area);
     let note = match (&id, loaded) {
@@ -662,7 +665,7 @@ pub(super) fn render(screen: &mut Frame, area: Rect, app: &App, now: i64, pal: &
         (Some(_), None) => "Reading the session...".to_string(),
         (None, _) => "No session to show.".to_string(),
     };
-    let text = Paragraph::new(Line::from(frame::dim(pal, note)));
+    let text = Paragraph::new(Line::from(widgets::dim(pal, note)));
     screen.render_widget(
         text.wrap(aekit::tui::ratatui::widgets::Wrap { trim: false }),
         inner,

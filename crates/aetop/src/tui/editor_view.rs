@@ -8,7 +8,6 @@
 
 use super::arrange::Zone;
 use super::editor::Editor;
-use super::frame;
 use super::icon::{Cue, Icon};
 use super::layout::PanelId;
 use super::theme::{Palette, PaletteExt};
@@ -18,6 +17,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, KeyHints, Panel};
 
 type Keys = [(&'static str, &'static str)];
 
@@ -59,17 +59,20 @@ pub(super) fn controls(screen: &mut Frame, area: Rect, ed: &Editor, pal: &Palett
         Some(_) => ("Add a panel", "shown below as it will look"),
         None => ("Edit layout", "or drag a panel with the mouse"),
     };
-    let block = frame::panel(pal, area, title, vec![frame::dim(pal, note)], true);
+    let block = Panel::new(title)
+        .note(widgets::dim(pal, note))
+        .focused(true)
+        .block(pal, area);
     let width = usize::from(block.inner(area).width);
     let mut lines = vec![status(ed, pal, icon)];
     match ed.picker() {
         Some(at) => {
             lines.push(choices(ed, at, pal, width));
-            lines.push(frame::key_line(pal, pal.hi, ADD_KEYS));
+            lines.push(KeyHints::new(ADD_KEYS).line(pal));
         }
         None => {
-            lines.push(frame::key_line(pal, pal.hi, PANEL_KEYS));
-            lines.push(frame::key_line(pal, pal.hi, TAB_KEYS));
+            lines.push(KeyHints::new(PANEL_KEYS).line(pal));
+            lines.push(KeyHints::new(TAB_KEYS).line(pal));
         }
     }
     screen.render_widget(Paragraph::new(lines).block(block), area);
@@ -152,8 +155,8 @@ fn choices(ed: &Editor, at: usize, pal: &Palette, width: usize) -> Line<'static>
 /// no figures to draw.
 pub(super) fn placeholders(screen: &mut Frame, panels: &[(PanelId, Rect)], pal: &Palette) {
     for (id, rect) in panels {
-        let block = frame::panel(pal, *rect, id.label(), Vec::new(), false);
-        let text = Line::from(frame::dim(pal, id.describe()));
+        let block = Panel::new(id.label()).block(pal, *rect);
+        let text = Line::from(widgets::dim(pal, id.describe()));
         screen.render_widget(Paragraph::new(text).block(block), *rect);
     }
 }
@@ -206,7 +209,7 @@ fn outline(screen: &mut Frame, rect: Rect, pal: &Palette, selected: bool) {
 
 /// The last row while the editor is open.
 pub(super) fn footer(pal: &Palette, width: u16, hidden: Option<Hidden>) -> Line<'static> {
-    let mut line = frame::key_line(pal, pal.hi, DONE_KEYS);
+    let mut line = KeyHints::new(DONE_KEYS).line(pal);
     line.spans.insert(0, Span::raw(" "));
     let note = match hidden {
         Some(h) => format!("{} hidden, {} rows show all ", h.count, h.needs_height),
@@ -214,6 +217,6 @@ pub(super) fn footer(pal: &Palette, width: u16, hidden: Option<Hidden>) -> Line<
     };
     let gap = usize::from(width).saturating_sub(line.width() + note.chars().count());
     line.spans.push(Span::raw(" ".repeat(gap)));
-    line.spans.extend(frame::dim(pal, note));
+    line.spans.extend(widgets::dim(pal, note));
     line
 }

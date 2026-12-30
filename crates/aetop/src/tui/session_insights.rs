@@ -5,12 +5,12 @@
 //! can save, or what its prompts cost.
 
 use super::fmt::{fit, money};
-use super::frame;
 use super::panels::age;
 use super::theme::{Palette, PaletteExt};
 use crate::insights::{Insights, Tip};
 use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::widgets;
 
 const BULLET: &str = "\u{25cf} ";
 const INDENT: usize = 2;
@@ -52,7 +52,7 @@ fn tip_lines(tip: &Tip, width: usize, pal: &Palette) -> Vec<Line<'static>> {
             format!("could save {}", money(tip.usd)),
             Style::default().fg(pal.color(pal.live)),
         ),
-        (true, false) => frame::dim(pal, format!("cost {}", money(tip.usd))).remove(0),
+        (true, false) => widgets::dim(pal, format!("cost {}", money(tip.usd))).remove(0),
     };
     let room = width.saturating_sub(INDENT + amount.width() + 1);
     let title = vec![
@@ -61,7 +61,7 @@ fn tip_lines(tip: &Tip, width: usize, pal: &Palette) -> Vec<Line<'static>> {
     ];
     let mut out = vec![ends(title, amount, width)];
     for row in wrapped(&tip.text, width.saturating_sub(INDENT), TEXT_ROWS) {
-        let mut spans = frame::dim(pal, row);
+        let mut spans = widgets::dim(pal, row);
         spans.insert(0, Span::raw(" ".repeat(INDENT)));
         out.push(Line::from(spans));
     }
@@ -83,9 +83,9 @@ pub(super) fn lines(
         "Insights",
         Style::default().add_modifier(Modifier::BOLD),
     )];
-    heading.extend(frame::dim(pal, format!("  by {}", insights.by)));
+    heading.extend(widgets::dim(pal, format!("  by {}", insights.by)));
     let written = format!("written {} ago", age(now - insights.at));
-    let mut out = vec![ends(heading, frame::dim(pal, written).remove(0), width)];
+    let mut out = vec![ends(heading, widgets::dim(pal, written).remove(0), width)];
     for tip in &insights.tips {
         let tip = tip_lines(tip, width, pal);
         if out.len() + tip.len() > rows {

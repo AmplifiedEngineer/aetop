@@ -5,7 +5,6 @@
 //! `usage.budget.monthlyUsd` through the host, so each program stores it in
 //! its own config. A detected limit still wins over it.
 
-use super::frame::Window;
 use super::theme::Palette;
 use aekit::tui::ratatui::crossterm::event::KeyCode;
 use aekit::tui::ratatui::layout::Rect;
@@ -13,6 +12,7 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{dim, Window};
 use aekit::tui::PaletteExt;
 
 /// The setting the popup writes.
@@ -82,14 +82,10 @@ const HEIGHT: u16 = 4;
 const FIELD: usize = MAX_CHARS + 1;
 
 pub fn render(frame: &mut Frame, area: Rect, popup: &BudgetPopup, pal: &Palette) {
-    let window = Window {
-        title: "Monthly budget",
-        ink: pal.hi,
-        width: WIDTH,
-        height: HEIGHT,
-        keys: &[("Enter", "saves"), ("Esc", "cancels")],
-    };
-    let content = super::frame::open(frame, area, pal, &window);
+    let content = Window::new("Monthly budget")
+        .size(WIDTH, HEIGHT)
+        .keys(&[("Enter", "saves"), ("Esc", "cancels")])
+        .open(frame, area, pal);
     let accent = Style::default()
         .fg(pal.color(pal.hi))
         .add_modifier(Modifier::BOLD);
@@ -102,10 +98,7 @@ pub fn render(frame: &mut Frame, area: Rect, popup: &BudgetPopup, pal: &Palette)
     };
     let last = match &popup.error {
         Some(why) => Line::styled(why.clone(), Style::default().fg(pal.color(pal.error))),
-        None => Line::from(super::frame::dim(
-            pal,
-            "A limit your plan reports wins over it.",
-        )),
+        None => Line::from(dim(pal, "A limit your plan reports wins over it.")),
     };
     let lines = vec![
         Line::raw("How much may you spend a month, in USD?"),

@@ -19,7 +19,6 @@ pub mod dots;
 pub mod editor;
 pub mod editor_view;
 pub mod fmt;
-mod frame;
 mod highlight;
 pub mod icon;
 pub mod keys;

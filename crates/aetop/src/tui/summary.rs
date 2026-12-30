@@ -9,8 +9,7 @@ use super::app::App;
 use super::budget;
 use super::data::Data;
 use super::fmt::{compact, fit, money, month_day, signed_percent};
-use super::frame;
-use super::theme::{Ink, Palette, PaletteExt};
+use super::theme::{Ink, Palette};
 use super::view::column_gap;
 use crate::aggregate::date_key;
 use crate::query::{clock, day_of, Range};
@@ -19,6 +18,8 @@ use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::Paragraph;
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Panel};
+use aekit::tui::PaletteExt;
 
 /// Three lines and the border.
 pub(super) const BOX_HEIGHT: u16 = 5;
@@ -332,7 +333,7 @@ fn spend_lines(d: &Data, pal: &Palette, width: usize) -> Vec<Line<'static>> {
                 Line::from(vec![percent, quiet(format!(" vs {label}"))])
             }
         }
-        None => Line::from(frame::dim(
+        None => Line::from(widgets::dim(
             pal,
             format!("{} tokens", compact(d.totals.tokens())),
         )),
@@ -349,7 +350,10 @@ fn today_lines(d: &Data, pal: &Palette) -> Vec<Line<'static>> {
     vec![
         bold(money(today.cost_usd)),
         Line::raw(format!("{} messages", today.messages)),
-        Line::from(frame::dim(pal, format!("{} tokens", compact(today.tokens)))),
+        Line::from(widgets::dim(
+            pal,
+            format!("{} tokens", compact(today.tokens)),
+        )),
     ]
 }
 
@@ -357,9 +361,10 @@ fn today_lines(d: &Data, pal: &Palette) -> Vec<Line<'static>> {
 /// screen, and the most pressing limits in what is left.
 pub(super) fn boxes(screen: &mut Frame, area: Rect, app: &App, pal: &Palette) {
     let mut draw = |area: Rect, title: &str, note: Option<String>, lines: Vec<Line<'static>>| {
-        let mut block = frame::quiet(pal, title);
-        if let Some(note) = note.filter(|n| n.chars().count() <= frame::note_room(area, title)) {
-            block = block.title(frame::key_note(pal, "i", &note).right_aligned());
+        let panel = Panel::quiet(title);
+        let mut block = panel.block(pal, area);
+        if let Some(note) = note.filter(|n| n.chars().count() <= panel.note_room(area)) {
+            block = block.title(Panel::key_note(pal, "i", &note).right_aligned());
         }
         screen.render_widget(Paragraph::new(lines).block(block), area);
     };
@@ -404,9 +409,9 @@ pub(super) fn boxes(screen: &mut Frame, area: Rect, app: &App, pal: &Palette) {
 
 fn no_limit_lines(pal: &Palette, width: usize) -> Vec<Line<'static>> {
     let key = fg(pal, pal.hi).add_modifier(Modifier::BOLD);
-    let mut hint = frame::dim(pal, "press ");
+    let mut hint = widgets::dim(pal, "press ");
     hint.push(Span::styled("b", key));
-    hint.extend(frame::dim(pal, " to set a monthly budget"));
+    hint.extend(widgets::dim(pal, " to set a monthly budget"));
     vec![
         Line::raw(fit("No plan limit is known", width)),
         Line::from(hint),

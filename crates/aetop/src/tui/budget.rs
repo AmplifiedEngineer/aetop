@@ -22,7 +22,6 @@
 use super::data::{Data, LimitsView};
 use super::fmt::{fit, money, WEEKDAYS};
 use super::icon::{Cue, Icon};
-use super::panels::{METER, METER_THIN};
 use super::projection::Reach;
 use super::theme::{Ink, Palette, PaletteExt};
 use crate::aggregate::date_key;
@@ -32,6 +31,7 @@ use crate::period::{elapsed_text, Change};
 use crate::query::{clock, day_of, weekday};
 use aekit::tui::ratatui::style::{Modifier, Style};
 use aekit::tui::ratatui::text::{Line, Span};
+use aekit::tui::widgets::{Fill, Progress};
 
 /// The width of the name column, so the bars of all rows start together.
 const NAME_WIDTH: usize = 8;
@@ -96,12 +96,6 @@ const GLYPH_CACHED: &str = "c";
 const GLYPH_REPORTED: &str = "r";
 const GLYPH_MANUAL: &str = "u";
 const GLYPH_HISTORY: &str = "h";
-
-/// The pace mark of a box meter.
-const METER_MARKER: &str = "\u{2503}";
-const ASCII_FILLED: &str = "#";
-const ASCII_EMPTY: &str = "-";
-const ASCII_MARKER: &str = "|";
 
 /// The verdict words. The mark before each comes from `Icon`.
 const WORD_REACHED: &str = "reached";
@@ -221,20 +215,14 @@ fn used_percent(l: &Limit) -> f64 {
     }
 }
 
-/// The cell of a `width` cell bar the pace marker sits in.
-fn marker_cell(share: f64, width: usize) -> usize {
-    let cell = (share.clamp(0.0, 1.0) * width as f64) as usize;
-    cell.min(width.saturating_sub(1))
-}
-
 /// A bar with no marker, `filled` of `width` cells, for the spend comparison.
 fn plain_bar(pal: &Palette, icon: Icon, fraction: f64, width: usize) -> Vec<Span<'static>> {
-    let (filled_glyph, empty_glyph, _) = meter_glyphs(pal, icon);
-    let filled = ((fraction.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
-    vec![
-        Span::styled(filled_glyph.repeat(filled), fg(pal, pal.fg)),
-        Span::styled(empty_glyph.repeat(width - filled), fg(pal, pal.track)),
-    ]
+    Progress::new(fraction)
+        .width(width)
+        .fill(Fill::Solid(pal.fg))
+        .glyphs(icon)
+        .line(pal)
+        .spans
 }
 
 /// A piece of a line. When the line is too wide, the pieces with the highest
@@ -693,17 +681,20 @@ fn no_limit_line(pal: &Palette, icon: Icon, width: usize) -> Line<'static> {
     let hint = "press b to set a monthly budget";
     let room = width.saturating_sub(HEAD_WIDTH + GAP + hint.chars().count());
     let bar = room.clamp(BAR_FLOOR.min(width), BAR_MAX);
-    let (_, empty, _) = meter_glyphs(pal, icon);
-    Line::from(vec![
+    let mut spans = vec![
         Span::styled(
             format!("{:<NAME_WIDTH$}", "No limit"),
             dim.add_modifier(Modifier::BOLD),
         ),
         Span::raw("   "),
-        Span::styled(empty.repeat(bar), fg(pal, pal.track)),
-        Span::raw(" ".repeat(GAP)),
-        Span::styled(fit(hint, width.saturating_sub(HEAD_WIDTH + bar + GAP)), dim),
-    ])
+    ];
+    spans.extend(Progress::new(0.0).width(bar).glyphs(icon).line(pal).spans);
+    spans.push(Span::raw(" ".repeat(GAP)));
+    spans.push(Span::styled(
+        fit(hint, width.saturating_sub(HEAD_WIDTH + bar + GAP)),
+        dim,
+    ));
+    Line::from(spans)
 }
 
 /// The lines of the details panel for a column `width` wide.
@@ -864,15 +855,6 @@ pub fn box_lines(
     ]
 }
 
-/// The filled cell of a meter, the rest, and the pace mark.
-fn meter_glyphs(pal: &Palette, icon: Icon) -> (&'static str, &'static str, &'static str) {
-    match icon {
-        Icon::Off => (ASCII_FILLED, ASCII_EMPTY, ASCII_MARKER),
-        _ if pal.mono => (METER, METER_THIN, METER_MARKER),
-        _ => (METER, METER, METER_MARKER),
-    }
-}
-
 /// The meter of a limit. A filled cell wears the color of its place on the
 /// scale, and the pace mark is another glyph, so it reads without color.
 fn meter_spans(
@@ -882,21 +864,13 @@ fn meter_spans(
     share: f64,
     width: usize,
 ) -> Vec<Span<'static>> {
-    let (full, empty, mark) = meter_glyphs(pal, icon);
-    let filled = ((pct / PERCENT * width as f64).round() as usize).min(width);
-    let marker = marker_cell(share, width);
-    (0..width)
-        .map(|i| {
-            if i == marker {
-                Span::styled(mark, fg(pal, pal.title).add_modifier(Modifier::BOLD))
-            } else if i < filled {
-                let at = i as f64 / width as f64 * PERCENT;
-                Span::styled(full, fg(pal, pal.usage_ink(at)))
-            } else {
-                Span::styled(empty, fg(pal, pal.track))
-            }
-        })
-        .collect()
+    Progress::new(pct / PERCENT)
+        .width(width)
+        .marker(share)
+        .fill(Fill::ByLevel)
+        .glyphs(icon)
+        .line(pal)
+        .spans
 }
 
 #[cfg(test)]
@@ -996,29 +970,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pace_marker_sits_at_the_elapsed_share_of_the_bar() {
-        // (elapsed share, bar width, cell)
-        for (share, width, cell) in [
-            (0.0, 20, 0),
-            (0.25, 20, 5),
-            (0.5, 20, 10),
-            (0.99, 20, 19),
-            (1.0, 20, 19),
-            (1.5, 20, 19),
-            (-1.0, 20, 0),
-            (0.5, 1, 0),
-        ] {
-            assert_eq!(marker_cell(share, width), cell, "{share} of {width}");
-        }
-    }
-
-    #[test]
     fn the_bar_draws_one_marker_and_fills_to_the_used_share() {
         // Arrange
         let (pct, share, width) = (50.0, 0.8, 10);
 
         for (icon, filled, empty, marker) in [
-            (Icon::Wide, METER, METER_THIN, METER_MARKER),
+            (Icon::Wide, "\u{2501}", "\u{2500}", "\u{2503}"),
             (Icon::Off, "#", "-", "|"),
         ] {
             // Act
@@ -1029,7 +986,7 @@ mod tests {
             let drawn: Vec<&str> = cells.iter().map(|c| c.content.as_ref()).collect();
             assert_eq!(drawn.len(), width);
             assert_eq!(drawn.iter().filter(|c| **c == marker).count(), 1);
-            assert_eq!(drawn[marker_cell(share, width)], marker);
+            assert_eq!(drawn[(share * width as f64) as usize], marker);
             assert_eq!(drawn.iter().filter(|c| **c == filled).count(), 5);
             assert_eq!(drawn.iter().filter(|c| **c == empty).count(), 4);
         }

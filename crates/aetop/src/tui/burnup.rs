@@ -16,7 +16,6 @@
 use super::data::Data;
 use super::dots::{line_dots, DotGrid, DOT_COLS};
 use super::fmt::{axis_money, fit, month_day, WEEKDAYS};
-use super::frame;
 use super::icon::Icon;
 use super::theme::{Ink, Palette, PaletteExt};
 use crate::burnup::Basis;
@@ -28,6 +27,7 @@ use aekit::tui::ratatui::style::Style;
 use aekit::tui::ratatui::text::{Line, Span};
 use aekit::tui::ratatui::widgets::{Padding, Paragraph};
 use aekit::tui::ratatui::Frame;
+use aekit::tui::widgets::{self, Panel};
 
 /// The plot rows that must stay before the dates and the crossings get a line.
 const MIN_PLOT_ROWS: usize = 3;
@@ -733,11 +733,13 @@ pub(super) fn render_burnup(
         return;
     }
     let note = b.map_or_else(|| "no limit known".to_string(), subject);
-    let block = frame::panel(pal, area, "Burn-up", vec![frame::dim(pal, note)], false)
+    let block = Panel::new("Burn-up")
+        .note(widgets::dim(pal, note))
+        .block(pal, area)
         .padding(Padding::ZERO);
     let inner = block.inner(area);
     let (width, rows) = (
-        usize::from(inner.width.saturating_sub(frame::padding(area).right)),
+        usize::from(inner.width.saturating_sub(Panel::padding(area).right)),
         usize::from(inner.height),
     );
     let lines = if width == 0 || rows == 0 {
