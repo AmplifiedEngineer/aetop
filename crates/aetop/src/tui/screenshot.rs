@@ -155,7 +155,7 @@ struct View {
     rows: u16,
 }
 
-/// The default layout has five tabs; `App::new` starts with the one tab
+/// The default layout has three tabs; `App::new` starts with the one tab
 /// layout, so a tab shot sets the layout first.
 fn tabs(app: &mut App, tab: usize) {
     app.layout = super::layout::Layout::default();
@@ -166,12 +166,15 @@ fn charts(app: &mut App) {
     tabs(app, 0);
 }
 
-fn history(app: &mut App) {
-    tabs(app, 1);
+/// The default layout with a tab of the user's own, which is selected.
+fn own_tab(app: &mut App, tab: &str) {
+    let text = format!("{};{tab}", super::layout::Layout::default().to_text());
+    app.layout = super::layout::Layout::parse(&text).unwrap();
+    app.go_tab(app.layout.tabs.len() as isize - 1);
 }
 
 fn breakdown(app: &mut App) {
-    tabs(app, 2);
+    tabs(app, 1);
 }
 
 fn sample_insights() -> crate::insights::Insights {
@@ -202,7 +205,7 @@ fn sample_insights() -> crate::insights::Insights {
 }
 
 fn sessions(app: &mut App) {
-    tabs(app, 3);
+    tabs(app, 2);
     // The live session has one model, the one before it has three.
     app.selected[super::sort::Panel::SessionList.index()] = 1;
     let Some(id) = app.selected_session() else {
@@ -244,7 +247,10 @@ fn sessions(app: &mut App) {
 }
 
 fn insights(app: &mut App) {
-    tabs(app, 4);
+    own_tab(
+        app,
+        "Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2",
+    );
     app.show_overview(Ok(sample::overview(NOW)));
 }
 
@@ -259,8 +265,8 @@ fn layout_editor(app: &mut App) {
 }
 
 fn add_panel(app: &mut App) {
-    history(app);
-    let mut editor = super::editor::Editor::new(&app.layout, 1);
+    own_tab(app, "History=sessions,spend.daily|");
+    let mut editor = super::editor::Editor::new(&app.layout, app.tab);
     for key in ['a', 'j', 'j'] {
         editor.key(KeyCode::Char(key));
     }
@@ -294,13 +300,6 @@ const VIEWS: &[View] = &[
         rows: ROWS,
     },
     View {
-        stem: "history",
-        label: "AE Agent Budget Dashboard History tab: the sessions of each day beside the cost of each day",
-        setup: history,
-        reading: false,
-        rows: ROWS,
-    },
-    View {
         stem: "breakdown",
         label: "AE Agent Budget Dashboard Breakdown tab: health, models, live sessions, tools, skills, agents and projects",
         setup: breakdown,
@@ -316,7 +315,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "insights",
-        label: "AE Agent Budget Dashboard Insights tab: what could be saved, the costliest prompts, the failed tool calls and the costliest sessions",
+        label: "AE Agent Budget Dashboard with an Insights tab added: what could be saved, the costliest prompts, the failed tool calls and the costliest sessions",
         setup: insights,
         reading: false,
         rows: ROWS,

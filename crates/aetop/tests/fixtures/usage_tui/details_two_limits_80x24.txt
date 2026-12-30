@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard   1  2 History  3  4  5    last 30 days   01:46 UTC
+ AE                1 Charts  2 Breakdown  3 Sessions   last 30 days   01:46 UTC
 ╭─ Spend ──────────────╮╭─ 5 hour limit ───────────╮╭─ Weekly limit ───────────╮
 │ ~$20.27              ││ 50% used        50% left ││ 30% used        70% left │
 │╭─ Details ──────────────────────────────────────────────────────────────────╮│
@@ -9,16 +9,16 @@
 ││  cost         ~$20.27 (estimated)                                          ││
 ││  tokens        618.8K                                                      ││
 ││  messages          26                                                      ││
-││  5 hour   r ####|-----   50%  ! hits it in 2h 0m  resets in 3h 0m (04:46)  ││
-││  5 hour     left 50%      pace +10pt   usage probe                         ││
+╰│  5 hour   r ####|-----   50%  ! hits it in 2h 0m  resets in 3h 0m (04:46)  │╯
+╭│  5 hour     left 50%      pace +10pt   usage probe                         │╮
 ││  7 day    r ###-|-----   30%  + ok  safe  resets in 4d (Mon 09-07)         ││
 ││  7 day      left 70%      pace -13pt   usage probe                         ││
 ││  Monthly  u |---------    3%  $3.05 of $100  + ok  safe  resets in 27d     ││
-││  Monthly    left $96.95   pace -4pt    manual, local                       ││
-││  Spend    h this week $3.05 #####-----  last week $6.21 ##########  -51%   ││
+╰│  Monthly    left $96.95   pace -4pt    manual, local                       │╯
+╭│  Spend    h this week $3.05 #####-----  last week $6.21 ##########  -51%   │╮
 ││                                                                            ││
 ││  any key closes                                                            ││
 │╰────────────────────────────────────────────────────────────────────────────╯│
-│ 08-17   s-16     beta  son~    $1.30 ││ Fri 08-21     1   23.8K     $0.30    │
+│                                      ││                                      │
 ╰──────────────────────────────────────╯╰──────────────────────────────────────╯
- Tab panel r range v view t theme e layout ? help q quit   updated 01:46:40 UTC
+ 1 hidden, 27 rows  Tab panel r range v view ? help q quit updated 01:46:40 UTC

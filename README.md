@@ -45,9 +45,9 @@ In a terminal, `aetop setup` is a short wizard. It also installs a background se
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/breakdown-light.svg"><img alt="The Breakdown tab" src="docs/images/aetop/breakdown-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/add-panel-light.svg"><img alt="The layout editor adding a panel" src="docs/images/aetop/add-panel-dark.svg"></picture> |
 
-| What to change to spend less | How close each limit is |
+| Every limit and its figures | How fast you spend |
 | --- | --- |
-| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/insights-light.svg"><img alt="The Insights tab" src="docs/images/aetop/insights-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/charts-light.svg"><img alt="The Charts tab" src="docs/images/aetop/charts-dark.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/details-light.svg"><img alt="The details window" src="docs/images/aetop/details-dark.svg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aetop/charts-light.svg"><img alt="The Charts tab" src="docs/images/aetop/charts-dark.svg"></picture> |
 
 More in the [feature tour](docs/features.md).
 

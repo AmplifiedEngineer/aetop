@@ -1797,7 +1797,7 @@ mod tests {
         let text = screen(&app, 140, 30);
 
         assert!(text.contains("1 Charts"), "{text}");
-        assert!(text.contains("3 Breakdown"), "{text}");
+        assert!(text.contains("2 Breakdown"), "{text}");
         assert!(text.contains("Tab panel"), "{text}");
     }
 
@@ -1823,7 +1823,7 @@ mod tests {
         let number = app.tab;
         app.key(press(KeyCode::F(3)));
 
-        assert_eq!((second, wrapped, number, app.tab), (1, 4, 1, 2));
+        assert_eq!((second, wrapped, number, app.tab), (1, 2, 1, 2));
     }
 
     #[test]
@@ -1862,10 +1862,7 @@ mod tests {
         for width in [100, 140] {
             let text = screen(&app, width, 30);
             let title = text.lines().next().unwrap();
-            for (i, name) in ["Charts", "History", "Breakdown", "Sessions", "Insights"]
-                .iter()
-                .enumerate()
-            {
+            for (i, name) in ["Charts", "Breakdown", "Sessions"].iter().enumerate() {
                 let x = title.find(name).unwrap() as u16;
                 let area = Rect::new(0, 0, width, 1);
                 assert_eq!(summary::tab_at(&app, area, x), Some(i), "{title}");
@@ -1916,7 +1913,7 @@ mod tests {
         let mut app = tabbed_app();
         app.focus = crate::tui::sort::Panel::Spend;
 
-        app.key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+        app.key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
 
         assert_eq!(app.focus, crate::tui::sort::Panel::Projects);
     }
@@ -2021,7 +2018,7 @@ mod tests {
     #[test]
     fn the_tab_key_wraps_inside_the_panels_of_a_tab() {
         let mut app = tabbed_app();
-        app.go_tab(1);
+        app.layout = Layout::parse("History=sessions,spend.daily|").unwrap();
         app.focus = crate::tui::sort::Panel::Spend;
 
         app.key(press(KeyCode::Tab));
@@ -2128,11 +2125,11 @@ mod tests {
         assert_eq!(
             effect,
             crate::tui::app::Effect::SaveLayout(
-                "History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2"
+                "Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|"
                     .into()
             )
         );
-        assert_eq!(app.layout.tabs.len(), 4);
+        assert_eq!(app.layout.tabs.len(), 2);
         assert_eq!(app.tab, 0);
         assert!(app.editor.is_some());
     }
@@ -2150,7 +2147,7 @@ mod tests {
         // Assert
         assert!(app.editor.is_none());
         assert_eq!(effect, crate::tui::app::Effect::None);
-        assert_eq!(app.layout.tabs.len(), 4);
+        assert_eq!(app.layout.tabs.len(), 2);
     }
 
     #[test]

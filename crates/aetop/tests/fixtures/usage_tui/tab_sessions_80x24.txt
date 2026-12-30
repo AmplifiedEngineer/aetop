@@ -1,4 +1,4 @@
- AE  Agent Budget Dashboard   1  2  3  4 Sessions  5   last 30 days   01:46 UTC
+ AE                1 Charts  2 Breakdown  3 Sessions   last 30 days   01:46 UTC
 ╭─ Spend ──────────────╮╭─ Limits ─────────────────────────────────────────────╮
 │ ~$20.27              ││ No plan limit is known                               │
 │ $0.68 a day          ││ press b to set a monthly budget                      │
