@@ -12,7 +12,7 @@ Every picture uses sample data.
 | You want to | Go to |
 | --- | --- |
 | See if you will hit a plan limit | [Plan limits and pace](#plan-limits-and-pace) |
-| See where the money goes | [Charts](#charts), [History](#history), [Breakdown](#breakdown) |
+| See where the money goes | [Charts](#charts), [Breakdown](#breakdown) |
 | Follow or read one session | [Sessions](#sessions), [Conversations](#read-a-conversation) |
 | Arrange the screen your way | [Your own layout](#your-own-layout) |
 | Use the numbers in a script | [Text and JSON](#text-and-json) |
@@ -42,12 +42,6 @@ The first tab answers two questions: how fast do you spend, and on which model.
 - **Tokens per day** shows the volume behind the cost.
 
 Press `r` to change the period: today, this week, this month or all of it.
-
-## History
-
-The sessions of each day, beside the cost of each day. Sort by any column with `s`, and turn the order around with `S`.
-
-<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/history-light.svg"><img alt="The History tab" src="images/aetop/history-dark.svg"></picture>
 
 ## Breakdown
 
@@ -90,12 +84,6 @@ Press `Enter` on a session to read what was said: your prompts, the replies, and
 <picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/conversation-light.svg"><img alt="A conversation in a window over the dashboard" src="images/aetop/conversation-dark.svg"></picture>
 
 aetop keeps its own copy of the last 30 days, so a session stays readable after Claude Code or Codex deletes its transcript. The copy leaves out the output of the tools and stays on your machine. [Settings](settings.md) says how to keep more days, or none.
-
-## Insights
-
-What to change to spend less, across every session of the period: the cost of long pauses and large contexts, your costliest prompts and sessions, and the tools that fail most. Press `Enter` on a prompt or a session to read its conversation. The figures come from the files on your machine, and no model reads them. [Find what costs too much](dashboard.md#find-what-costs-too-much) explains each panel.
-
-<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/insights-light.svg"><img alt="The Insights tab: what could be saved, the costliest prompts and sessions, and the failed tool calls" src="images/aetop/insights-dark.svg"></picture>
 
 ## Your own layout
 
@@ -140,3 +128,9 @@ aetop --json --range 30d | jq -r '.groups.repo[] | "\(.key) \(.cost_usd)"'
 ## Private by default
 
 aetop reads files on your machine, and its telemetry receiver listens on 127.0.0.1 only. It makes one download, the public model price list, and you can turn that off. [Privacy](../README.md#privacy) lists everything it reads, sends and stores.
+
+### Panels to add
+
+Some panels are not on the default tabs: the sessions of each day, the cost of each day, and four that show what to change to spend less. The picture shows those four on a tab of their own: the cost of long pauses and large contexts, your costliest prompts and sessions, and the tools that fail most. Press `Enter` on a prompt or a session to read its conversation. The figures come from the files on your machine, and no model reads them. [Find what costs too much](dashboard.md#find-what-costs-too-much) explains each panel.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="images/aetop/insights-light.svg"><img alt="A tab with four added panels: what could be saved, the costliest prompts and sessions, and the failed tool calls" src="images/aetop/insights-dark.svg"></picture>

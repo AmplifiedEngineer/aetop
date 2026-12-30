@@ -302,7 +302,7 @@ pub(super) fn add_telemetry(data: &mut Data) {
     data.telemetry_rows = true;
 }
 
-/// What the Insights tab shows, over the whole range.
+/// What the insights panels show, over the whole range.
 pub(super) fn overview(now: i64) -> Overview {
     const HOUR: i64 = 3_600;
     let cause = |usd, times, sessions| Cause {

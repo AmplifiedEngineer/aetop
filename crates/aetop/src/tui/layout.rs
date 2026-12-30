@@ -340,11 +340,6 @@ impl Default for Layout {
                 ],
             )
         };
-        // The record of the range by date, at full height.
-        let history = Tab {
-            rows: Some(vec![2]),
-            ..tab("History", &[PanelId::Sessions, PanelId::SpendDaily])
-        };
         let breakdown = Tab {
             rows: Some(vec![2, 2, 3]),
             wide: vec![PanelId::Models, PanelId::BreakdownTools],
@@ -368,22 +363,8 @@ impl Default for Layout {
             wide: vec![PanelId::Session],
             ..tab("Sessions", &[PanelId::SessionList, PanelId::Session])
         };
-        // What to change to spend less, across every session of the range.
-        let insights = Tab {
-            rows: Some(vec![2, 2]),
-            wide: vec![PanelId::TopPrompts, PanelId::TopSessions],
-            ..tab(
-                "Insights",
-                &[
-                    PanelId::Savings,
-                    PanelId::TopPrompts,
-                    PanelId::FailedTools,
-                    PanelId::TopSessions,
-                ],
-            )
-        };
         Layout {
-            tabs: vec![charts, history, breakdown, sessions, insights],
+            tabs: vec![charts, breakdown, sessions],
         }
     }
 }
@@ -711,18 +692,15 @@ mod tests {
     }
 
     #[test]
-    fn the_default_layout_has_its_five_tabs() {
+    fn the_default_layout_has_its_three_tabs() {
         let layout = Layout::default();
 
         let names: Vec<&str> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
 
-        assert_eq!(
-            names,
-            ["Charts", "History", "Breakdown", "Sessions", "Insights"]
-        );
+        assert_eq!(names, ["Charts", "Breakdown", "Sessions"]);
     }
 
-    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;History=sessions,spend.daily|;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|;Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2";
+    const OWNER_DEFAULT: &str = "Charts=burnup|models:2,hourly|spend,tokens;Breakdown=breakdown.health,models:2|live,breakdown.tools:2|breakdown.skills,breakdown.agents,breakdown.projects;Sessions=session.list,session.details:2|";
 
     #[test]
     fn the_default_layout_text_is_the_built_in_arrangement_and_round_trips() {

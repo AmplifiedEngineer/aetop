@@ -21,10 +21,10 @@ Below it, each tab has its own panels:
 | Tab | Shows |
 | --- | --- |
 | Charts | burn-up, models, spend per hour, spend per day and tokens per day |
-| History | the sessions of each day, beside the cost of each day |
 | Breakdown | health, models, live sessions, tools, skills, agents and projects |
 | Sessions | the active sessions, then the earlier ones, beside the details of the selected one |
-| Insights | what you could save, the costliest prompts and sessions, and the tools that fail |
+
+More panels are ready to add, such as the sessions of each day, the cost of each day, and [what costs too much](#find-what-costs-too-much). Press `e` to [edit the layout](#edit-the-layout).
 
 A blue border marks the panel your keys act on.
 
@@ -67,16 +67,14 @@ The background service must run, see [Setup](setup.md). A panel with too few row
 
 ## Find what costs too much
 
-Open the Insights tab. It covers every session of the period on this machine, and follows the filter and the account. It asks no model.
+Four panels show what to change to spend less. They are not on the default tabs. Press `e`, then `n` for a new tab and `a` to add each one. They cover every session of the period on this machine, and follow the filter and the account. They ask no model.
 
 - **Could save** adds up two costs you can avoid. A pause of an hour or more makes the agent write its context to the cache again. A context over 200K tokens costs more to read again with each message. The amounts are estimates.
 - **Costliest prompts** lists up to 50 prompts, dearest first. The cost of a prompt is every message from it until your next prompt in that session.
 - **Failed tool calls** counts the calls of each tool, how many failed, and the most failures in a row in one session. Codex does not record failed calls.
 - **Costliest sessions** lists up to 50 sessions, with what each could save. `what helps` is the tip that saves most, for a session that has [tips](#insights).
 
-Press `s` to sort by another column, and `Enter` to read the conversation of a prompt or a session. The tab reads the sessions again about once a minute. The prompts and the tools come from the copy of your conversations that `history.days` keeps, so with `0` those two panels stay empty.
-
-If you changed your layout before this tab existed, aetop keeps your tabs as they are. Press `e`, then `n` for a new tab and `a` to add the four panels: Could save, Costliest prompts, Failed tool calls and Costliest sessions.
+Press `s` to sort by another column, and `Enter` to read the conversation of a prompt or a session. These panels read the sessions again about once a minute. The prompts and the tools come from the copy of your conversations that `history.days` keeps, so with `0` those two panels stay empty.
 
 ## Read what was said
 

@@ -974,9 +974,22 @@ fn tabbed(tab: usize) -> App {
     a
 }
 
+const HISTORY_TAB: &str = "History=sessions,spend.daily|";
+const INSIGHTS_TAB: &str =
+    "Insights=insights.savings,insights.prompts:2|insights.tools,insights.sessions:2";
+
+/// The default layout with one more tab, which is selected.
+fn with_tab(tab: &str) -> App {
+    let mut a = tabbed(0);
+    let text = format!("{};{tab}", a.layout.to_text());
+    a.layout = crate::tui::layout::Layout::parse(&text).unwrap();
+    a.go_tab(a.layout.tabs.len() as isize - 1);
+    a
+}
+
 #[test]
 fn the_insights_tab_at_100x30_and_80x24() {
-    let mut a = tabbed(4);
+    let mut a = with_tab(INSIGHTS_TAB);
     let reading = draw(&a, 100, 30);
     a.show_overview(Ok(sample::overview(a.data.as_ref().unwrap().now)));
 
@@ -987,7 +1000,7 @@ fn the_insights_tab_at_100x30_and_80x24() {
 
 #[test]
 fn the_insights_panels_say_why_they_are_empty() {
-    let mut a = tabbed(4);
+    let mut a = with_tab(INSIGHTS_TAB);
     let shown = |a: &App| draw(a, 150, 40);
 
     a.show_overview(Ok(crate::overview::Overview::default()));
@@ -1118,14 +1131,14 @@ fn a_pinned_breakdown_slot_without_the_focus_does_not_scroll_with_its_sibling() 
 
 #[test]
 fn the_history_tab_shows_sessions_beside_the_cost_per_day_at_100x30() {
-    check("tab_history_100x30", &draw(&tabbed(1), 100, 30));
+    check("tab_history_100x30", &draw(&with_tab(HISTORY_TAB), 100, 30));
 }
 
 #[test]
 fn the_sessions_tab_shows_the_details_of_the_selected_session() {
     use crate::tui::session_details::SessionDetails;
     // Arrange
-    let mut a = tabbed(3);
+    let mut a = tabbed(2);
     let id = a.selected_session().unwrap();
     let events = [crate::UsageEvent {
         session_id: id.clone(),
@@ -1157,7 +1170,7 @@ fn the_sessions_tab_shows_the_details_of_the_selected_session() {
 
 #[test]
 fn the_breakdown_tab_shows_its_views_at_80x24() {
-    check("tab_breakdown_80x24", &draw(&tabbed(2), 80, 24));
+    check("tab_breakdown_80x24", &draw(&tabbed(1), 80, 24));
 }
 
 #[test]
