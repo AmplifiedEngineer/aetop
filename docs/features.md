@@ -56,7 +56,7 @@ Which model, agent, skill, project or tool the cost comes from.
 - **Skills** and **Agents** show the requests, tokens and cost of each one.
 - **Projects** adds up each repo.
 
-Agent and skill costs, error rates and times need telemetry, which `aetop setup` turns on. Without it, you still see how often each one ran.
+Agent and skill costs and times need telemetry, which `aetop setup` turns on. Without it, you still see how often each one ran. The errors of the tools Claude Code ran in the last 30 days come from the session history, with or without telemetry.
 
 Press `Enter` on a project or a model to filter the whole dashboard by it, or `/` to type a filter. Press `c` to clear it.
 

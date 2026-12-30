@@ -143,7 +143,7 @@ If your terminal does not send `Shift` with an arrow, use `H`, `J`, `K` and `L`.
 
 aetop counts usage from the session history on your machine. With [telemetry](setup.md) on, it also knows the cost of each agent and skill, and how long each tool takes.
 
-- `~` after a count means it comes from the session history alone. In front of a cost, it means part of the cost is an estimate.
+- `~` after a count means some or all of it comes from the session history, which does not say how long a call took. In front of a cost, it means part of the cost is an estimate.
 - `n/a` means the session history does not hold that figure.
 - `unpriced` in the title row names a model with no known price. Its cost counts as zero.
 

@@ -886,16 +886,18 @@ fn a_transcript_only_tool_has_no_previous_average_to_compare() {
     let mut a = health_app(false, ProjectsView::Tools);
     let data = a.data.as_mut().unwrap();
     data.health.tools = vec![agent.clone()];
-    data.health.tools_before = vec![agent];
-    let text = draw(&a, 160, 30);
-    assert!(text.contains("source transcripts"), "{text}");
-    let line = text.lines().find(|l| l.contains("Agent        ")).unwrap();
-    let row = line.rsplit("│ │").next().unwrap();
-    let dashes = row
-        .split_whitespace()
-        .filter(|c| c.trim_end_matches('│') == "-")
-        .count();
-    assert!(dashes >= 4 && !row.contains("new"), "{row}");
+    for before in [vec![agent], Vec::new()] {
+        a.data.as_mut().unwrap().health.tools_before = before;
+        let text = draw(&a, 160, 30);
+        assert!(text.contains("source transcripts"), "{text}");
+        let line = text.lines().find(|l| l.contains("Agent        ")).unwrap();
+        let row = line.rsplit("│ │").next().unwrap();
+        let dashes = row
+            .split_whitespace()
+            .filter(|c| c.trim_end_matches('│') == "-")
+            .count();
+        assert!(dashes >= 4 && !row.contains("new"), "{row}");
+    }
 }
 
 #[test]

@@ -357,15 +357,18 @@ pub fn rate_limited_at(conn: &Connection, since: i64, until: i64) -> Result<Vec<
         .map_err(|e| format!("failed to read rate limit errors: {e}"))
 }
 
+/// The name telemetry gives the tools of every MCP server.
+const MCP_TOOL: &str = "mcp_tool";
+
 /// Tool calls of one tool in a window. `calls` counts every call, live or
-/// from a transcript. A transcript call has no outcome and no duration, so
-/// `failures` and `total_ms` cover only calls that have one (`outcomes` and
-/// `timed` count them) and nothing is guessed for the rest.
+/// from a transcript. A transcript call has no duration, and an outcome only when
+/// the history keeps it, so `failures` and `total_ms` cover only calls that have
+/// one (`outcomes` and `timed` count them) and nothing is guessed for the rest.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolStat {
     pub name: String,
     pub calls: u64,
-    /// Calls known only from a transcript: counted, but no outcome or time.
+    /// Calls known only from a transcript: counted, but no time.
     pub transcript_calls: u64,
     pub failures: u64,
     /// Calls with a known outcome.
@@ -401,11 +404,10 @@ impl ToolStat {
 }
 
 /// The tools used in `[since, until)`, busiest first, then by name, from one
-/// merged set of calls. Per tool use id the live row wins. A transcript call
-/// (`tool_invocation_events`, shown as the `Agent` or `Skill` tool) counts only
-/// when the call has no live row at all, so each call counts once whatever
-/// the agent name says. The same rule written as a view:
-/// `live UNION ALL (transcript events NOT IN live)`.
+/// merged set of calls. Each call counts once, by its tool use id, from the
+/// first source that has it: the live rows, then the calls of the attached
+/// history (this machine, the days it keeps), then `tool_invocation_events`,
+/// which reaches further back but holds only the `Agent` and `Skill` tools.
 pub fn tool_stats(
     conn: &Connection,
     since: i64,
@@ -428,7 +430,34 @@ pub fn tool_stats(
     } else {
         ""
     };
-    let live_account = scope.sessions_clause("session_id", 4);
+    let kept = crate::history::is_attached(conn).then_some(crate::history::ATTACHED);
+    // Telemetry reports every MCP tool under one name.
+    let live_name = kept.map_or("t.tool_name".to_string(), |kept| {
+        format!(
+            "CASE t.tool_name WHEN '{MCP_TOOL}' THEN COALESCE(
+                (SELECT h.tool FROM {kept}.tool_calls h
+                 WHERE h.session_id = t.session_id AND h.id = t.tool_use_id), t.tool_name)
+             ELSE t.tool_name END"
+        )
+    });
+    let live_account = scope.sessions_clause("t.session_id", 4);
+    let from_history = kept.map_or(String::new(), |kept| {
+        let account = scope.sessions_clause("h.session_id", 4);
+        format!(
+            "UNION ALL
+         SELECT h.tool, 1 - h.failed, NULL, 1 FROM {kept}.tool_calls h
+         WHERE h.timestamp >= ?1 AND h.timestamp < ?2
+           AND (?3 IS NULL OR ?3 = {LOCAL_MACHINE_SQL}) {account}
+           AND NOT EXISTS (SELECT 1 FROM telemetry_tools t
+                           WHERE t.session_id = h.session_id AND t.tool_use_id = h.id)"
+        )
+    });
+    let not_kept = kept.map_or(String::new(), |kept| {
+        format!(
+            "AND NOT EXISTS (SELECT 1 FROM {kept}.tool_calls h
+                           WHERE h.session_id = e.session_id AND h.id = e.event_id)"
+        )
+    });
     let from_transcripts = if transcript {
         format!(
             "UNION ALL
@@ -437,16 +466,18 @@ pub fn tool_stats(
          WHERE e.timestamp >= ?1 AND e.timestamp < ?2 AND (?3 IS NULL OR e.machine = ?3)
            {transcript_account}
            AND NOT EXISTS (SELECT 1 FROM telemetry_tools t
-                           WHERE t.session_id = e.session_id AND t.tool_use_id = e.event_id)"
+                           WHERE t.session_id = e.session_id AND t.tool_use_id = e.event_id)
+           {not_kept}"
         )
     } else {
         String::new()
     };
     let sql = format!(
         "WITH calls(n, ok, ms, tr) AS (
-            SELECT tool_name, success, duration_ms, 0 FROM telemetry_tools
-            WHERE timestamp >= ?1 AND timestamp < ?2 AND (?3 IS NULL OR machine = ?3)
+            SELECT {live_name}, t.success, t.duration_ms, 0 FROM telemetry_tools t
+            WHERE t.timestamp >= ?1 AND t.timestamp < ?2 AND (?3 IS NULL OR t.machine = ?3)
             {live_account}
+            {from_history}
             {from_transcripts})
          SELECT CASE WHEN n = '' THEN 'unknown' ELSE n END AS name,
                 COUNT(*), SUM(tr), COALESCE(SUM(1 - ok), 0), COUNT(ok), COUNT(ms),
@@ -1438,6 +1469,107 @@ mod tests {
         assert!(tool_stats(&conn, 100, 200, RowScope::default())
             .unwrap()
             .is_empty());
+    }
+
+    /// `with_events` beside a history holding `(id, session, at, tool, failed)`.
+    fn with_history(
+        tag: &str,
+        events: &[(&str, &str, i64, &str)],
+        calls: &[(&str, &str, i64, &str, bool)],
+    ) -> Connection {
+        let dir = std::env::temp_dir().join(format!("aetop-kept-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("history.db");
+        let history = crate::history::open(&db).unwrap();
+        for (id, session, at, tool, failed) in calls {
+            history
+                .execute(
+                    "INSERT INTO tool_calls (session_id, id, tool, timestamp, failed)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![session, id, tool, at, failed],
+                )
+                .unwrap();
+        }
+        let conn = with_events(events);
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO meta (key, value) VALUES ('machine_id', 'here');",
+        )
+        .unwrap();
+        crate::history::attach(&conn, &db);
+        assert!(crate::history::is_attached(&conn));
+        conn
+    }
+
+    #[test]
+    fn a_call_in_every_source_counts_once_and_the_history_gives_the_outcome() {
+        // Arrange
+        let conn = with_history(
+            "merge",
+            &[("a1", "s1", 10, "agent"), ("a0", "s1", 5, "agent")],
+            &[
+                ("a1", "s1", 10, "Agent", false),
+                ("b1", "s1", 11, "Bash", false),
+                ("b2", "s1", 12, "Bash", true),
+                ("b3", "s1", 13, "Bash", false),
+                ("late", "s1", 500, "Bash", true),
+            ],
+        );
+        insert_tool(&conn, &tool("b1", "Bash", true, 40, 11)).unwrap();
+
+        // Act
+        let stats = tool_stats(&conn, 0, 100, RowScope::default()).unwrap();
+
+        // Assert
+        let bash = stat(&stats, "Bash");
+        assert_eq!((bash.calls, bash.transcript_calls), (3, 2));
+        assert_eq!((bash.failures, bash.outcomes), (1, 3));
+        assert_eq!((bash.timed, bash.total_ms), (1, 40));
+        let agent = stat(&stats, "Agent");
+        assert_eq!((agent.calls, agent.outcomes), (2, 1));
+    }
+
+    #[test]
+    fn the_history_names_the_mcp_tool_telemetry_hides() {
+        let conn = with_history("mcp", &[], &[("m1", "s1", 10, "mcp__docs__read", false)]);
+        insert_tool(&conn, &tool("m1", "mcp_tool", true, 5, 10)).unwrap();
+        insert_tool(&conn, &tool("m2", "mcp_tool", true, 5, 10)).unwrap();
+
+        let stats = tool_stats(&conn, 0, 100, RowScope::default()).unwrap();
+
+        let names: Vec<&str> = stats.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["mcp__docs__read", "mcp_tool"]);
+        assert!(stats.iter().all(|s| s.calls == 1));
+    }
+
+    #[test]
+    fn the_history_counts_for_this_machine_only() {
+        let conn = with_history("machine", &[], &[("b1", "s1", 10, "Bash", false)]);
+        let of = |id| {
+            tool_stats(&conn, 0, 100, RowScope::machine(id))
+                .unwrap()
+                .len()
+        };
+
+        assert_eq!((of(None), of(Some("here")), of(Some("other"))), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_missing_or_unreadable_history_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("aetop-kept-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (missing, broken) = (dir.join("missing.db"), dir.join("broken.db"));
+        std::fs::write(&broken, "not a database, but long enough to be read as one").unwrap();
+        let conn = with_events(&[("a1", "s1", 10, "agent")]);
+
+        for db in [&missing, &broken] {
+            crate::history::attach(&conn, db);
+
+            assert!(!crate::history::is_attached(&conn));
+            let stats = tool_stats(&conn, 0, 100, RowScope::default()).unwrap();
+            assert_eq!(stats.len(), 1);
+        }
+        assert!(!missing.exists());
     }
 
     #[test]
