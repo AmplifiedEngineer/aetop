@@ -136,7 +136,7 @@ pub fn parts(setup: &Setup, service_file: Option<String>) -> Vec<Part> {
         part(
             PartId::Codex,
             "Codex",
-            "Sends telemetry to AE Agent Budget Dashboard, and adds the notify program when none is set.",
+            "Sends telemetry to AE Agent Budget Dashboard, and adds the notify program. A program you already have still runs.",
             CodexSetup.file(home),
         ),
         part(

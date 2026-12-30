@@ -348,7 +348,7 @@ fn uninstall_restores_every_fixture_byte_for_byte() {
             answers: &["all", "n", "y"],
         },
         Case {
-            name: "codex notify replaced",
+            name: "codex notify chained",
             settings: CLAUDE,
             codex: CODEX_WITH_NOTIFY,
             answers: &["all", "y", "y", "y"],

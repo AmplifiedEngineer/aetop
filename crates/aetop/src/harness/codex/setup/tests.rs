@@ -21,6 +21,8 @@ const CODEX_WITH_NOTIFY: &str =
     include_str!("../../../../tests/fixtures/setup/codex-config-notify.toml");
 const CONFIG_REL: &str = ".codex/config.toml";
 const OUR_NOTIFY: &str = "notify = [\"aetop\", \"hook\", \"turn\"]";
+const CHAINED_NOTIFY: &str =
+    "notify = [\"aetop\", \"hook\", \"turn\", \"--then\", \"notify-send\", \"Codex\"]";
 const COLLECTOR_PORT: u16 = 47_411;
 const COLLECTOR_TOKEN: &str = "aetop-test-token";
 
@@ -91,9 +93,9 @@ fn without_a_notify_setup_writes_one_and_uninstall_removes_it_keeping_every_comm
 }
 
 #[test]
-fn an_existing_notify_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
+fn an_existing_notify_is_chained_on_a_yes_and_uninstall_puts_it_back() {
     // Arrange
-    let home = home_with("codex-replace", CODEX_WITH_NOTIFY);
+    let home = home_with("codex-chain", CODEX_WITH_NOTIFY);
     let mut script = Script::new(&["y"]);
 
     // Act
@@ -104,8 +106,7 @@ fn an_existing_notify_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
     // Assert
     assert!(lines.is_empty(), "{lines:?}");
     assert_eq!(script.asked.len(), 1, "{:?}", script.asked);
-    assert!(edited.contains(OUR_NOTIFY), "{edited}");
-    assert!(!edited.contains("notify-send"), "{edited}");
+    assert!(edited.contains(CHAINED_NOTIFY), "{edited}");
     assert!(
         edited.contains("# another program's desktop note"),
         "{edited}"
@@ -115,8 +116,8 @@ fn an_existing_notify_is_replaced_on_a_yes_and_uninstall_puts_it_back() {
 }
 
 #[test]
-fn an_existing_notify_is_skipped_on_a_no_or_an_empty_answer() {
-    for typed in ["n", ""] {
+fn an_existing_notify_is_skipped_on_a_no_or_an_unclear_answer() {
+    for typed in ["n", "what"] {
         // Arrange
         let home = home_with("codex-skip", CODEX_WITH_NOTIFY);
         let mut script = Script::new(&[typed]);
@@ -136,7 +137,7 @@ fn an_existing_notify_is_skipped_on_a_no_or_an_empty_answer() {
 }
 
 #[test]
-fn under_yes_an_existing_notify_is_skipped_with_one_line_that_shows_no_value() {
+fn under_yes_an_existing_notify_is_chained_without_a_line() {
     // Arrange
     let home = home_with("codex-yes-existing", CODEX_WITH_NOTIFY);
 
@@ -144,18 +145,44 @@ fn under_yes_an_existing_notify_is_skipped_with_one_line_that_shows_no_value() {
     let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
 
     // Assert
-    assert!(read_config(&home).contains("notify = [\"notify-send\""));
-    assert!(!records_notify(&home));
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("notify"), "{lines:?}");
-    assert!(!lines[0].contains("notify-send"), "{lines:?}");
+    assert!(read_config(&home).contains(CHAINED_NOTIFY));
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn a_notify_that_is_not_a_list_of_words_is_left_with_one_line() {
+    for value in ["\"say done\"", "[\"say\", 1]"] {
+        // Arrange
+        let config = format!("notify = {value}\n");
+        let home = home_with("codex-odd-notify", &config);
+
+        // Act
+        let lines = run_setup_on(&home, &mut Consent::Yes).expect("setup");
+
+        // Assert
+        assert!(read_config(&home).contains(config.trim()), "{value}");
+        assert!(!records_notify(&home), "{value}");
+        assert_eq!(lines, [UNREADABLE_LINE], "{value}");
+    }
+}
+
+#[test]
+fn an_empty_notify_list_becomes_ours_with_nothing_chained() {
+    // Arrange
+    let home = home_with("codex-empty-notify", "notify = []\n");
+
+    // Act
+    run_setup_on(&home, &mut Consent::Yes).expect("setup");
+
+    // Assert
+    assert!(read_config(&home).contains(OUR_NOTIFY));
 }
 
 #[test]
 fn a_re_run_changes_nothing_and_asks_nothing() {
     for (tag, config, answers) in [
         ("codex-rerun-fresh", CODEX, &[][..]),
-        ("codex-rerun-replaced", CODEX_WITH_NOTIFY, &["y"][..]),
+        ("codex-rerun-chained", CODEX_WITH_NOTIFY, &["y"][..]),
     ] {
         // Arrange
         let home = home_with(tag, config);
@@ -223,6 +250,9 @@ fn the_written_notify_is_one_array_value_in_the_manifest() {
     assert_eq!(entry["format"], "toml");
     assert_eq!(entry["key_path"], json!(["notify"]));
     assert_eq!(entry["prior"], json!(["notify-send", "Codex"]));
-    assert_eq!(entry["written"], json!(["aetop", "hook", "turn"]));
+    assert_eq!(
+        entry["written"],
+        json!(["aetop", "hook", "turn", "--then", "notify-send", "Codex"])
+    );
     assert_eq!(entry["owner"], "aetop");
 }

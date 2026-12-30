@@ -77,7 +77,7 @@ aetop reads the rollouts in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, read
 
 ### Hooks
 
-`aetop setup` sets `notify` in `~/.codex/config.toml` to `["aetop", "hook", "turn"]`. Codex runs one notify program only, so setup asks before it replaces another one and `--yes` leaves it alone. Codex passes its notify JSON as the last argument.
+`aetop setup` sets `notify` in `~/.codex/config.toml` to `["aetop", "hook", "turn"]`. Codex runs one notify program only. When another one is set, setup asks to keep it and writes `["aetop", "hook", "turn", "--then", "<program>", "<its arguments>"]`: the hook starts that program with the same JSON and does not wait for it. `--yes` keeps it too. Codex passes its notify JSON as the last argument.
 
 ### Plan limits
 

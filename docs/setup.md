@@ -18,7 +18,7 @@ In a terminal, setup is a wizard: choose the parts, confirm the files it changes
 
 When Claude Code or Codex has no telemetry set, setup adds aetop's without asking. When telemetry already goes somewhere else, setup asks whether to overwrite it, and the default is yes. `--yes` overwrites it too. Pass `--keep-telemetry` to leave it as it is: aetop then reads that harness's transcripts only. `aetop uninstall` puts the overwritten values back.
 
-Codex runs one program at the end of a turn. When another program is set there, setup keeps it. Run `aetop setup --harness codex` to get the question that replaces it, where the default is no.
+Codex runs one program at the end of a turn. When another program is set there, setup asks to keep it, and the default is yes. aetop then starts that program after each turn with the arguments Codex sends. A failure in one does not stop the other. `aetop uninstall` puts the original setting back.
 
 Restart the Claude Code and Codex sessions that were open before setup. A session reads its telemetry settings when it starts, and an older one sends nothing until you restart it. aetop still counts it from its transcript. `aetop status` shows how many Claude Code sessions from the last hour sent no telemetry.
 
