@@ -479,6 +479,7 @@ fn unit_of(home: &Path, runner: &Recording) -> PathBuf {
     service::unit_path(home, service::detect(runner).expect("a service manager"))
 }
 
+#[cfg(unix)]
 #[test]
 fn yes_installs_the_service_and_uninstall_removes_it() {
     // Arrange
@@ -514,6 +515,7 @@ fn no_daemon_leaves_the_machine_without_a_service() {
     assert!(!runner.ran("bootstrap") && !runner.ran("enable"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_typed_no_keeps_the_service_off_and_a_typed_yes_turns_it_on() {
     let off_home = home_with_state("cmd-daemon-typed-no");

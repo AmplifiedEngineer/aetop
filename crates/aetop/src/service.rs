@@ -427,6 +427,7 @@ mod tests {
         assert!(text.contains("<integer>30</integer>"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn both_service_files_carry_the_absolute_folders_of_the_search_path_once() {
         let search = OsStr::new("/opt/homebrew/bin:relative::/usr/bin:/opt/homebrew/bin");
@@ -437,6 +438,7 @@ mod tests {
         assert!(unit.contains("Environment=\"PATH=/opt/homebrew/bin:/usr/bin\"\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_search_path_with_unit_escapes_is_escaped() {
         let unit = render_unit(Path::new("/a"), OsStr::new(r#"/50%/a"b\c"#));
@@ -447,6 +449,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_path_with_markup_characters_is_escaped_in_the_plist() {
         let text = render_plist(

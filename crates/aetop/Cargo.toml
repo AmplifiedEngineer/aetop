@@ -23,6 +23,7 @@ aekit = { git = "https://github.com/AmplifiedEngineer/aekit", tag = "v0.3.0", fe
 aetop-sync = { path = "../sync" }
 clap = { version = "=4.6.10", features = ["derive"] }
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+same-file = "=1.0.6"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 sha2 = "=0.11.3"

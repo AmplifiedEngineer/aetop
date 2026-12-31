@@ -1056,10 +1056,10 @@ pub(crate) mod tests {
         let p = paths("collector-lock-held");
         let running = Running::start(&p);
 
-        let lock = crate::daemon::lock_path(&p);
+        let holder = crate::daemon::holder_path(&p);
         assert!(!lock_is_free(&p));
         assert_eq!(
-            std::fs::read_to_string(&lock).unwrap(),
+            std::fs::read_to_string(&holder).unwrap(),
             format!("{} {}\n", std::process::id(), env!("CARGO_PKG_VERSION"))
         );
         running.finish().unwrap();
