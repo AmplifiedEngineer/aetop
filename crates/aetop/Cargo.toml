@@ -36,7 +36,7 @@ getrandom = "=0.4.4"
 rustix = { version = "=1.1.7", default-features = false, features = ["process", "system"] }
 
 [dev-dependencies]
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [lints]
