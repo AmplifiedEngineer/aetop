@@ -5,6 +5,16 @@
 
 use std::path::{Path, PathBuf};
 
+/// A path below the home folder with `/` between its parts, so a `~/` label
+/// reads the same on every system.
+pub fn slash_path(below: &Path) -> String {
+    below
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// The user's home directory, empty when it cannot be found.
 pub fn home_dir() -> PathBuf {
     #[cfg(test)]

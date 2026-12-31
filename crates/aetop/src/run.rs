@@ -410,11 +410,13 @@ mod claude_folder_tests {
 
     #[test]
     fn a_moved_folder_wins_and_a_relative_one_is_ignored() {
-        let home = Path::new("/home/u");
+        let home = std::env::temp_dir().join("home-u");
+        let home = home.as_path();
+        let elsewhere = std::env::temp_dir().join("elsewhere");
         assert_eq!(claude_dir_from(home, None), home.join(".claude"));
         assert_eq!(
-            claude_dir_from(home, Some(Path::new("/elsewhere"))),
-            Path::new("/elsewhere")
+            claude_dir_from(home, Some(elsewhere.as_path())),
+            elsewhere.as_path()
         );
         assert_eq!(
             claude_dir_from(home, Some(Path::new("rel"))),

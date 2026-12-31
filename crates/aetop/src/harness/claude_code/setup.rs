@@ -83,7 +83,7 @@ impl HarnessSetup for ClaudeCodeSetup {
 fn settings_file(home: &Path) -> String {
     let path = claude_dir(home).join(SETTINGS_NAME);
     match path.strip_prefix(home) {
-        Ok(below) => format!("~/{}", below.display()),
+        Ok(below) => format!("~/{}", crate::util::paths::slash_path(below)),
         Err(_) => path.display().to_string(),
     }
 }

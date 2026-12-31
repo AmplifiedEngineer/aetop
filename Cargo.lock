@@ -37,6 +37,7 @@ dependencies = [
  "aetop-sync",
  "base64 0.22.1",
  "clap",
+ "getrandom 0.4.4",
  "image",
  "jiff",
  "rustix 1.1.6",
