@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Igor Santos
+# SPDX-License-Identifier: Apache-2.0
+
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "AmplifiedEngineer/*": ref-pin
+        "*": hash-pin

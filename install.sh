@@ -130,7 +130,7 @@ release_target() {
     arch="$(uname -m)"
     case "$os-$arch" in
         Darwin-arm64)  TARGET="aarch64-apple-darwin" ;;
-        Darwin-x86_64) die "unsupported platform: Intel Macs have no release binary" ;;
+        Darwin-x86_64) TARGET="x86_64-apple-darwin" ;;
         Linux-aarch64) TARGET="aarch64-unknown-linux-musl" ;;
         Linux-x86_64)  TARGET="x86_64-unknown-linux-musl" ;;
         *) die "unsupported platform: $os $arch" ;;

@@ -122,3 +122,27 @@ test('a passing gh receives the release tag as the source ref', () => {
   assert.notEqual(at, -1, `args: ${result.args.join(' ')}`);
   assert.equal(result.args[at + 1], EXPECTED_SOURCE_REF);
 });
+
+const TARGET_BY_PLATFORM = [
+  ['Darwin', 'arm64', 'aarch64-apple-darwin'],
+  ['Darwin', 'x86_64', 'x86_64-apple-darwin'],
+  ['Linux', 'aarch64', 'aarch64-unknown-linux-musl'],
+  ['Linux', 'x86_64', 'x86_64-unknown-linux-musl'],
+];
+
+for (const [os, arch, target] of TARGET_BY_PLATFORM) {
+  test(`${os} ${arch} installs the ${target} archive`, () => {
+    // Arrange: a uname that reports this platform
+    const { root, bin } = scratch(undefined);
+    writeExecutable(join(bin, 'uname'), `if [ "$1" = "-s" ]; then echo ${os}; else echo ${arch}; fi\n`);
+    // Act
+    const result = spawnSync(
+      bin + '/bash',
+      ['-c', `. '${INSTALL_SH}'; release_target 1.2.3; echo "$TARGET"`],
+      { env: { PATH: bin, HOME: root, AETOP_INSTALL_SOURCE_ONLY: '1' }, encoding: 'utf8' },
+    );
+    // Assert
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), target);
+  });
+}

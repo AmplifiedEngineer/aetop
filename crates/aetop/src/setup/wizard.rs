@@ -698,7 +698,7 @@ fn key_style() -> Style {
 fn shown(home: &Path, path: &Path) -> String {
     path.strip_prefix(home).map_or_else(
         |_| path.display().to_string(),
-        |rest| format!("~/{}", rest.display()),
+        |rest| format!("~/{}", crate::util::paths::slash_path(rest)),
     )
 }
 

@@ -199,11 +199,8 @@ fn classify_reply(reply: &[u8]) -> Probe {
 
 /// 32 hex characters from the OS random source.
 fn new_token() -> Result<String, String> {
-    use std::io::Read;
     let mut bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("failed to read random bytes: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(|e| format!("failed to read random bytes: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 

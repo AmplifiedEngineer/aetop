@@ -75,7 +75,7 @@ Or use the install script. It checks the archive against `SHA256SUMS`, checks th
 curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash
 ```
 
-The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. It supports macOS on Apple Silicon and Linux on arm64 and x86_64. Intel Macs have no release binary.
+The script puts `aetop` in `~/.local/bin`. Set `AETOP_BIN_DIR` to use another folder and `AETOP_REF=v1.2.3` to pick a release. Set `AETOP_REQUIRE_ATTESTATION=1` to stop unless the attestation verifies. A release that has no attestation is refused either way. It supports macOS on Apple Silicon and Intel, and Linux on arm64 and x86_64.
 
 On Windows, download `aetop-<version>-x86_64-pc-windows-msvc.zip` from the latest release, put `aetop.exe` in a folder on your PATH, and run `aetop setup` in a terminal. Setup edits `%USERPROFILE%\.claude` and `%USERPROFILE%\.codex` the same way it edits `~/.claude` and `~/.codex`.
 

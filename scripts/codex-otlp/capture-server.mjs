@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Igor Santos
+// SPDX-License-Identifier: Apache-2.0
 // Dev tool, not shipped: records every OTLP/HTTP request Codex sends so the
 // bodies can become test fixtures. Usage: capture-server.mjs <port> <out-dir>
 import { createServer } from "node:http";

@@ -25,4 +25,4 @@ jobs:
     permissions:
       actions: write # cancels the runs
     steps:
-      - uses: AmplifiedEngineer/workflows/ci/cancel-closed@13af6cea8f3f4488539f7e48292a6f3313cbaa1c # v0.9.0
+      - uses: AmplifiedEngineer/workflows/ci/cancel-closed@v1
