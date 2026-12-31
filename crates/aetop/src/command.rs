@@ -34,6 +34,10 @@ pub enum UsageCommand {
         /// When another collector holds the lock, wait for it to stop and then take over, instead of exiting. The login service uses this
         #[arg(long)]
         wait: bool,
+        /// Start a detached collector with the other options and return. The
+        /// Windows login service uses this, so no console window stays open
+        #[arg(long, hide = true)]
+        detach: bool,
     },
     /// Show whether the telemetry receiver is running
     ///

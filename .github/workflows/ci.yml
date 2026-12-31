@@ -80,7 +80,7 @@ jobs:
     with:
       # A pull request never waits for macOS, even when its version is not released yet.
       candidate: ${{ github.ref == 'refs/heads/main' && needs.candidate.outputs.candidate == 'true' }}
-      windows: false
+      windows: true
 
   build:
     name: build

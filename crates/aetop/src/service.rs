@@ -4,7 +4,9 @@
 //! The login service that keeps `aetop collect` running, so the store is
 //! current before the dashboard opens.
 //!
-//! macOS gets a launchd agent and Linux a systemd user unit. Both run the
+//! macOS gets a launchd agent, Linux a systemd user unit and Windows a value
+//! under the user's `Run` registry key, which needs no admin rights. Windows
+//! starts it at login only and does not restart it. The others run the
 //! collector with no idle limit and restart it after any exit. Both carry the
 //! PATH of the shell that ran setup, because a login service gets a bare one
 //! that does not reach `claude`, which the limits probe runs. A collector
@@ -23,6 +25,14 @@ const UNIT_NAME: &str = "aetop.service";
 const LAUNCHCTL: &str = "launchctl";
 const SYSTEMCTL: &str = "systemctl";
 const USER_FLAG: &str = "--user";
+const REG: &str = "reg";
+/// The per-user key whose values Windows runs at login.
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "aetop";
+/// The `collect` options of the login service, on every system.
+const SERVICE_OPTIONS: [&str; 3] = ["--idle-seconds", "0", "--wait"];
+/// Makes `collect` start a detached copy of itself and return.
+pub const DETACH_FLAG: &str = "--detach";
 /// Seconds between a collector's exit and its restart.
 const RESTART_SECS: u32 = 30;
 const LOG_FILE: &str = "collector.log";
@@ -33,6 +43,7 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 pub enum Kind {
     Launchd,
     Systemd,
+    RunKey,
 }
 
 /// What `install` did.
@@ -58,7 +69,38 @@ pub fn unit_path(home: &Path, kind: Kind) -> PathBuf {
             .join("systemd")
             .join("user")
             .join(UNIT_NAME),
+        Kind::RunKey => PathBuf::from(format!(r"{RUN_KEY}\{RUN_VALUE}")),
     }
+}
+
+/// The command line the `Run` value holds. It detaches, so no console
+/// window stays open for the collector.
+pub fn run_key_command(exe: &Path) -> String {
+    let options = SERVICE_OPTIONS.join(" ");
+    format!("\"{}\" collect {options} {DETACH_FLAG}", exe.display())
+}
+
+/// Sets the `Run` value and starts the collector now. `Unchanged` when the
+/// value already held this command.
+fn install_run_key<R: CommandRunner>(exe: &Path, runner: &R) -> Result<Installed, String> {
+    let path = unit_path(Path::new(""), Kind::RunKey);
+    let command = run_key_command(exe);
+    let unchanged = run(runner, REG, &["query", RUN_KEY, "/v", RUN_VALUE])
+        .is_ok_and(|out| out.contains(&command));
+    let set = [
+        "add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &command, "/f",
+    ];
+    run(runner, REG, &set)?;
+    let exe_text = exe.to_string_lossy();
+    let mut start = vec!["collect"];
+    start.extend(SERVICE_OPTIONS);
+    start.push(DETACH_FLAG);
+    run(runner, &exe_text, &start)?;
+    Ok(if unchanged {
+        Installed::Unchanged(path)
+    } else {
+        Installed::Started(path)
+    })
 }
 
 /// The absolute folders of `search`, each once, as a PATH value.
@@ -163,6 +205,9 @@ pub fn detect<R: CommandRunner>(runner: &R) -> Result<Kind, String> {
             .map(|_| Kind::Systemd)
             .map_err(|_| "no systemd user session on this machine".to_string());
     }
+    if cfg!(windows) {
+        return Ok(Kind::RunKey);
+    }
     Err("background service is not supported on this system".to_string())
 }
 
@@ -182,6 +227,9 @@ pub fn install<R: CommandRunner>(
         Ok(kind) => kind,
         Err(reason) => return Ok(Installed::Skipped(reason)),
     };
+    if kind == Kind::RunKey {
+        return install_run_key(exe, runner);
+    }
     let path = unit_path(home, kind);
     let text = match kind {
         Kind::Launchd => render_plist(
@@ -189,7 +237,7 @@ pub fn install<R: CommandRunner>(
             &crate::util::paths::root_from(home).join(LOG_FILE),
             search,
         ),
-        Kind::Systemd => render_unit(exe, search),
+        Kind::Systemd | Kind::RunKey => render_unit(exe, search),
     };
     let unchanged = std::fs::read_to_string(&path).is_ok_and(|old| old == text);
     if let Some(dir) = path.parent() {
@@ -240,6 +288,7 @@ fn activate<R: CommandRunner>(
             }
             Ok(())
         }
+        Kind::RunKey => Ok(()),
     }
 }
 
@@ -248,6 +297,14 @@ fn activate<R: CommandRunner>(
 pub fn uninstall<R: CommandRunner>(home: &Path, kind: Kind, runner: &R) -> Vec<String> {
     let path = unit_path(home, kind);
     let mut lines = Vec::new();
+    if kind == Kind::RunKey {
+        let paths = crate::run::Paths::from_home(home);
+        let _ = crate::daemon::stop(&paths, COMMAND_TIMEOUT, true);
+        if run(runner, REG, &["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]).is_ok() {
+            lines.push(format!("removed the background service {}", path.display()));
+        }
+        return lines;
+    }
     match kind {
         Kind::Launchd => {
             if let Ok(target) = launchd_target(runner) {
@@ -265,6 +322,7 @@ pub fn uninstall<R: CommandRunner>(home: &Path, kind: Kind, runner: &R) -> Vec<S
                 &[USER_FLAG, "disable", "--now", UNIT_NAME],
             );
         }
+        Kind::RunKey => {}
     }
     match std::fs::remove_file(&path) {
         Ok(()) => lines.push(format!("removed the background service {}", path.display())),
@@ -314,6 +372,45 @@ mod tests {
                 stdout: "501\n".to_string(),
             })
         }
+    }
+
+    #[test]
+    fn the_run_value_detaches_a_collector_that_runs_forever() {
+        let exe = Path::new(r"C:\Users\a b\aetop.exe");
+
+        assert_eq!(
+            run_key_command(exe),
+            r#""C:\Users\a b\aetop.exe" collect --idle-seconds 0 --wait --detach"#
+        );
+    }
+
+    #[test]
+    fn the_run_value_is_set_then_the_collector_starts() {
+        let exe = Path::new("aetop.exe");
+        let fake = Fake::new(None);
+
+        let first = install_run_key(exe, &fake).unwrap();
+
+        let seen = fake.seen();
+        assert!(
+            seen[1].starts_with(&format!("reg add {RUN_KEY} /v aetop")),
+            "{seen:?}"
+        );
+        assert_eq!(
+            seen[2],
+            "aetop.exe collect --idle-seconds 0 --wait --detach"
+        );
+        assert!(matches!(first, Installed::Started(_)), "{first:?}");
+    }
+
+    #[test]
+    fn a_run_value_that_cannot_be_set_fails_the_install() {
+        let fake = Fake::new(Some("reg add"));
+
+        let result = install_run_key(Path::new("aetop.exe"), &fake);
+
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(fake.seen().len(), 2);
     }
 
     #[test]
