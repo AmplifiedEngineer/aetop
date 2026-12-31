@@ -35,7 +35,7 @@ version = "0.5.2"
 dependencies = [
  "aekit",
  "aetop-sync",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clap",
  "getrandom 0.4.4",
  "image",
