@@ -58,6 +58,7 @@ fn binary(args: &[&str], zone_env: Option<&str>) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_aetop"));
     cmd.args(args)
         .env("HOME", &home)
+        .env("USERPROFILE", &home)
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CONFIG_HOME")

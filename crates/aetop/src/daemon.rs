@@ -27,6 +27,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const LOCK_FILE: &str = "collector.lock";
+/// The lock's holder line. A file of its own, because Windows blocks reads of a
+/// locked file's bytes from other handles.
+const HOLDER_FILE: &str = "collector.holder";
 /// Owner only, like the rest of the data folder.
 #[cfg(unix)]
 const LOCK_MODE: u32 = 0o600;
@@ -92,7 +95,12 @@ pub fn lock_path(paths: &Paths) -> PathBuf {
     state_path(paths).with_file_name(LOCK_FILE)
 }
 
-/// What a collector writes into the lock file.
+/// `collector.holder`, next to the lock file.
+pub fn holder_path(paths: &Paths) -> PathBuf {
+    state_path(paths).with_file_name(HOLDER_FILE)
+}
+
+/// What a collector writes into the holder file.
 fn holder_line() -> String {
     format!("{} {}\n", std::process::id(), holder_version())
 }
@@ -132,12 +140,19 @@ fn holder_is_live(text: &str) -> bool {
     holder_pid(text).is_some_and(pid_alive)
 }
 
-fn holder_text(mut file: &File) -> String {
+fn read_text(mut file: &File) -> String {
     let mut text = String::new();
     if file.rewind().is_ok() {
         let _ = file.read_to_string(&mut text);
     }
     text
+}
+
+/// The holder line as it reads now, empty when the holder file is missing.
+fn holder_text(paths: &Paths) -> String {
+    File::open(holder_path(paths))
+        .map(|file| read_text(&file))
+        .unwrap_or_default()
 }
 
 /// Creates `path`'s folder only when it is missing: an existing one keeps
@@ -186,7 +201,7 @@ pub fn acquire(paths: &Paths) -> Lock {
             Err(TryLockError::WouldBlock) => {
                 tries += 1;
                 let settled = tries > QUICK_RETRIES
-                    && (holder_is_live(&holder_text(&file))
+                    && (holder_is_live(&holder_text(paths))
                         || started.elapsed() >= INCOMPLETE_HOLDER_WAIT);
                 if settled {
                     return Lock::Busy;
@@ -195,7 +210,9 @@ pub fn acquire(paths: &Paths) -> Lock {
             }
         }
     }
-    match rewrite(&file, &holder_line()) {
+    let written =
+        open_private(&holder_path(paths)).and_then(|holder| rewrite(&holder, &holder_line()));
+    match written {
         Ok(()) => Lock::Held(file),
         Err(e) => Lock::Unavailable(e),
     }
@@ -226,7 +243,7 @@ pub fn lock_state(paths: &Paths) -> LockState {
         Err(TryLockError::WouldBlock) => {
             // Two equal reads, so a line being rewritten is not taken for a
             // holder: it then reads as starting.
-            let (first, second) = (holder_text(&file), holder_text(&file));
+            let (first, second) = (holder_text(paths), holder_text(paths));
             LockState::Held(if first == second {
                 parse_holder(&first)
             } else {
@@ -321,7 +338,7 @@ fn take_stamp(paths: &Paths, window: Duration, now: i64) -> bool {
     if file.try_lock().is_err() {
         return false;
     }
-    if Stamp::parse(&holder_text(&file)).is_some_and(|s| s.fresh(now)) {
+    if Stamp::parse(&read_text(&file)).is_some_and(|s| s.fresh(now)) {
         return false;
     }
     rewrite(&file, &Stamp::line(now, window, SPAWN_REASON)).is_ok()
@@ -881,7 +898,7 @@ mod tests {
     }
 
     fn seed(p: &Paths, text: &str) {
-        let path = lock_path(p);
+        let path = holder_path(p);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
@@ -941,7 +958,7 @@ mod tests {
         assert!(matches!(acquire(&p), Lock::Held(_)));
         probe.join().unwrap();
         assert_eq!(
-            std::fs::read_to_string(lock_path(&p)).unwrap(),
+            std::fs::read_to_string(holder_path(&p)).unwrap(),
             holder_line()
         );
     }
@@ -957,7 +974,7 @@ mod tests {
         };
         probe.join().unwrap();
         assert_eq!(
-            std::fs::read(lock_path(&p)).unwrap(),
+            std::fs::read(holder_path(&p)).unwrap(),
             holder_line().as_bytes()
         );
     }
@@ -1032,7 +1049,7 @@ mod tests {
     fn an_unreadable_lock_file_is_unavailable() {
         use std::os::unix::fs::PermissionsExt;
         let p = paths("daemon-state-unreadable");
-        seed(&p, "");
+        open_private(&lock_path(&p)).unwrap();
         std::fs::set_permissions(lock_path(&p), std::fs::Permissions::from_mode(0o000)).unwrap();
 
         assert_eq!(lock_state(&p), LockState::Unavailable);
@@ -1264,7 +1281,8 @@ mod tests {
         fn hold_with_line(p: &Paths, text: &str) -> File {
             let file = open_private(&lock_path(p)).unwrap();
             file.try_lock().unwrap();
-            rewrite(&file, text).unwrap();
+            let holder = open_private(&holder_path(p)).unwrap();
+            rewrite(&holder, text).unwrap();
             file
         }
 
@@ -1397,7 +1415,7 @@ mod tests {
         fn a_holder_from_another_version_is_stopped_and_replaced() {
             let p = paths("ensure-handover");
             let _collector = Running::start(&p);
-            std::fs::write(lock_path(&p), format!("{} 0.0.1\n", std::process::id())).unwrap();
+            std::fs::write(holder_path(&p), format!("{} 0.0.1\n", std::process::id())).unwrap();
             let fakes = Fakes::new(Process::saying(true));
 
             let o = EnsureOpts {
@@ -1409,9 +1427,9 @@ mod tests {
 
             let state = || {
                 format!(
-                    "lock {:?}, lock file {:?}, stamp {:?}, collector.json {:?}, spawns {}, signals {:?}",
+                    "lock {:?}, holder file {:?}, stamp {:?}, collector.json {:?}, spawns {}, signals {:?}",
                     lock_state(&p),
-                    std::fs::read_to_string(lock_path(&p)).ok(),
+                    std::fs::read_to_string(holder_path(&p)).ok(),
                     std::fs::read_to_string(stamp_path(&p)).ok(),
                     std::fs::read_to_string(crate::collector::state_path(&p)).ok(),
                     fakes.spawns(),

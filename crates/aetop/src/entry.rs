@@ -82,12 +82,8 @@ pub fn json_report(
 /// True when both paths reach one file: the same path, a symlink to it, or a
 /// hard link to it.
 fn is_same_file(a: &Path, b: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
-            return x.dev() == y.dev() && x.ino() == y.ino();
-        }
+    if let Ok(same) = same_file::is_same_file(a, b) {
+        return same;
     }
     matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
@@ -447,7 +443,7 @@ mod tests {
 
     #[test]
     fn assign_dry_runs_then_applies_and_undoes_through_the_entry_point() {
-        crate::tz::set(crate::tz::Zone::Utc);
+        crate::tz::init(Some(crate::tz::Zone::Utc));
         let p = paths("entry-assign");
         let conn = crate::db::open_db(&p.db).unwrap();
         conn.execute(
@@ -577,7 +573,7 @@ mod tests {
 
     /// Two accounts: `work@x.io` has two events, `token:abcd1234` one; the price comes from the model.
     fn two_account_store(name: &str) -> Paths {
-        crate::tz::set(crate::tz::Zone::Utc);
+        crate::tz::init(Some(crate::tz::Zone::Utc));
         let p = paths(name);
         let conn = crate::db::open_db(&p.db).unwrap();
         let usage = |id: &str, session: &str, account: &str, ts: i64, cost: f64| UsageEvent {
