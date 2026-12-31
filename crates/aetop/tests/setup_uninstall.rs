@@ -37,6 +37,7 @@ fn aetop(home: &Path, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .args(args)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("AETOP_TZ")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")

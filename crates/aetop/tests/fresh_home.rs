@@ -19,6 +19,7 @@ fn run(home: &PathBuf, args: &[&str]) -> Output {
         .env_remove("AETOP_TZ")
         .args(args)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CONFIG_HOME")

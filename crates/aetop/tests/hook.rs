@@ -21,6 +21,7 @@ fn hook(home: &PathBuf, event: &str, stdin: &str, probe: Option<&str>) -> Output
     command
         .args(["hook", event])
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("AETOP_PROBE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -80,6 +81,7 @@ fn a_chained_program_gets_every_argument_as_codex_sends_it() {
         .args([&seen, &partial])
         .args(["--help", "--", "two words", JSON])
         .env("HOME", &home)
+        .env("USERPROFILE", &home)
         .stdin(Stdio::null())
         .output()
         .expect("run the binary");
@@ -103,6 +105,7 @@ fn a_chained_program_that_cannot_start_is_no_failure() {
     let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .args(["hook", "bogus", "--then", "aetop-no-such-program", "{}"])
         .env("HOME", &home)
+        .env("USERPROFILE", &home)
         .stdin(Stdio::null())
         .output()
         .expect("run the binary");

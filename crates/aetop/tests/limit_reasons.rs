@@ -34,6 +34,7 @@ fn reason_of(home: &PathBuf) -> serde_json::Value {
     let out = Command::new(env!("CARGO_BIN_EXE_aetop"))
         .arg("--json")
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("AETOP_TZ")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("XDG_STATE_HOME")
