@@ -1,64 +1,244 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <html lang="en-AU">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>aetop | Coding agent costs in your terminal</title>
-<meta name="description" content="Explore Claude Code and Codex spending, session history and plan limits locally with aetop.">
+<title>AE Top | AE Amplified Engineer</title>
+<meta name="description" content="Track Claude Code and Codex costs, token usage and plan limits in your terminal with AE Top by Amplified Engineer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23245bc5'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='13' font-weight='bold' fill='white'%3EAE%3C/text%3E%3C/svg%3E">
+<script>
+const system=matchMedia('(prefers-color-scheme: dark)');
+let mode='system';
+try{mode=localStorage.getItem('ae-top-mode')||mode}catch{}
+function theme(){document.documentElement.dataset.mode=mode==='system'?(system.matches?'dark':'light'):mode}
+theme();
+</script>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#211c29;background:#fff9ef;font:16px Arial,sans-serif}a{color:inherit;text-decoration:none}button,select{font:inherit;cursor:pointer;color:inherit}button{border:0;background:none}nav,footer,.row,.brand,.git,.tabs{display:flex;align-items:center;gap:24px}nav,footer{width:min(90%,1160px);margin:auto;height:86px;font-weight:600;font-size:14px}.brand{font:bold 28px monospace;letter-spacing:-2px;margin-right:auto;gap:10px}.brand b{background:#ff673d;padding:2px 7px 6px;font-size:23px;border-radius:7px}.git{border:1px solid #302637;border-radius:8px;padding:10px 15px;gap:9px}nav a:hover,footer a:hover{text-decoration:underline}
-header{text-align:center;padding:58px 18px 0}.sky{position:absolute;top:0;width:100%;height:840px;z-index:-1;background:linear-gradient(#fff9ee 4%,#ffe4bd 38%,#ff9674 67%,#653f62)}canvas{position:absolute;bottom:0;left:0;width:100%;height:600px;image-rendering:pixelated}.sky:after{content:"";position:absolute;top:100%;left:0;width:100%;height:500px;background:linear-gradient(#241e33 30%,transparent)}
-h1,h2{font-size:clamp(45px,6.3vw,96px);letter-spacing:-.069em;line-height:1;margin:0}h1 span{color:#da4520}p{line-height:1.5;color:#483846}header p{font-size:clamp(18px,1.5vw,23px);max-width:590px;margin:23px auto 30px}.row{justify-content:center;gap:12px;flex-wrap:wrap}.primary,.cmd{display:inline-flex;align-items:center;justify-content:center;gap:14px;border-radius:9px;height:54px;padding:0 20px;background:#231f2c;color:white;font-weight:bold}.primary{background:#ff673d;color:#201724;border:1.5px solid;box-shadow:0 3px #211c29}.primary:hover{transform:translateY(-2px)}.cmd{font:14px monospace}.cmd:before{content:'$';color:#ff9062}.cmd:hover{background:#393047}.demo{width:min(91%,994px);margin:86px auto 0;background:#101216;border-radius:16px;padding:0 12px 12px;box-shadow:0 22px 50px #1f142a44,0 0 0 1px #ffffff44;color:white}.tabs{min-height:58px;gap:6px;padding:6px;flex-wrap:wrap}.tabs i{margin:0 52px 0 3px;background:#ff685b;border-radius:100%;width:12px;height:12px;box-shadow:20px 0 #ffca50,40px 0 #51cb74}.tabs button{font:14px monospace;color:#c9c8d2;padding:8px 12px;border-radius:6px}.tabs button:hover,.tabs [aria-pressed=true]{background:#362822;color:#ff976a}.tabs small{margin-left:auto;color:#aaa9b5;font:13px monospace}.demo img{width:100%;display:block}.screen{overflow:auto}
-article{width:min(90%,994px);margin:115px auto 90px}h2{font-size:clamp(38px,5vw,67px)}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:35px;margin:45px 0 80px}.features section{border-top:2px solid #ea653a}h3{font-size:23px;letter-spacing:-1px;margin-bottom:0}#install{border-top:1px solid #cdc3b6;padding-top:65px}select{border:1px solid;border-radius:8px;padding:12px;background:transparent;margin:28px 10px 8px 0}code{background:#ffe1c9;padding:2px 5px}article a{text-decoration:underline}footer{border-top:1px solid #cdc3b6}
-@media(max-width:760px){nav,footer{gap:13px;height:72px}nav a:nth-child(2),.tabs i{display:none}.tabs small{width:100%;text-align:center;margin-bottom:5px}header{padding-top:35px}h1{font-size:clamp(42px,10vw,66px)}.features{grid-template-columns:1fr;gap:12px}.cmd{font-size:12px;padding:0 9px;gap:5px;max-width:100%;overflow-wrap:anywhere}.tabs{justify-content:center;gap:0;padding:0}.tabs button{padding:8px 5px;font-size:12px}.demo{padding:0 5px 6px;margin-top:65px;width:96%}.demo img{min-width:720px}.sky{height:780px}canvas{height:420px}.sky:after{height:220px}article{margin-top:85px}.brand{font-size:23px}.git{padding:8px}.primary{height:46px}footer{font-size:12px}}
+:root{color-scheme:light;--bg:#f9fbff;--ink:#0b1833;--soft:#455774;--blue:#245bc5;--on:#fff;--panel:white;--line:#cedaf0;--fog:#dceaff;--wave:#3c7cfa}
+:root[data-mode=dark]{color-scheme:dark;--bg:#090f1c;--ink:#f4f7ff;--soft:#acbddb;--blue:#91b4ff;--on:#111318;--panel:#111b2e;--line:#293956;--fog:#102856;--wave:#498dff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+button,select,a{color:inherit;font:inherit;cursor:pointer;text-decoration:none}
+button,select{border:0;background:none;padding:0}
+a:hover,summary:hover{color:var(--blue)}
+nav,footer,.brand,.actions,.github,.cmd,.cta,.bar,.section-title{display:flex;gap:14px;align-items:center}
+nav,footer{width:min(92%,1200px);margin:auto;font-size:14px;font-weight:550;gap:26px;padding:22px 0}
+.brand{margin-right:auto;gap:10px;font-size:16px;letter-spacing:-.04em;font-weight:680}
+.brand b{background:var(--blue);color:var(--on);width:32px;height:32px;display:grid;place-items:center;font-size:12px;letter-spacing:-.025em;border-radius:6px}
+.github,.mode,.cmd,select,.zoom{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.github,.mode{height:40px;padding:0 15px;gap:8px}
+.mode{display:grid;place-items:center;padding:0;width:40px;margin-left:-16px}
+.mode svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7}
+header{position:relative;text-align:center;padding:60px 0 0;isolation:isolate}
+header:before,canvas{content:"";position:absolute;top:0;left:0;width:100%;height:780px;z-index:-1;pointer-events:none}
+header:before{background:linear-gradient(transparent,var(--fog) 68%,transparent)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(76px,9vw,132px);line-height:1.06;letter-spacing:-.064em;font-weight:720;padding-right:.07em}
+h1 span{color:var(--blue)}
+p{color:var(--soft)}
+header>p{font-size:clamp(18px,1.6vw,23px);max-width:29em;margin:20px auto 30px;line-height:1.5;letter-spacing:-.02em;padding:0 16px;text-wrap:balance}
+.actions{justify-content:center;flex-wrap:wrap}
+.cta,.cmd{min-height:52px;padding:11px 19px;border-radius:10px;justify-content:center}
+.cta{background:var(--blue);color:var(--on);font-weight:650;box-shadow:0 5px 15px #134fc12b}
+.cta:hover{color:var(--on);filter:brightness(1.12)}
+.cmd,code,.bar{font:14px/1.5 ui-monospace,monospace}
+.cmd{max-width:100%;text-align:left;overflow-wrap:anywhere}
+.cmd:before{content:'$';color:var(--blue)}
+.cmd svg{flex:none}
+button:hover,select:hover{border-color:var(--blue);color:var(--blue)}
+.demo{margin:68px auto 0;width:min(92%,1040px);border-radius:20px;background:var(--panel);border:1px solid var(--line);padding:0 12px 12px;box-shadow:0 30px 70px #1438861c,0 0 0 7px color-mix(in srgb,var(--panel) 42%,transparent)}
+.bar{height:54px;position:relative;justify-content:space-between;color:var(--soft);padding:0 6px;font-size:13px}
+.bar i{display:block;background:#ff635a;box-shadow:19px 0 #ffbe39,38px 0 #2cca51;border-radius:50%;width:12px;height:12px}
+.bar strong{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.zoom{display:flex;align-items:center;gap:8px;padding:4px 9px}
+.screen,img{display:block;width:100%}
+.screen{cursor:zoom-in}
+img{border-radius:9px}
+.tabs{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:35px auto 21px;max-width:950px}
+.tabs button{font-size:14px;font-weight:560;padding:7px 12px;border:1px solid transparent;border-radius:8px}
+.tabs [aria-pressed=true]{background:var(--blue);color:var(--on)}
+#caption{max-width:680px;margin:auto;padding:0 18px;min-height:80px}
+article{width:min(90%,1040px);margin:85px auto}
+h2{font-size:clamp(34px,4.3vw,58px);letter-spacing:-.06em;line-height:1.1;margin-bottom:32px}
+h3{font-size:24px;line-height:1.25;letter-spacing:-.04em;margin:12px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:46px 34px}
+.grid button{box-shadow:0 8px 26px #0a397816;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;width:100%}
+.grid button:hover{border-color:var(--blue)}
+.grid p{font-size:16px}
+details,#install{border-top:1px solid var(--line);padding:20px 0}
+summary{font-weight:620;cursor:pointer;font-size:19px}
+article p{margin-top:10px}
+article a{text-decoration:underline;color:var(--blue)}
+code{background:var(--fog);border-radius:5px;padding:3px 6px;overflow-wrap:anywhere}
+#install{margin-top:68px;padding-top:60px}
+select{padding:12px;margin:0 0 14px}
+option{background:var(--panel)}
+footer{border-top:1px solid var(--line);flex-wrap:wrap}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:12px;width:96vw;max-width:1500px;max-height:95dvh}
+dialog::backdrop{background:#020918cd}
+dialog .section-title{justify-content:space-between;margin-bottom:12px}
+.viewer{overflow:auto;max-height:calc(95dvh - 82px)}
+.viewer.large img{width:1600px;max-width:none}
+@media(max-width:760px){
+nav,footer{gap:12px;padding:16px 0}
+nav>a:not(.brand):not(.github),.github span{display:none}
+.github,.mode{padding:0;width:38px;height:38px;justify-content:center;margin:0}
+.brand{font-size:15px}
+header{padding-top:38px}
+header:before,canvas{height:580px}
+header>p{margin:16px auto 23px;max-width:410px}
+.actions{flex-direction:column;gap:12px;padding:0 10px}
+.cmd{font-size:clamp(12px,3.1vw,14px);padding:9px;gap:5px;min-height:46px}
+.cta{min-height:46px;padding:9px 24px}
+.demo{margin-top:44px;padding:0 5px 5px;border-radius:12px}
+.bar{height:43px;font-size:12px}
+.bar strong{left:41%}
+.bar i{width:8px;height:8px;box-shadow:13px 0 #ffbe39,26px 0 #2cca51}
+.tabs{margin:24px auto 14px;gap:2px}
+.tabs button{padding:7px;font-size:14px}
+.grid{grid-template-columns:1fr;gap:34px}
+article{margin:50px auto}
+footer .brand{width:100%}
+}
+@media(max-width:390px){.bar i{visibility:hidden}.bar strong{left:6px;transform:none}}
 </style>
-<div class="sky"><canvas aria-hidden="true"></canvas></div>
-<nav><a class="brand" href="./"><b>&gt;_</b>aetop</a><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/features.md">Docs</a><a class="git" href="https://github.com/amplifiedengineer/aetop"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.4.7-4.1-1.4-4.1-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 5.6 8c-.1-.3-.5-1.6.2-3.3 0 0 1-.3 3.4 1.3a12 12 0 0 1 6 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.2.9 2.4v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 0"/></svg>GitHub</a></nav>
-<header><h1>Know your <span>agent costs.</span></h1><p>Track Claude Code and Codex spending, token usage and plan limits in one local terminal dashboard.</p><div class="row"><a class="primary" href="#install">Install aetop</a><button class="cmd">brew install amplifiedengineer/tap/aetop</button></div></header>
-<main>
-<div class="demo"><div class="tabs"><i></i><button aria-pressed="true">Overview</button><button>Sessions</button><button>Breakdown</button><button>Layout</button><small>Sample data</small></div><div class="screen"><a href="images/aetop-month.svg"><img src="images/aetop-month.svg" alt="Monthly spend and plan limits with sample data"></a></div></div>
-<article><h2 id="features">Where did the tokens go?</h2>
-<div class="features"><section><h3>Check your pace</h3><p>See how close you are to each plan limit and where your current pace would take you. Press <code>i</code> for the figures.</p></section><section><h3>Trace a costly session</h3><p>Compare costs across repositories and models. Open a session with <code>Enter</code> to read the conversation behind the spend.</p></section><section><h3>Find slow tools</h3><p>Compare runtime, failure rates and cost across agents, skills and tools. Press <code>e</code> to rearrange the panels you use most.</p></section></div>
-<h2 id="install">Get started with aetop</h2>
+</head>
+<body>
+<nav><a class="brand" href="#"><b>AE</b> Amplified Engineer</a><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md">Docs</a>
+<a class="github" aria-label="GitHub" href="https://github.com/amplifiedengineer/aetop"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.4.7-4.1-1.4-4.1-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 5.6 8c-.1-.3-.5-1.6.2-3.3 0 0 1-.3 3.4 1.3a12 12 0 0 1 6 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.2.9 2.4v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 0"/></svg><span>GitHub</span></a>
+<button class="mode" aria-label="Colour theme"></button></nav>
+<header>
+<canvas aria-hidden="true"></canvas>
+<h1>AE <span>Top</span></h1>
+<p>Track Claude Code and Codex costs, token usage and plan limits in one terminal dashboard.</p>
+<div class="actions"><a class="cta" href="#install">Install AE Top</a><button class="cmd">brew install amplifiedengineer/tap/aetop</button></div>
+<div class="demo">
+<div class="bar"><i></i><strong>AE Top · <span id="view">Charts</span></strong><button class="zoom" id="expand">⛶ Expand</button></div>
+<button class="screen" aria-label="Enlarge dashboard"><img id="hero" src="images/aetop/charts-light.svg" alt="AE Top charts with sample data"></button>
+</div>
+<div class="tabs"><button aria-pressed="true">Charts</button><button aria-pressed="false">Limits</button><button aria-pressed="false">Budget</button><button aria-pressed="false">Breakdown</button><button aria-pressed="false">Sessions</button><button aria-pressed="false">Conversation</button><button aria-pressed="false">Insights</button><button aria-pressed="false">Layout</button><button aria-pressed="false">Panels</button><button aria-pressed="false">Help</button></div>
+<p id="caption" aria-live="polite">Compare model costs with the previous period, spot peak hours and see daily token usage. Press r to change the range or v to switch between totals and tables.</p>
+</header>
+<main><article id="features">
+<h2>Explore AE Top</h2>
+<p style="margin:-12px 0 32px">All screens use sample data. Select any image to zoom in.</p>
+<div class="grid"><section><button data-shot="charts"><img loading="lazy" src="images/aetop/charts-light.svg" alt="Enlarge Charts screenshot"></button><h3>Follow your spending</h3><p>Compare model costs with the previous period, spot peak hours and see daily token usage. Press r to change the range or v to switch between totals and tables.</p></section>
+<section><button data-shot="details"><img loading="lazy" src="images/aetop/details-light.svg" alt="Enlarge Limits screenshot"></button><h3>Will you hit your limit?</h3><p>Compare the usage bar with the time marker. If usage is ahead, you’re spending too fast. Press i for reset times and projected usage.</p></section>
+<section><button data-shot="budget"><img loading="lazy" src="images/aetop/budget-light.svg" alt="Enlarge Budget screenshot"></button><h3>Set your own budget</h3><p>Press b to set a monthly target when your provider has no plan limit. Check today’s spend and your remaining budget from any tab.</p></section>
+<section><button data-shot="breakdown"><img loading="lazy" src="images/aetop/breakdown-light.svg" alt="Enlarge Breakdown screenshot"></button><h3>Trace the cost to a project</h3><p>Filter by repository or model with Enter. Compare agents, skills and tools by cost, runtime and failures. Check retries, API errors and cache hits. Agent and skill costs require telemetry.</p></section>
+<section><button data-shot="sessions"><img loading="lazy" src="images/aetop/sessions-light.svg" alt="Enlarge Sessions screenshot"></button><h3>Follow a session as it runs</h3><p>See live sessions first, then revisit past work. Track context growth, compactions and the cost of rebuilding the cache after a long pause.</p></section>
+<section><button data-shot="conversation"><img loading="lazy" src="images/aetop/conversation-light.svg" alt="Enlarge Conversation screenshot"></button><h3>Revisit the prompt behind a spike</h3><p>Press Enter to read prompts, replies and tool calls. Use n to jump to the next prompt or t to hide tool calls. Local history keeps 30 days by default, excluding tool output.</p></section>
+<section><button data-shot="insights"><img loading="lazy" src="images/aetop/insights-light.svg" alt="Enlarge Insights screenshot"></button><h3>Find potential savings</h3><p>Compare costly prompts, large contexts, failed calls and expensive sessions. AE Top calculates the potential savings. Optional model-generated tips explain where to start.</p></section>
+<section><button data-shot="layout-editor"><img loading="lazy" src="images/aetop/layout-editor-light.svg" alt="Enlarge Layout screenshot"></button><h3>Make room for the charts you use</h3><p>Press e to edit in place. Drag panels or move them with the keyboard, resize with w and undo with u. Changes save automatically.</p></section>
+<section><button data-shot="add-panel"><img loading="lazy" src="images/aetop/add-panel-light.svg" alt="Enlarge Panels screenshot"></button><h3>Build a custom tab</h3><p>Press a to preview panels with your own figures. Add daily session counts or spend, then rename and reorder tabs to suit your workflow.</p></section>
+<section><button data-shot="help"><img loading="lazy" src="images/aetop/help-light.svg" alt="Enlarge Help screenshot"></button><h3>Keep shortcuts close</h3><p>Open the keyboard reference in the terminal. Press t on the dashboard to cycle through seven themes, including colour-blind friendly and high-contrast options. NO_COLOR is supported.</p></section></div>
+</article>
+<article><h2>Beyond the dashboard</h2>
+<details open><summary>Accounts and machines</summary><p>Press <code>u</code> to switch between one account and all accounts. Use <code>aetop account</code> to label usage. Optional <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/sync.md">sync</a> combines machines through your own database using counts, costs and salted hashes. Sync excludes prompts.</p></details>
+<details><summary>Reports and automation</summary><p>Print a text summary with <code>aetop --summary</code> or feed today’s figures into a script.</p><button class="cmd">aetop --json --range today</button></details>
+<details><summary>Local history, telemetry and privacy</summary><p>AE Top reads local history and fetches public model prices. Its optional telemetry receiver listens on localhost. You can disable price downloads and adjust retention in <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md">settings</a>.</p><p><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md#insights">Insights</a> is enabled by default. The background service can send the project name, session figures and up to 24 prompt excerpts to a model through your agent. Redaction can miss secrets. To disable tips before setup, run</p><button class="cmd">aetop config set insights.enabled false</button></details>
+<section id="install">
+<h2 id="install">Install AE Top</h2>
 <select aria-label="Installation method"><option>Homebrew</option><option>Nix</option><option>Install script</option><option>Windows</option></select>
 <button class="cmd">brew install amplifiedengineer/tap/aetop</button>
 <p id="platform">For macOS and Linux.</p>
-<p>Run <code>aetop</code> to explore your local history. Your data stays on your machine unless you enable sync.</p>
-<p>For live telemetry and plan limits, run <code>aetop setup</code>. The wizard offers a background service. Preview changes with <code>aetop setup --dry-run</code> or read the <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md">setup guide</a>.</p>
-</article></main>
-<footer><a class="brand" href="#">aetop</a>Apache 2.0<a href="https://github.com/amplifiedengineer/aetop/releases">Releases</a><a href="https://github.com/amplifiedengineer/aetop/issues">Issues</a></footer>
+<p>Run <code>aetop</code> to explore your local history. Review the Insights privacy settings above before enabling the background service.</p>
+<p>For live telemetry and plan limits, run <code>aetop setup</code>. The optional background service keeps collecting while AE Top is closed. Run <code>aetop uninstall</code> to reverse setup. Preview changes with <code>aetop setup --dry-run</code> or read the <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md">setup guide</a>.</p>
+
+</section></article></main>
+<footer><a class="brand" href="#"><b>AE</b> Amplified Engineer</a><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/features.md">Documentation</a><a href="https://github.com/amplifiedengineer/aetop/releases">Releases</a><a href="https://github.com/amplifiedengineer/aetop/issues">Issues</a><a href="https://github.com/amplifiedengineer/aetop">GitHub</a></footer>
+<dialog aria-label="Screenshot viewer"><div class="section-title"><strong id="title"></strong><button class="zoom" id="size">Zoom in</button><button class="zoom" id="close">Close</button></div><div class="viewer"><img alt="AE Top screenshot"></div></dialog>
 <script>
 const $=s=>document.querySelector(s);
-function landscape(){
- const c=$('canvas'),g=c.getContext('2d'),w=c.width=Math.round(c.clientWidth*150/c.clientHeight);c.height=150;
- let seed=44;const rand=()=> (seed=seed*16807%2147483647)/2147483647;
- function box(x,y,a,b,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),Math.round(a),Math.round(b))}
- for(let i=0;i<22;i++){let x=rand()*w,y=rand()*47+5;if(x>w*.25&&x<w*.75)continue;for(let j=0;j<6;j++)box(x+rand()*18,y-rand()*3,rand()*18,1+rand()*2,'#fff4d699')}
- for(let y=-16;y<=16;y++){let a=Math.sqrt(256-y*y);box(.148*w-a,49+y,a*2,1,'#fff8cd')}
- for(let i=0;i<5;i++){let x=w*(.78+rand()*.15),y=rand()*18+9;box(x,y,2,1,'#7d4650');box(x+2,y+1,1,1,'#7d4650');box(x+3,y,2,1,'#7d4650')}
- ;['#f59670','#d26a60','#934661','#52314e','#241e33'].forEach((col,i)=>{
- let jitter=0;
- for(let x=0;x<w;x++){
- jitter=jitter*.92+rand()*2-1;
- let y=42+i*19+Math.sin(x*.087+i*4)*7+Math.sin(x*.21+i)*3+Math.min(x,w-x)*.31+jitter;
- y=Math.min(y,146);box(x,y,1,151-y,col);
- if(i>=2&&rand()<.32){let h=(rand()*21+4)*(i-1)*.64;for(let k=0;k<h;k++){let b=Math.floor((k%Math.ceil(h/3)+k)*.13);box(x-b,y-h+k,2*b+1,2,col)}}
- }
- })
-}
-landscape();window.onresize=landscape;
-const tabs=document.querySelectorAll('.tabs button');
-tabs.forEach((b,i)=>b.onclick=()=>{
- tabs.forEach(t=>t.setAttribute('aria-pressed',t===b));
- $('.screen a').href=$('img').src='images/'+['aetop-month','aetop/sessions-dark','aetop/breakdown-dark','aetop/add-panel-dark'][i]+'.svg';
- $('img').alt='aetop '+b.textContent+' with sample data';$('.screen').scrollLeft=0
-});
 const copy='<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13H2V2H13V4"/></svg>';
 function command(b,s){b.innerHTML='<span>'+s+'</span>'+copy;b.setAttribute('aria-label','Copy '+s);b.onclick=async()=>{try{await navigator.clipboard.writeText(s);if(b.textContent!==s)return;b.textContent='Copied!';setTimeout(()=>{if(b.textContent==='Copied!')command(b,s)},1400)}catch{prompt('Copy this command',s)}}}
 document.querySelectorAll('.cmd').forEach(b=>command(b,b.textContent));
 $('select').onchange=e=>{
-let i=e.target.selectedIndex,b=$('article button');b.style.display=i===3?'none':'inline-flex';
+let i=e.target.selectedIndex,b=$('#install button');b.style.display=i===3?'none':'inline-flex';
 if(i<3)command(b,[$('header button').getAttribute('aria-label').slice(5),'nix profile install github:amplifiedengineer/nix#aetop','curl -fsSL https://raw.githubusercontent.com/amplifiedengineer/aetop/main/install.sh | bash'][i]);
 $('#platform').innerHTML=['For macOS and Linux.','For Apple Silicon macOS or Linux.','For macOS and Linux. Installs into <code>~/.local/bin</code>.','Download the Windows x86_64 ZIP from the <a href="https://github.com/amplifiedengineer/aetop/releases/latest">latest release</a> and put <code>aetop.exe</code> on your PATH.'][i]
 }
-</script></html>
+
+const shots=[...document.querySelectorAll('[data-shot]')];
+const tabs=[...document.querySelectorAll('.tabs button')];
+const dialog=$('dialog'),viewer=$('.viewer');
+let current=0,opened=0;
+const src=i=>'images/aetop/'+shots[i].dataset.shot+'-'+document.documentElement.dataset.mode+'.svg';
+function show(i){
+ current=i;
+ tabs.forEach((b,n)=>b.setAttribute('aria-pressed',n===i));
+ $('#hero').src=src(i);
+ $('#view').textContent=tabs[i].textContent;
+ $('#hero').alt='AE Top '+tabs[i].textContent+' with sample data';
+ $('#caption').textContent=shots[i].parentElement.querySelector('p').textContent;
+}
+function zoom(large){
+ viewer.classList.toggle('large',large);
+ $('#size').textContent=large?'Fit':'Zoom in';
+ viewer.scrollTo(0,0);
+}
+function expand(i){
+ opened=i;
+ $('.viewer img').src=src(i);
+ $('#title').textContent=tabs[i].textContent;
+ dialog.showModal();
+ zoom(innerWidth<800);
+}
+shots.forEach((b,i)=>{b.onclick=()=>expand(i);tabs[i].onclick=()=>show(i)});
+$('.screen').onclick=$('#expand').onclick=()=>expand(current);
+$('#close').onclick=()=>dialog.close();
+$('#size').onclick=()=>zoom(!viewer.classList.contains('large'));
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+const icons={system:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>',light:'<circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',dark:'<path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>'};
+const next={system:'light',light:'dark',dark:'system'};
+function update(){
+ theme();
+ const b=$('.mode');
+ b.innerHTML='<svg viewBox="0 0 24 24">'+icons[mode]+'</svg>';
+ b.title='Theme: '+mode+'. Switch to '+next[mode];
+ b.setAttribute('aria-label',b.title);
+ shots.forEach((b,i)=>b.firstChild.src=src(i));
+ if(dialog.open)$('.viewer img').src=src(opened);
+ show(current);
+ draw(performance.now());
+}
+$('.mode').onclick=()=>{mode=next[mode];try{localStorage.setItem('ae-top-mode',mode)}catch{}update()};
+system.onchange=update;
+
+// Draw two banks of fine moving curves around the terminal.
+const canvas=$('canvas'),ctx=canvas.getContext('2d'),motion=matchMedia('(prefers-reduced-motion: reduce)');
+let frame,last=0;
+function draw(ms){
+ cancelAnimationFrame(frame);
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2);
+ if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+  canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
+ }
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+ const t=motion.matches?0:ms/3600;
+ const col=getComputedStyle(canvas).getPropertyValue('--wave').trim();
+ for(let side=0;side<2;side++){
+  ctx.save();
+  if(side){ctx.translate(w,0);ctx.scale(-1,1)}
+  let fade=ctx.createLinearGradient(0,0,w*.48,0);
+  fade.addColorStop(0,col);fade.addColorStop(.47,col+'aa');fade.addColorStop(1,col+'00');
+  ctx.strokeStyle=fade;ctx.lineWidth=.9;
+  for(let i=0;i<62;i++){
+   const u=i/61,a=Math.sin(t+u*3+side*2),v=w<760?305:148;
+   ctx.globalAlpha=.28+.23*Math.sin(u*3);
+   ctx.beginPath();ctx.moveTo(-2,v+u*235+a*40+side*70);
+   ctx.bezierCurveTo(w*.15,v+u*390+50*a-side*220,w*.21,v-220+u*480+60*a,w*.52,v+410-u*90);
+   ctx.stroke();
+  }
+  ctx.restore()
+ }
+ if(!motion.matches&&visible)frame=requestAnimationFrame(tick);
+}
+let visible=true;
+function tick(t){if(t-last>42){last=t;draw(t)}else frame=requestAnimationFrame(tick)}
+new IntersectionObserver(([e])=>{visible=e.isIntersecting;draw(performance.now())}).observe(canvas);
+window.onresize=motion.onchange=()=>draw(performance.now());
+update();
+</script>
+</body></html>
