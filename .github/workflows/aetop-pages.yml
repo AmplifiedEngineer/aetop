@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     # Read the site files and authenticate the Pages deployment via OIDC.
     permissions:
-      contents: read
-      pages: write
-      id-token: write
+      contents: read # Check out the static site and screenshots.
+      pages: write # Publish the uploaded site to GitHub Pages.
+      id-token: write # Request the OIDC token for deployment verification.
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
