@@ -1,0 +1,43 @@
+name: Publish aetop website
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.website/**'
+      - 'docs/images/**'
+      - '.github/workflows/aetop-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Stage the website and sample screenshots
+        run: |
+          mkdir -p _site/images/aetop
+          cp .website/index.html _site/
+          cp docs/images/aetop-month.svg _site/images/
+          cp docs/images/aetop/{sessions,breakdown,add-panel}-dark.svg _site/images/aetop/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
