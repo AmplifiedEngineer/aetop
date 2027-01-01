@@ -36,15 +36,16 @@
         color-scheme: light;
         --bg: #f8fbff;
         --ink: #0b1833;
-        --soft: #394d68;
-        --blue: #194fae;
-        --logo: #245bc5;
+        --soft: #30425e;
+        --blue: #133f99;
+        --logo: #1e50ad;
         --on: #fff;
         --panel: #fff;
         --line: #c3d3ea;
-        --edge: #647790;
+        --edge: #506482;
         --fog: #dbeafe;
         --wave: #3c7cfa;
+        --wave-opacity: 0.4;
         --focus: #143f99;
         --ring: #fff;
       }
@@ -61,6 +62,7 @@
         --edge: #93aacd;
         --fog: #122953;
         --wave: #498dff;
+        --wave-opacity: 0.31;
         --focus: #fcd568;
         --ring: #091021;
       }
@@ -68,6 +70,8 @@
         box-sizing: border-box;
       }
       html {
+        --content-width: min(92%, 66rem);
+        --section-space: clamp(3.25rem, 5.5vw, 5rem);
         scroll-padding-block: 1.5rem;
       }
       body {
@@ -102,7 +106,8 @@
         border: 1px solid var(--edge);
         background: var(--panel);
         border-radius: 0.65rem;
-        min-height: 2.75rem;
+        min-height: max(44px, 2.75rem);
+        min-width: 44px;
         padding: 0.45rem 0.9rem;
         max-width: 100%;
         font-weight: 600;
@@ -187,7 +192,9 @@
       footer a,
       .cta {
         display: flex;
-        min-height: 2.75rem;
+        justify-content: center;
+        min-height: max(44px, 2.75rem);
+        min-width: 44px;
         text-decoration: none;
         color: inherit;
       }
@@ -247,7 +254,7 @@
       header {
         position: relative;
         text-align: center;
-        padding: clamp(2.75rem, 5vw, 5rem) 0 0;
+        padding: clamp(2rem, 3.75vw, 3.75rem) 0 0;
         isolation: isolate;
       }
       header:before,
@@ -265,12 +272,14 @@
         background: linear-gradient(transparent, var(--fog) 66%, transparent);
       }
       canvas {
+        opacity: var(--wave-opacity);
         mask-image: linear-gradient(90deg, #000, transparent 33%, transparent 67%, #000);
       }
       h1 {
         font-size: clamp(4rem, 9vw, 8rem);
         line-height: 1.08;
-        letter-spacing: -0.067em;
+        letter-spacing: -0.055em;
+        word-spacing: 0.025em;
         font-weight: 730;
         padding-right: 0.07em;
       }
@@ -278,9 +287,10 @@
         color: var(--blue);
       }
       header > p {
+        color: var(--ink);
         font-size: clamp(1.15rem, 1.65vw, 1.5rem);
         max-width: 30em;
-        margin: 1rem auto 1.9rem;
+        margin: 0.85rem auto 1.65rem;
         line-height: 1.5;
         letter-spacing: -0.02em;
         padding: 0 1rem;
@@ -340,7 +350,7 @@
         border: 0;
         background: var(--fog);
         font-size: 0.9rem;
-        min-width: 2.75rem;
+        min-width: max(44px, 2.75rem);
         justify-content: center;
         padding: 0.45rem 0.8rem;
         flex: none;
@@ -385,8 +395,8 @@
         display: none !important;
       }
       .demo {
-        margin: 3.6rem auto 0;
-        width: min(92%, 66rem);
+        margin: clamp(2rem, 3.5vw, 3rem) auto 0;
+        width: var(--content-width);
         border-radius: 1.3rem;
         background: var(--panel);
         border: 1px solid var(--line);
@@ -445,14 +455,22 @@
       }
       #caption {
         max-width: 43rem;
-        margin: 1.7rem auto 0;
+        margin: 1.25rem auto 0;
         padding: 0 1rem;
-        font-size: 1.0625rem;
-        line-height: 1.65;
+        font-size: 1rem;
+        line-height: 1.55;
       }
       article {
-        width: min(90%, 66rem);
-        margin: clamp(4rem, 7vw, 7rem) auto;
+        width: var(--content-width);
+        margin: var(--section-space) auto;
+      }
+      #features > h2 {
+        margin-bottom: 0.65rem;
+      }
+      .grid p,
+      details p,
+      #install p {
+        text-wrap: pretty;
       }
       h2 {
         font-size: clamp(2.1rem, 4vw, 3.5rem);
@@ -465,13 +483,13 @@
         font-size: 1.5rem;
         line-height: 1.25;
         letter-spacing: -0.035em;
-        margin: 1.1rem 0 0.5rem;
+        margin: 1rem 0 0.4rem;
       }
       .grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 3rem 2.45rem;
-        margin-top: 2.25rem;
+        gap: 2.75rem 2rem;
+        margin-top: 1.75rem;
       }
       .grid button {
         width: 100%;
@@ -497,6 +515,7 @@
         padding: 0.55rem 0;
       }
       summary {
+        min-height: 44px;
         font-weight: 620;
         cursor: pointer;
         font-size: 1.18rem;
@@ -505,25 +524,89 @@
       details p,
       #install p {
         margin: 0.5rem 0 1rem;
-        max-width: 72ch;
+        max-width: 64ch;
+      }
+      details p + p,
+      #install details p + p {
+        margin-top: 1.5em;
       }
       details .command {
         margin: 0.8rem 0;
       }
       #install {
-        margin-top: 4rem;
-        padding-top: 3.5rem;
+        padding-top: var(--section-space);
+      }
+      #install h3 {
+        margin-top: 1.75rem;
+      }
+      #install details {
+        margin-top: 1.25rem;
+        border-bottom: 1px solid var(--line);
+      }
+      #install details p:last-child,
+      #install > p:last-child {
+        margin-bottom: 0;
       }
       #install > label {
         display: block;
         font-weight: 600;
         margin-bottom: 0.55rem;
       }
-      #install select {
-        margin-bottom: 1rem;
-      }
-      #platform {
+      #install .platform {
+        margin: 0.6rem 0 1rem;
         font-weight: 550;
+      }
+      #method-label:has(+ .method-tabs:not([hidden])) {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      .method-tabs {
+        display: flex;
+        width: fit-content;
+        max-width: 100%;
+        gap: 0.4rem;
+        padding: 0.25rem;
+        background: var(--fog);
+        border-radius: 0.85rem;
+      }
+      .method-tabs button {
+        flex-shrink: 0;
+        background: transparent;
+        border-color: transparent;
+        justify-content: center;
+        white-space: nowrap;
+      }
+      .method-tabs button[aria-selected="true"] {
+        background: var(--panel);
+        border-color: var(--blue);
+        color: var(--blue);
+        box-shadow: inset 0 -2px var(--blue);
+      }
+      .method-tabs button:hover {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+      }
+      .method-tabs button:focus-visible {
+        position: relative;
+        z-index: 1;
+      }
+      .method-panel {
+        width: fit-content;
+        max-width: 100%;
+        padding-block: 0.2rem;
+      }
+      dt {
+        color: var(--ink);
+        font-weight: 650;
+        margin-top: 1em;
+      }
+      dd {
+        margin: 0.15rem 0 0;
+        color: var(--soft);
+        max-width: 64ch;
       }
       dialog {
         background: var(--panel);
@@ -563,7 +646,8 @@
         max-width: none;
       }
       dialog p {
-        margin-top: 0.75rem;
+        margin: 0.75rem auto 0;
+        max-width: 64ch;
       }
       @media (max-width: 56rem) {
         nav,
@@ -576,13 +660,13 @@
         }
         .grid {
           grid-template-columns: 1fr;
-          gap: 2.5rem;
+          gap: 2.25rem;
         }
         .bar i {
           display: none;
         }
-        .demo {
-          margin-top: 2.5rem;
+        article {
+          max-width: 42rem;
         }
         .github span {
           display: none;
@@ -619,6 +703,7 @@
         nav .links a {
           justify-content: center;
           flex: 1 0 max-content;
+          max-width: 100%;
           background: var(--fog);
           border-radius: 0.5rem;
         }
@@ -630,10 +715,10 @@
           gap: 0.5rem;
         }
         header {
-          padding-top: 2.1rem;
+          padding-top: 1.65rem;
         }
         header > p {
-          margin-bottom: 1.45rem;
+          margin-bottom: 1.25rem;
         }
         .demo {
           padding: 0 0.4rem 0.4rem;
@@ -678,6 +763,19 @@
         }
         .actions {
           flex-direction: column;
+          gap: 0.75rem;
+          max-width: 32rem;
+          margin-inline: auto;
+        }
+        .actions .cta {
+          width: 100%;
+        }
+        #caption {
+          margin-top: 1rem;
+          font-size: 0.95rem;
+        }
+        .grid {
+          margin-top: 1.25rem;
         }
         footer .brand {
           width: 100%;
@@ -688,22 +786,6 @@
         .section-title {
           gap: 0.45rem;
         }
-      }
-      @media (max-width: 24rem) {
-        .bar {
-          justify-content: center;
-        }
-
-        .command {
-          font-size: 0.9rem;
-          gap: 0.25rem;
-          padding-left: 0.4rem;
-        }
-        .command:before {
-          display: none;
-        }
-      }
-      @media (max-width: 44rem) {
         .bar .tools {
           min-width: min(9.5rem, 100%);
           flex: 1 1 9.5rem;
@@ -724,6 +806,19 @@
         }
         .command code {
           margin-right: auto;
+        }
+      }
+      @media (max-width: 24rem) {
+        .bar {
+          justify-content: center;
+        }
+        .command {
+          font-size: 0.9rem;
+          gap: 0.25rem;
+          padding-left: 0.4rem;
+        }
+        .command:before {
+          display: none;
         }
       }
       @media (prefers-reduced-motion: no-preference) {
@@ -758,6 +853,10 @@
         :focus-visible {
           outline-color: Highlight;
         }
+        .method-tabs button[aria-selected="true"] {
+          border-color: ButtonText;
+          text-decoration: underline;
+        }
         .copy,
         .cta,
         .brand b {
@@ -768,6 +867,14 @@
         #reading-progress {
           display: none;
         }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #reading-progress {
+          display: none;
+        }
+      }
+      .paused #reading-progress {
+        display: none;
       }
       @media print {
         canvas,
@@ -791,12 +898,22 @@
     ><a class="skip" href="#install">Skip to installation</a>
     <div id="reading-progress" aria-hidden="true"></div>
     <nav aria-label="Main">
-      <a class="brand" href="#top"><b>AE</b> Amplified Engineer</a>
+      <a class="brand" href="#top" aria-label="AE Amplified Engineer, back to the top of AE Top"
+        ><b>AE</b> Amplified Engineer</a
+      >
       <div class="links">
-        <a href="#features">Features</a><a href="#install">Install</a
-        ><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md">Docs</a>
+        <a href="#features" aria-label="Features of AE Top">Features</a
+        ><a href="#install" aria-label="Install AE Top">Install</a
+        ><a
+          href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md"
+          aria-label="Docs for the AE Top dashboard"
+          >Docs</a
+        >
       </div>
-      <a class="github" aria-label="GitHub" href="https://github.com/amplifiedengineer/aetop"
+      <a
+        class="github"
+        aria-label="GitHub repository for AE Top"
+        href="https://github.com/amplifiedengineer/aetop"
         ><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
           <path
             d="M12 0a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.4.7-4.1-1.4-4.1-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 5.6 8c-.1-.3-.5-1.6.2-3.3 0 0 1-.3 3.4 1.3a12 12 0 0 1 6 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.2.9 2.4v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 0"
@@ -834,20 +951,20 @@
             <div class="tools">
               <label for="view">Dashboard view</label
               ><select id="view">
-                <option>Charts</option>
-                <option>Limits</option>
-                <option>Budget</option>
-                <option>Breakdown</option>
-                <option>Sessions</option>
-                <option>Conversation</option>
-                <option>Insights</option>
-                <option>Layout</option>
-                <option>Panels</option>
-                <option>Help</option>
+                <option value="charts">Charts</option>
+                <option value="details">Limits</option>
+                <option value="budget">Budget</option>
+                <option value="breakdown">Breakdown</option>
+                <option value="sessions">Sessions</option>
+                <option value="conversation">Conversation</option>
+                <option value="insights">Insights</option>
+                <option value="layout-editor">Layout</option>
+                <option value="add-panel">Panels</option>
+                <option value="help">Help</option>
               </select>
             </div>
             <small>Sample data</small>
-            <button id="expand" aria-haspopup="dialog">
+            <button id="expand" aria-label="Expand dashboard screenshot" aria-haspopup="dialog">
               <svg aria-hidden="true" viewBox="0 0 24 24">
                 <path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" /></svg
               >Expand
@@ -871,22 +988,6 @@
         <h2>Explore AE Top</h2>
         <p>All screens use sample data. Select any image to zoom in.</p>
         <div class="grid">
-          <section>
-            <button data-shot="charts" aria-haspopup="dialog" aria-label="Enlarge Charts screenshot">
-              <img
-                loading="lazy"
-                width="1288"
-                height="820"
-                src="images/aetop/charts-light.svg"
-                alt="The Charts tab shows $533.05 spent against a $600 monthly budget, 57% of the weekly limit used, and charts of spend and tokens by model and time."
-              />
-            </button>
-            <h3>Follow your spending</h3>
-            <p>
-              Compare model costs with the previous period, spot peak hours and see daily token usage. Press
-              <kbd>r</kbd> to change the range or <kbd>v</kbd> to switch between totals and tables.
-            </p>
-          </section>
           <section>
             <button data-shot="details" aria-haspopup="dialog" aria-label="Enlarge Limits screenshot">
               <img
@@ -917,6 +1018,22 @@
             <p>
               Press <kbd>b</kbd> to set a monthly target when your provider has no plan limit. Check today’s
               spend and your remaining budget from any tab.
+            </p>
+          </section>
+          <section>
+            <button data-shot="charts" aria-haspopup="dialog" aria-label="Enlarge Charts screenshot">
+              <img
+                loading="lazy"
+                width="1288"
+                height="820"
+                src="images/aetop/charts-light.svg"
+                alt="The Charts tab shows $533.05 spent against a $600 monthly budget, 57% of the weekly limit used, and charts of spend and tokens by model and time."
+              />
+            </button>
+            <h3>Follow your spending</h3>
+            <p>
+              Compare model costs with the previous period, spot peak hours and see daily token usage. Press
+              <kbd>r</kbd> to change the range or <kbd>v</kbd> to switch between totals and tables.
             </p>
           </section>
           <section>
@@ -990,22 +1107,6 @@
             </p>
           </section>
           <section>
-            <button data-shot="layout-editor" aria-haspopup="dialog" aria-label="Enlarge Layout screenshot">
-              <img
-                loading="lazy"
-                width="1288"
-                height="820"
-                src="images/aetop/layout-editor-light.svg"
-                alt="A selected panel in the layout editor shows the keyboard controls for moving and resizing it."
-              />
-            </button>
-            <h3>Make room for the charts you use</h3>
-            <p>
-              Press <kbd>e</kbd> to edit in place. Drag panels or move them with the keyboard, resize with
-              <kbd>w</kbd> and undo with <kbd>u</kbd>. Changes save automatically.
-            </p>
-          </section>
-          <section>
             <button data-shot="add-panel" aria-haspopup="dialog" aria-label="Enlarge Panels screenshot">
               <img
                 loading="lazy"
@@ -1019,6 +1120,22 @@
             <p>
               Press <kbd>a</kbd> to preview panels with your own figures. Add daily session counts or spend,
               then rename and reorder tabs to suit your workflow.
+            </p>
+          </section>
+          <section>
+            <button data-shot="layout-editor" aria-haspopup="dialog" aria-label="Enlarge Layout screenshot">
+              <img
+                loading="lazy"
+                width="1288"
+                height="820"
+                src="images/aetop/layout-editor-light.svg"
+                alt="A selected panel in the layout editor shows the keyboard controls for moving and resizing it."
+              />
+            </button>
+            <h3>Make room for the charts you use</h3>
+            <p>
+              Press <kbd>e</kbd> to edit in place. Drag panels or move them with the keyboard, resize with
+              <kbd>w</kbd> and undo with <kbd>u</kbd>. Changes save automatically.
             </p>
           </section>
           <section>
@@ -1040,15 +1157,82 @@
           </section>
         </div>
       </article>
+      <article id="install" tabindex="-1">
+        <h2>Install AE Top</h2>
+        <label id="method-label" for="method">Installation method</label
+        ><select id="method" aria-describedby="platform">
+          <option>Homebrew</option>
+          <option>Nix</option>
+          <option>Install script</option>
+          <option>Windows</option>
+        </select>
+        <p id="platform" class="platform" aria-live="polite">For macOS and Linux.</p>
+        <div class="command-group">
+          <div class="command">
+            <code>brew install amplifiedengineer/tap/aetop</code
+            ><button class="copy" aria-label="Copy brew install amplifiedengineer/tap/aetop">
+              <svg aria-hidden="true" viewBox="0 0 20 20">
+                <rect x="7" y="7" width="11" height="11" rx="2" />
+                <path d="M4 13H2V2H13V4" /></svg
+              ><span>Copy</span>
+            </button>
+          </div>
+          <div class="feedback" role="status"></div>
+        </div>
+        <h3>Open the dashboard</h3>
+        <p>Run <code>aetop</code> to explore your local session history. No setup is required.</p>
+        <h3>Enable live tracking (optional)</h3>
+        <p>
+          Run <code>aetop setup --dry-run</code> to preview changes. Review the privacy settings below
+          before running <code>aetop setup</code> for live telemetry and plan limits.
+        </p>
+        <details>
+          <summary>Local history, telemetry and privacy</summary>
+          <p>
+            AE Top reads local history and fetches public model prices. Its optional telemetry receiver
+            listens on localhost. You can disable price downloads and adjust retention in
+            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md"
+              >AE Top settings</a
+            >.
+          </p>
+          <p>
+            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md#insights"
+              >AE Top Insights</a
+            >
+            is enabled by default. The background service can send the project name, session figures and up
+            to 24 prompt excerpts to a model through your agent. Redaction can miss secrets. To disable tips
+            before setup, run
+          </p>
+          <div class="command-group">
+            <div class="command">
+              <code>aetop config set insights.enabled false</code
+              ><button class="copy" aria-label="Copy aetop config set insights.enabled false">
+                <svg aria-hidden="true" viewBox="0 0 20 20">
+                  <rect x="7" y="7" width="11" height="11" rx="2" />
+                  <path d="M4 13H2V2H13V4" /></svg
+                ><span>Copy</span>
+              </button>
+            </div>
+            <div class="feedback" role="status"></div>
+          </div>
+        </details>
+        <p>
+          The optional background service keeps collecting while AE Top is closed. Run
+          <code>aetop uninstall</code> to reverse setup or read the
+          <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md">AE Top setup guide</a
+          >.
+        </p>
+      </article>
       <article>
         <h2>Beyond the dashboard</h2>
-        <details open>
+        <details>
           <summary>Accounts and machines</summary>
           <p>
             Press <code>u</code> to switch between one account and all accounts. Use
             <code>aetop account</code> to label usage. Optional
-            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/sync.md">sync</a> combines
-            machines through your own database using counts, costs and salted hashes. Sync excludes prompts.
+            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/sync.md">account sync</a>
+            combines machines through your own database using counts, costs and salted hashes. Sync excludes
+            prompts.
           </p>
         </details>
         <details>
@@ -1070,74 +1254,73 @@
           </div>
         </details>
         <details>
-          <summary>Local history, telemetry and privacy</summary>
-          <p>
-            AE Top reads local history and fetches public model prices. Its optional telemetry receiver
-            listens on localhost. You can disable price downloads and adjust retention in
-            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md">settings</a>.
-          </p>
-          <p>
-            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md#insights"
-              >Insights</a
-            >
-            is enabled by default. The background service can send the project name, session figures and up
-            to 24 prompt excerpts to a model through your agent. Redaction can miss secrets. To disable tips
-            before setup, run
-          </p>
-          <div class="command-group">
-            <div class="command">
-              <code>aetop config set insights.enabled false</code
-              ><button class="copy" aria-label="Copy aetop config set insights.enabled false">
-                <svg aria-hidden="true" viewBox="0 0 20 20">
-                  <rect x="7" y="7" width="11" height="11" rx="2" />
-                  <path d="M4 13H2V2H13V4" /></svg
-                ><span>Copy</span>
-              </button>
-            </div>
-            <div class="feedback" role="status"></div>
-          </div>
+          <summary>Terms used in AE Top</summary>
+          <dl>
+            <dt>Terminal and dashboard</dt>
+            <dd>
+              A terminal is a window where you type commands. The dashboard is the screen that shows your
+              costs and usage.
+            </dd>
+            <dt>Model, agent and prompt</dt>
+            <dd>
+              A model generates replies. An agent uses a model and tools to carry out a task. A prompt is
+              the instruction you give it.
+            </dd>
+            <dt>Tokens and context</dt>
+            <dd>
+              Tokens are small pieces of text. Context is the information a model can use to answer you.
+              Compaction shortens the history to make room for new messages.
+            </dd>
+            <dt>Repository and tool calls</dt>
+            <dd>
+              A repository stores a project’s files and their history. A tool call is a request from an
+              agent to do something, such as read a file.
+            </dd>
+            <dt>Session and cache</dt>
+            <dd>
+              A session is one conversation. A cache stores work the model can reuse. A cache hit means it
+              found a saved result.
+            </dd>
+            <dt>Telemetry and localhost</dt>
+            <dd>
+              Telemetry is data about what a tool does, such as how many tokens it uses. Localhost means
+              your own computer.
+            </dd>
+            <dt>API and JSON</dt>
+            <dd>
+              An application programming interface (API) lets programs talk to each other. JavaScript Object
+              Notation (JSON) is a format for sharing data.
+            </dd>
+            <dt>Sync and salted hashes</dt>
+            <dd>
+              Sync means keeping data up to date across machines. A salted hash is a code made from a value
+              and extra data to help hide the original value.
+            </dd>
+            <dt>Homebrew and Nix</dt>
+            <dd>
+              These tools install and update software. Use the one you already have, or choose the install
+              script for macOS or Linux.
+            </dd>
+            <dt>PATH and NO_COLOR</dt>
+            <dd>
+              PATH lists the folders your terminal searches for commands. NO_COLOR tells supported tools to
+              turn off coloured text.
+            </dd>
+          </dl>
         </details>
-        <section id="install" tabindex="-1">
-          <h2>Install AE Top</h2>
-          <label for="method">Installation method</label
-          ><select id="method">
-            <option>Homebrew</option>
-            <option>Nix</option>
-            <option>Install script</option>
-            <option>Windows</option>
-          </select>
-          <div class="command-group">
-            <div class="command">
-              <code>brew install amplifiedengineer/tap/aetop</code
-              ><button class="copy" aria-label="Copy brew install amplifiedengineer/tap/aetop">
-                <svg aria-hidden="true" viewBox="0 0 20 20">
-                  <rect x="7" y="7" width="11" height="11" rx="2" />
-                  <path d="M4 13H2V2H13V4" /></svg
-                ><span>Copy</span>
-              </button>
-            </div>
-            <div class="feedback" role="status"></div>
-          </div>
-          <p id="platform" aria-live="polite">For macOS and Linux.</p>
-          <p>
-            Run <code>aetop</code> to explore your local history. Review the Insights privacy settings above
-            before enabling the background service.
-          </p>
-          <p>
-            For live telemetry and plan limits, run <code>aetop setup</code>. The optional background
-            service keeps collecting while AE Top is closed. Run <code>aetop uninstall</code> to reverse
-            setup. Preview changes with <code>aetop setup --dry-run</code> or read the
-            <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md">setup guide</a>.
-          </p>
-        </section>
       </article>
     </main>
     <footer>
-      <a class="brand" href="#top"><b>AE</b> Amplified Engineer</a
-      ><a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/features.md">Documentation</a
-      ><a href="https://github.com/amplifiedengineer/aetop/releases">Releases</a
-      ><a href="https://github.com/amplifiedengineer/aetop/issues">Issues</a
-      ><a href="https://github.com/amplifiedengineer/aetop">GitHub</a>
+      <a class="brand" href="#top" aria-label="AE Amplified Engineer, back to the top of AE Top"
+        ><b>AE</b> Amplified Engineer</a
+      ><a
+        href="https://github.com/amplifiedengineer/aetop/blob/main/docs/features.md"
+        aria-label="Documentation for AE Top"
+        >Documentation</a
+      ><a href="https://github.com/amplifiedengineer/aetop/releases" aria-label="Releases for AE Top"
+        >Releases</a
+      ><a href="https://github.com/amplifiedengineer/aetop/issues" aria-label="Issues for AE Top">Issues</a
+      ><a href="https://github.com/amplifiedengineer/aetop" aria-label="GitHub for AE Top">GitHub</a>
     </footer>
     <dialog aria-labelledby="title" aria-describedby="description">
       <div class="section-title">
@@ -1154,7 +1337,9 @@
     <script>
       const $ = (s) => document.querySelector(s);
       const menu = $("#view"),
-        shots = [...document.querySelectorAll("[data-shot]")];
+        shots = Array.from(menu.options, (option) =>
+          document.querySelector(`[data-shot="${option.value}"]`),
+        );
       const dialog = $("dialog"),
         viewer = $(".viewer");
       let opened = 0,
@@ -1190,7 +1375,12 @@
         zoom(false);
         dialog.showModal();
       }
-      shots.forEach((b, i) => (b.onclick = () => expand(i, b)));
+      shots.forEach((b, i) => {
+        const img = b.querySelector("img");
+        img.id = "sample-" + b.dataset.shot;
+        b.setAttribute("aria-describedby", img.id);
+        b.onclick = () => expand(i, b);
+      });
       $(".screen").onclick = $("#expand").onclick = (e) => expand(menu.selectedIndex, e.currentTarget);
       $("#close").onclick = () => dialog.close();
       dialog.onclose = () => trigger?.focus({ preventScroll: true });
@@ -1209,14 +1399,11 @@
         const group = button.closest(".command-group");
         const code = group.querySelector("code"),
           feedback = group.querySelector(".feedback");
-        let timer;
         button.onclick = async () => {
-          clearTimeout(timer);
           feedback.textContent = "";
           try {
             await navigator.clipboard.writeText(code.textContent);
             feedback.textContent = "Command copied.";
-            timer = setTimeout(() => (feedback.textContent = ""), 3000);
           } catch {
             const range = document.createRange();
             range.selectNodeContents(code);
@@ -1236,7 +1423,7 @@
         ],
         [
           "",
-          'Download the Windows x86_64 ZIP from the <a href="https://github.com/amplifiedengineer/aetop/releases/latest">latest release</a> and put <code>aetop.exe</code> on your PATH.',
+          'Download the 64-bit Windows archive (x86_64) from the <a href="https://github.com/amplifiedengineer/aetop/releases/latest">latest AE Top release</a>. Extract it and put <code>aetop.exe</code> on your PATH.',
         ],
       ];
       // Allow narrow screens to wrap long paths without altering the copied command.
@@ -1248,17 +1435,90 @@
         }
       }
       document.querySelectorAll(".command code").forEach((el) => renderCommand(el, el.textContent));
+      const method = $("#method");
+      const platform = $("#platform");
+      const installCommand = $("#install .command-group");
       function install() {
-        const [cmd, help] = methods[$("#method").selectedIndex];
-        const group = $("#install .command-group");
+        const [cmd, help] = methods[method.selectedIndex];
+        const group = installCommand;
         group.hidden = !cmd;
         group.querySelector(".feedback").textContent = "";
         renderCommand(group.querySelector("code"), cmd);
         group.querySelector(".copy").setAttribute("aria-label", "Copy " + cmd);
-        $("#platform").innerHTML = help;
+        platform.innerHTML = help;
       }
-      $("#method").onchange = install;
+      method.onchange = install;
       install();
+
+      // Keep the platform picker on small screens and whenever the tabs would wrap.
+      const tablist = document.createElement("div");
+      tablist.className = "method-tabs";
+      tablist.setAttribute("role", "tablist");
+      tablist.setAttribute("aria-labelledby", "method-label");
+      method.before(tablist);
+
+      const tabs = Array.from(method.options, (option, i) => {
+        const tab = document.createElement("button");
+        const panel = document.createElement("div");
+        tab.textContent = option.textContent;
+        tab.id = "method-" + i;
+        tab.setAttribute("role", "tab");
+        panel.id = "instructions-" + i;
+        panel.className = "method-panel";
+        panel.tabIndex = 0;
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", tab.id);
+        tab.setAttribute("aria-controls", panel.id);
+        tablist.append(tab);
+        installCommand.before(panel);
+        tab.onclick = () => chooseMethod(i);
+        tab.onkeydown = (event) => {
+          const last = methods.length - 1;
+          const keys = {
+            ArrowRight: i === last ? 0 : i + 1,
+            ArrowLeft: i === 0 ? last : i - 1,
+            Home: 0,
+            End: last,
+          };
+          if (!Object.hasOwn(keys, event.key)) return;
+          event.preventDefault();
+          chooseMethod(keys[event.key]);
+          tabs[method.selectedIndex].tab.focus();
+        };
+        return { tab, panel };
+      });
+      function chooseMethod(index) {
+        if (method.selectedIndex !== index) {
+          method.selectedIndex = index;
+          install();
+        }
+        for (const [i, { tab, panel }] of tabs.entries()) {
+          const selected = i === index;
+          tab.tabIndex = selected ? 0 : -1;
+          tab.setAttribute("aria-selected", String(selected));
+          panel.hidden = tablist.hidden || !selected;
+          if (selected && !tablist.hidden) panel.append(platform, installCommand);
+        }
+      }
+      let compactMode;
+      function fitMethods() {
+        const active = document.activeElement;
+        const hadFocus = tablist.contains(active) || active === method || active.matches(".method-panel");
+        tablist.hidden = false;
+        const compact = tablist.scrollWidth > tablist.clientWidth || method.parentElement.clientWidth < 480;
+        tablist.hidden = compact;
+        if (compact === compactMode) return;
+        compactMode = compact;
+        method.hidden = !compact;
+        if (compact) method.after(platform, installCommand);
+        platform.setAttribute("aria-live", compact ? "polite" : "off");
+        chooseMethod(method.selectedIndex);
+        if (hadFocus) (compact ? method : tabs[method.selectedIndex].tab).focus();
+        else if (installCommand.contains(active) || platform.contains(active)) active.focus();
+      }
+      fitMethods();
+      if ("ResizeObserver" in window) new ResizeObserver(fitMethods).observe($("#install"));
+      else window.addEventListener("resize", fitMethods);
       const icons = {
         system: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>',
         light:
