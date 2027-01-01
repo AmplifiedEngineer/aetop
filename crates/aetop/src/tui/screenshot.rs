@@ -260,8 +260,8 @@ fn help(app: &mut App) {
 }
 
 fn layout_editor(app: &mut App) {
-    charts(app);
-    app.editor = Some(super::editor::Editor::new(&app.layout, 0));
+    own_tab(app, "Costs=spend:2,hourly|models,tokens:2|");
+    app.editor = Some(super::editor::Editor::new(&app.layout, app.tab));
 }
 
 fn add_panel(app: &mut App) {
@@ -329,7 +329,7 @@ const VIEWS: &[View] = &[
     },
     View {
         stem: "layout-editor",
-        label: "AE Agent Budget Dashboard layout editor on the Charts tab, with one panel selected and the keys that move it",
+        label: "AE Agent Budget Dashboard layout editor on a custom Costs tab with a wide daily spending chart selected beside hourly spending",
         setup: layout_editor,
         reading: false,
         rows: ROWS,
