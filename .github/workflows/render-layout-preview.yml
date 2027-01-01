@@ -1,25 +1,59 @@
-name: Render sample layout
+name: Check AE Top website preview
 on:
   push:
     branches: [preview/aetop-layout-snapshot]
 permissions:
   contents: read
 jobs:
-  screenshot:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - name: Render the two sample layouts
+      - name: Check mobile and desktop layouts
         run: |
-          UPDATE_SNAPSHOTS=1 cargo test --locked -p aetop --lib tui::screenshot::every_picture_matches_its_committed_svg
-          for mode in dark light; do
-            picture="docs/images/aetop/layout-editor-$mode.svg"
-            sha256sum "$picture"
-            gzip -nc "$picture" | base64 -w 400 | sed "s/^/SNAP-$mode /"
-          done
+          mkdir -p "$RUNNER_TEMP/site"
+          cp .website/index.html "$RUNNER_TEMP/site"
+          cp -r docs/images "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.56.1 axe-core@4.10.3
+          python3 -m http.server 8822 --bind 127.0.0.1 -d site >/dev/null 2>&1 &
+          node <<'NODE'
+          const { chromium }=require('playwright-core'), assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome'});
+            try {
+              for (let [width,height] of [[320,640],[390,844],[844,390],[1366,768],[2048,1228]]) {
+                let p=await browser.newPage({viewport:{width,height},colorScheme:width%4?'light':'dark',reducedMotion:'reduce',permissions:['clipboard-read','clipboard-write']});
+                let errors=[]; p.on('pageerror',e=>errors.push(e.message));
+                await p.goto('http://127.0.0.1:8822/');
+                await p.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));
+                assert.deepEqual(await p.locator('main article').evaluateAll(ns=>ns.map(n=>n.id)),['install','features','reference']);
+                assert.deepEqual((await p.locator('.grid button').evaluateAll(ns=>ns.map(n=>n.dataset.shot))).slice(0,4),['charts','breakdown','details','budget']);
+                let spill=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+                console.log('CHECK',width,'overflow',spill); assert.equal(spill,0);
+                if(width<704) assert.equal(await p.evaluate(()=>document.querySelector('footer b').offsetLeft-document.querySelector('#reference').offsetLeft),0);
+                assert.equal(await p.locator('.cli-example .copy').count(),10);
+                for (let btn of await p.locator('.cli-example .copy').all()){
+                  await btn.click();assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),await btn.evaluate(b=>b.previousElementSibling.textContent));
+                }
+                if(width===390||width===1366){
+                  await p.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
+                  console.log('AUDIT',width,await p.evaluate(async()=> (await axe.run(document.querySelector('#reference'))).violations.map(v=>v.id)));
+                }
+                for(let name of ['layout-editor','conversation','sessions']){
+                  let b=p.locator('[data-shot="'+name+'"]');
+                  await b.click();await p.locator('.viewer img').evaluate(img=>img.decode());
+                  let geom=await p.locator('dialog').evaluate(d=>{let v=d.querySelector('.viewer');return [d.offsetWidth,d.offsetHeight,v.clientHeight,v.scrollHeight,v.scrollWidth-v.clientWidth];});
+                  console.log('VIEW',width,name,geom);
+                  assert.deepEqual(geom.slice(0,2),[width,height]);assert.equal(geom[2],geom[3]);assert.equal(geom[4],0);
+                  await p.locator('#size').click();assert(await p.locator('.viewer').evaluate(v=>v.scrollWidth>v.clientWidth));
+                  await p.locator('#size').click();await p.keyboard.press('Escape');assert(await b.evaluate(e=>e===document.activeElement));
+                }
+                assert.deepEqual(errors,[]); await p.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          NODE
