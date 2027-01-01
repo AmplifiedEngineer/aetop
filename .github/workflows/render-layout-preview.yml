@@ -1,0 +1,25 @@
+name: Render sample layout
+on:
+  push:
+    branches: [preview/aetop-layout-snapshot]
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Render the two sample layouts
+        run: |
+          UPDATE_SNAPSHOTS=1 cargo test --locked -p aetop --lib tui::screenshot::every_picture_matches_its_committed_svg
+          for mode in dark light; do
+            picture="docs/images/aetop/layout-editor-$mode.svg"
+            sha256sum "$picture"
+            gzip -nc "$picture" | base64 -w 400 | sed "s/^/SNAP-$mode /"
+          done
