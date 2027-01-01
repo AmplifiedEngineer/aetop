@@ -34,8 +34,7 @@ jobs:
         run: |
           mkdir -p _site/images/aetop
           cp .website/index.html _site/
-          cp docs/images/aetop-month.svg _site/images/
-          cp docs/images/aetop/{sessions,breakdown,add-panel}-dark.svg _site/images/aetop/
+          cp docs/images/aetop/{charts,details,budget,breakdown,sessions,conversation,insights,layout-editor,add-panel,help}-{light,dark}.svg _site/images/aetop/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
