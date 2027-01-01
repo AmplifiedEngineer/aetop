@@ -13,24 +13,6 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23245bc5'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='13' font-weight='bold' fill='white'%3EAE%3C/text%3E%3C/svg%3E"
     />
-    <script>
-      const system = matchMedia("(prefers-color-scheme: dark)");
-      let mode = "system";
-      try {
-        mode = localStorage.getItem("ae-top-mode") || mode;
-      } catch {}
-      function theme() {
-        document.documentElement.dataset.mode =
-          mode === "system" ? (system.matches ? "dark" : "light") : mode;
-      }
-      if (!["system", "light", "dark"].includes(mode)) mode = "system";
-      theme();
-      let paused = false;
-      try {
-        paused = localStorage.getItem("ae-top-paused") === "true";
-      } catch {}
-      document.documentElement.classList.toggle("paused", paused);
-    </script>
     <style>
       :root {
         color-scheme: light;
@@ -49,22 +31,24 @@
         --focus: #143f99;
         --ring: #fff;
       }
-      :root[data-mode="dark"] {
-        color-scheme: dark;
-        --bg: #090f1c;
-        --ink: #f4f7ff;
-        --soft: #c1cfe7;
-        --blue: #a6c6ff;
-        --logo: #91b4ff;
-        --on: #111318;
-        --panel: #111b2e;
-        --line: #344563;
-        --edge: #93aacd;
-        --fog: #122953;
-        --wave: #498dff;
-        --wave-opacity: 0.31;
-        --focus: #fcd568;
-        --ring: #091021;
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --bg: #090f1c;
+          --ink: #f4f7ff;
+          --soft: #c1cfe7;
+          --blue: #a6c6ff;
+          --logo: #91b4ff;
+          --on: #111318;
+          --panel: #111b2e;
+          --line: #344563;
+          --edge: #93aacd;
+          --fog: #122953;
+          --wave: #498dff;
+          --wave-opacity: 0.31;
+          --focus: #fcd568;
+          --ring: #091021;
+        }
       }
       * {
         box-sizing: border-box;
@@ -123,8 +107,7 @@
       .actions,
       .tools,
       .section-title,
-      .command,
-      .prefs {
+      .command {
         display: flex;
         align-items: center;
         gap: 0.7rem;
@@ -221,25 +204,13 @@
         border-radius: 0.4rem;
         flex: none;
       }
-      .github,
-      .prefs {
-        gap: 0.55rem;
-      }
       .github {
-        border: 1px solid var(--edge);
-        border-radius: 0.65rem;
-        padding: 0 0.95rem;
-        background: var(--panel);
-      }
-      .prefs button {
-        padding: 0.5rem;
         width: 2.75rem;
-        justify-content: center;
+        border-radius: 0.5rem;
       }
       svg {
         flex: none;
       }
-      .prefs svg,
       .copy svg {
         width: 1.25rem;
         height: 1.25rem;
@@ -930,14 +901,6 @@
         article {
           max-width: 42rem;
         }
-        .github span {
-          display: none;
-        }
-        .github {
-          justify-content: center;
-          padding: 0;
-          width: 2.75rem;
-        }
         header:before,
         canvas {
           height: 38rem;
@@ -949,8 +912,8 @@
       @media (max-width: 44rem) {
         nav {
           display: grid;
-          grid-template-columns: minmax(0, 1fr) auto;
-          gap: 0 0.75rem;
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          gap: 0 0.25rem;
           padding-block: 0.65rem;
           border-bottom: 1px solid var(--line);
         }
@@ -960,6 +923,9 @@
           flex-wrap: wrap;
           min-width: 0;
           line-height: 1.2;
+        }
+        nav .github {
+          grid-area: 1 / 2;
         }
         #nav-toggle {
           justify-content: center;
@@ -971,16 +937,11 @@
         }
         #nav-toggle[aria-expanded="true"] .bars,
         #nav-toggle[aria-expanded="false"] .cross,
-        #nav-toggle:not([hidden])[aria-expanded="false"] ~ * {
+        #nav-toggle:not([hidden])[aria-expanded="false"] ~ .links {
           display: none;
         }
-        nav .links,
-        nav .github,
-        nav .prefs {
+        nav .links {
           grid-column: 1 / -1;
-        }
-        nav .links,
-        nav .prefs {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
           gap: 0;
@@ -988,9 +949,7 @@
           margin-top: 0.65rem;
           padding-top: 0.5rem;
         }
-        nav .links a,
-        nav .github,
-        nav .prefs button {
+        nav .links a {
           width: 100%;
           justify-content: space-between;
           padding: 0.55rem 0;
@@ -1003,22 +962,6 @@
         nav .links a[href^="https"]::after {
           content: "↗" / "";
           font-size: 1.2rem;
-        }
-        nav .github span {
-          display: inline;
-          order: -1;
-        }
-        nav .prefs button {
-          color: var(--soft);
-          font-size: 0.94rem;
-          font-weight: 500;
-        }
-        nav .prefs button::before {
-          content: attr(aria-label);
-        }
-        nav .prefs button:hover {
-          color: var(--blue);
-          text-decoration: underline;
         }
         .brand {
           font-size: 0.94rem;
@@ -1106,21 +1049,21 @@
         }
       }
       @media (prefers-reduced-motion: no-preference) {
-        html:not(.paused) {
+        html {
           scroll-behavior: smooth;
         }
-        html:not(.paused) :is(.cta, .grid button, .copy, .github, .prefs button) {
+        :is(.cta, .grid button, .copy) {
           transition:
             transform 0.2s ease,
             box-shadow 0.2s ease;
         }
         @media (hover: hover) {
-          html:not(.paused) :is(.cta, .grid button, .github):hover {
+          :is(.cta, .grid button):hover {
             transform: translateY(-3px);
             box-shadow: 0 10px 24px #245bc52b;
           }
         }
-        html:not(.paused) :is(dialog[open], .grid section.revealed):not(:focus-within) {
+        :is(dialog[open], .grid section.revealed):not(:focus-within) {
           animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
         }
         @keyframes rise {
@@ -1153,12 +1096,8 @@
           display: none;
         }
       }
-      .paused #reading-progress {
-        display: none;
-      }
       @media print {
         canvas,
-        .prefs,
         .copy,
         #reading-progress,
         .skip {
@@ -1186,7 +1125,7 @@
         hidden
         aria-label="Menu"
         aria-expanded="false"
-        aria-controls="nav-links nav-github nav-prefs"
+        aria-controls="nav-links"
       >
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -1208,16 +1147,13 @@
         class="github"
         aria-label="GitHub repository for AE Top"
         href="https://github.com/amplifiedengineer/aetop"
-        ><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+      >
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
           <path
             d="M12 0a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.4.7-4.1-1.4-4.1-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 5.6 8c-.1-.3-.5-1.6.2-3.3 0 0 1-.3 3.4 1.3a12 12 0 0 1 6 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.2.9 2.4v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 0"
-          /></svg
-        ><span>GitHub</span></a
-      >
-      <div class="prefs" id="nav-prefs">
-        <button id="motion" aria-label="Pause animation"></button
-        ><button class="mode" aria-label="Colour theme"></button>
-      </div>
+          />
+        </svg>
+      </a>
     </nav>
     <main id="content" tabindex="-1">
       <header>
@@ -1714,6 +1650,7 @@
       const $ = (s) => document.querySelector(s);
       const nav = $("nav");
       const navToggle = $("#nav-toggle");
+      const github = $("#nav-github");
       const mobileNav = matchMedia("(max-width: 44rem)");
       const navOpen = () => navToggle.getAttribute("aria-expanded") === "true";
       function setNav(open) {
@@ -1723,7 +1660,11 @@
         const active = document.activeElement;
         if (!mobileNav.matches && active === navToggle) $("#nav-links a").focus();
         navToggle.hidden = !mobileNav.matches;
-        setNav(mobileNav.matches && nav.contains(active) && !active.closest(".brand, #nav-toggle"));
+        // Keep keyboard order in sync with the icon beside the mobile menu.
+        if (mobileNav.matches) navToggle.before(github);
+        else nav.append(github);
+        if (active === github) github.focus({ preventScroll: true });
+        setNav(mobileNav.matches && $("#nav-links").contains(active));
       }
       navToggle.onclick = () => setNav(!navOpen());
       document.addEventListener("keydown", (event) => {
@@ -1902,46 +1843,27 @@
       fitMethods();
       if ("ResizeObserver" in window) new ResizeObserver(fitMethods).observe($("#install"));
       else window.addEventListener("resize", fitMethods);
-      const icons = {
-        system: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>',
-        light:
-          '<circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',
-        dark: '<path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>',
-      };
-      const next = { system: "light", light: "dark", dark: "system" };
-
-      function icon(b, content, label) {
-        b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">' + content + "</svg>";
-        b.title = label;
-        b.setAttribute("aria-label", label);
-      }
-      function update() {
-        theme();
-        icon($(".mode"), icons[mode], "Theme: " + mode + ". Switch to " + next[mode]);
+      const system = matchMedia("(prefers-color-scheme: dark)");
+      function updateScreenshots() {
+        const mode = system.matches ? "dark" : "light";
         shots.forEach((button) => {
           const img = button.querySelector("img");
-          img.src = "images/aetop/" + button.dataset.shot + "-" + document.documentElement.dataset.mode + ".svg";
+          img.src = "images/aetop/" + button.dataset.shot + "-" + mode + ".svg";
           if (dialog.open && button === trigger) $(".viewer img").src = img.src;
         });
       }
-      $(".mode").onclick = () => {
-        mode = next[mode];
-        try {
-          localStorage.setItem("ae-top-mode", mode);
-        } catch {}
-        update();
-        draw(performance.now());
-      };
       system.onchange = () => {
-        update();
+        updateScreenshots();
         draw(performance.now());
       };
-      update();
+      updateScreenshots();
       // Draw two banks of fine moving curves around the terminal.
       const canvas = $("canvas"),
         ctx = canvas.getContext("2d"),
         motion = matchMedia("(prefers-reduced-motion: reduce)");
-      let pausedAt = 0;
+      // Stop the decorative motion automatically, including after a resize or theme change.
+      const start = performance.now();
+      const duration = 4500;
       let frame,
         last = 0;
       function draw(ms) {
@@ -1956,7 +1878,8 @@
         if (!ctx || !w || !h) return;
         ctx.setTransform(d, 0, 0, d, 0, 0);
         ctx.clearRect(0, 0, w, h);
-        const t = motion.matches ? 0 : paused ? pausedAt : ms / 3600;
+        const elapsed = Math.min(ms - start, duration);
+        const t = motion.matches ? 0 : elapsed / 3600;
         const col = getComputedStyle(canvas).getPropertyValue("--wave").trim();
         for (let side = 0; side < 2; side++) {
           ctx.save();
@@ -1989,7 +1912,9 @@
           }
           ctx.restore();
         }
-        if (!motion.matches && !paused && visible && !document.hidden) frame = requestAnimationFrame(tick);
+        if (!motion.matches && elapsed < duration && visible && !document.hidden) {
+          frame = requestAnimationFrame(tick);
+        }
       }
       let visible = true;
       function tick(t) {
@@ -2004,27 +1929,11 @@
       }).observe(canvas);
 
       function refreshMotion() {
-        document.documentElement.classList.toggle("paused", paused);
-        const b = $("#motion");
-        b.hidden = motion.matches;
-        icon(
-          b,
-          paused ? '<path d="M6 4L19 12 6 20Z"/>' : '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
-          paused ? "Resume animations" : "Pause animations",
-        );
         draw(performance.now());
       }
-      $("#motion").onclick = () => {
-        paused = !paused;
-        if (paused) pausedAt = performance.now() / 3600;
-        try {
-          localStorage.setItem("ae-top-paused", String(paused));
-        } catch {}
-        refreshMotion();
-      };
       motion.onchange = refreshMotion;
       document.addEventListener("visibilitychange", refreshMotion);
-      window.addEventListener("resize", () => draw(performance.now()));
+      window.addEventListener("resize", refreshMotion);
       refreshMotion();
       const reveal = new IntersectionObserver(
         (entries) => {
