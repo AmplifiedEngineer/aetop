@@ -121,7 +121,6 @@
       footer,
       .brand,
       .actions,
-      .bar,
       .tools,
       .section-title,
       .command,
@@ -241,7 +240,6 @@
         flex: none;
       }
       .prefs svg,
-      .bar svg,
       .copy svg {
         width: 1.25rem;
         height: 1.25rem;
@@ -297,7 +295,6 @@
         text-wrap: balance;
       }
       .actions,
-      .bar,
       .section-title,
       .tools {
         flex-wrap: wrap;
@@ -395,55 +392,30 @@
       [hidden] {
         display: none !important;
       }
-      .demo {
+      .hero-preview {
+        display: grid;
         margin: clamp(2rem, 3.5vw, 3rem) auto 0;
         width: var(--content-width);
-        border-radius: 1.3rem;
-        background: var(--panel);
+        overflow: hidden;
+        border-radius: clamp(0.55rem, 1.25vw, 1rem);
         border: 1px solid var(--line);
-        padding: 0 0.8rem 0.8rem;
         box-shadow:
           0 26px 65px #1237811c,
           0 0 0 6px color-mix(in srgb, var(--panel) 52%, transparent);
       }
-      .bar {
-        gap: 0.75rem;
-        padding: 0.72rem 0.35rem;
-        justify-content: space-between;
+      .hero-preview img {
+        grid-area: 1 / 1;
+        min-width: 0;
+        border-radius: 0;
       }
-      .bar i {
-        display: block;
-        background: #ff635a;
-        box-shadow:
-          1.15rem 0 #ffbe39,
-          2.3rem 0 #2cca51;
-        border-radius: 50%;
-        width: 0.75rem;
-        height: 0.75rem;
-        margin-right: 2.6rem;
+      /* Complementary endpoints keep the diagonal centred at every width. */
+      .hero-preview .light-side {
+        clip-path: polygon(65% 0, 100% 0, 100% 100%, 35% 100%);
       }
       .tools {
         font-size: 0.9375rem;
         gap: 0.65rem;
       }
-      .bar .tools {
-        margin-right: auto;
-      }
-      .bar label {
-        font-weight: 600;
-      }
-      .bar small {
-        font:
-          0.875rem ui-monospace,
-          monospace;
-        color: var(--soft);
-      }
-      .screen,
-      img {
-        display: block;
-        width: 100%;
-      }
-      .screen,
       .grid button {
         padding: 0;
         cursor: zoom-in;
@@ -451,15 +423,10 @@
         border: 1px solid var(--edge);
       }
       img {
+        display: block;
+        width: 100%;
         height: auto;
         border-radius: inherit;
-      }
-      #caption {
-        max-width: 43rem;
-        margin: 1.25rem auto 0;
-        padding: 0 1rem;
-        font-size: 1rem;
-        line-height: 1.55;
       }
       article {
         width: var(--content-width);
@@ -960,9 +927,6 @@
           grid-template-columns: 1fr;
           gap: 2.25rem;
         }
-        .bar i {
-          display: none;
-        }
         article {
           max-width: 42rem;
         }
@@ -1066,34 +1030,7 @@
         header > p {
           margin-bottom: 1.25rem;
         }
-        .demo {
-          padding: 0 0.4rem 0.4rem;
-          border-radius: 0.9rem;
-        }
-        .bar {
-          padding: 0.6rem 0.2rem;
-          gap: 0.5rem;
-        }
-        .bar small,
         .copy span {
-          display: none;
-        }
-        .bar .tools {
-          margin-right: 0;
-          max-width: 100%;
-        }
-        .bar label {
-          position: absolute;
-          clip-path: inset(50%);
-          width: 1px;
-          height: 1px;
-          overflow: hidden;
-        }
-        .bar button {
-          padding: 0.4rem 0.65rem;
-          font-size: 0.94rem;
-        }
-        .bar button svg {
           display: none;
         }
         .command {
@@ -1116,10 +1053,6 @@
         .actions .cta {
           width: 100%;
         }
-        #caption {
-          margin-top: 1rem;
-          font-size: 0.95rem;
-        }
         .grid {
           margin-top: 1.25rem;
         }
@@ -1132,17 +1065,6 @@
         .section-title {
           gap: 0.45rem;
         }
-        .bar .tools {
-          min-width: min(9.5rem, 100%);
-          flex: 1 1 9.5rem;
-        }
-        .bar select {
-          width: 100%;
-        }
-        .bar button {
-          margin-inline: auto;
-        }
-
         .command-group {
           width: 100%;
         }
@@ -1155,9 +1077,6 @@
         }
       }
       @media (max-width: 24rem) {
-        .bar {
-          justify-content: center;
-        }
         .command {
           font-size: 0.9rem;
           gap: 0.25rem;
@@ -1186,7 +1105,7 @@
             box-shadow: 0 10px 24px #245bc52b;
           }
         }
-        html:not(.paused) :is(.demo, dialog[open], .grid section.revealed):not(:focus-within) {
+        html:not(.paused) :is(dialog[open], .grid section.revealed):not(:focus-within) {
           animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
         }
         @keyframes rise {
@@ -1210,7 +1129,6 @@
           border: 1px solid ButtonText;
         }
         canvas,
-        .bar i,
         #reading-progress {
           display: none;
         }
@@ -1306,48 +1224,25 @@
             <div class="feedback" role="status"></div>
           </div>
         </div>
-        <div class="demo">
-          <div class="bar">
-            <i aria-hidden="true"></i>
-            <div class="tools">
-              <label for="view">Dashboard view</label
-              ><select id="view">
-                <option value="charts">Charts</option>
-                <option value="details">Limits</option>
-                <option value="budget">Budget</option>
-                <option value="breakdown">Breakdown</option>
-                <option value="sessions">Sessions</option>
-                <option value="conversation">Conversation</option>
-                <option value="insights">Insights</option>
-                <option value="layout-editor">Layout</option>
-                <option value="add-panel">Panels</option>
-                <option value="help">Help</option>
-              </select>
-            </div>
-            <small>Sample data</small>
-            <button id="expand" aria-label="Expand dashboard screenshot" aria-haspopup="dialog">
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" /></svg
-              >Expand
-            </button>
-          </div>
-          <button
-            class="screen"
-            aria-haspopup="dialog"
-            aria-label="Enlarge Charts screenshot"
-            aria-describedby="caption"
-          >
-            <img width="1288" height="820" id="hero" src="images/aetop/charts-light.svg" alt="" />
-          </button>
+        <div class="hero-preview">
+          <img
+            width="1288"
+            height="820"
+            src="images/aetop/charts-dark.svg"
+            alt="AE Top in dark and light themes. The sample dashboard shows $533.05 spent from a $600 budget, 57% of the weekly limit used and token usage by model."
+          />
+          <img
+            class="light-side"
+            width="1288"
+            height="820"
+            src="images/aetop/charts-light.svg"
+            alt=""
+          />
         </div>
-        <p id="caption" role="status">
-          The Charts tab shows $533.05 spent against a $600 monthly budget, 57% of the weekly limit used,
-          and charts of spend and tokens by model and time.
-        </p>
       </header>
       <article id="features" tabindex="-1">
         <h2>Explore AE Top</h2>
-        <p>All screens use sample data. Select any image to zoom in.</p>
+        <p>Select a screenshot below to zoom in. All examples use sample data.</p>
         <div class="grid">
           <section>
             <button data-shot="details" aria-haspopup="dialog" aria-label="Enlarge Limits screenshot">
@@ -1830,52 +1725,28 @@
       });
       mobileNav.onchange = fitNav;
       fitNav();
-      const menu = $("#view"),
-        shots = Array.from(menu.options, (option) =>
-          document.querySelector(`[data-shot="${option.value}"]`),
-        );
+      const shots = document.querySelectorAll(".grid [data-shot]");
       const dialog = $("dialog"),
         viewer = $(".viewer");
-      let opened = 0,
-        trigger;
-      function src(i) {
-        return (
-          "images/aetop/" + shots[i].dataset.shot + "-" + document.documentElement.dataset.mode + ".svg"
-        );
-      }
-      function describe(i) {
-        return shots[i].querySelector("img").alt;
-      }
-      function show() {
-        const i = menu.selectedIndex;
-
-        $("#hero").setAttribute("height", shots[i].querySelector("img").getAttribute("height"));
-        $("#hero").src = src(i);
-        $(".screen").setAttribute("aria-label", shots[i].getAttribute("aria-label"));
-        $("#caption").textContent = "Sample data. " + describe(i);
-      }
-      menu.onchange = show;
+      let trigger;
       function zoom(large) {
         viewer.classList.toggle("large", large);
         $("#size").textContent = large ? "Fit to screen" : "Zoom in";
         viewer.scrollTo(0, 0);
       }
-      function expand(i, button) {
-        opened = i;
-        trigger = button;
-        $(".viewer img").src = src(i);
-        $("#description").textContent = "Sample data. " + describe(i);
-        $("#title").textContent = menu.options[i].textContent + " screenshot";
-        zoom(false);
-        dialog.showModal();
-      }
-      shots.forEach((b, i) => {
-        const img = b.querySelector("img");
-        img.id = "sample-" + b.dataset.shot;
-        b.setAttribute("aria-describedby", img.id);
-        b.onclick = () => expand(i, b);
+      shots.forEach((button) => {
+        const img = button.querySelector("img");
+        img.id = "sample-" + button.dataset.shot;
+        button.setAttribute("aria-describedby", img.id);
+        button.onclick = () => {
+          trigger = button;
+          $(".viewer img").src = img.src;
+          $("#description").textContent = "Sample data. " + img.alt;
+          $("#title").textContent = button.closest("section").querySelector("h3").textContent;
+          zoom(false);
+          dialog.showModal();
+        };
       });
-      $(".screen").onclick = $("#expand").onclick = (e) => expand(menu.selectedIndex, e.currentTarget);
       $("#close").onclick = () => dialog.close();
       dialog.onclose = () => trigger?.focus({ preventScroll: true });
       $("#size").onclick = () => {
@@ -2032,9 +1903,11 @@
       function update() {
         theme();
         icon($(".mode"), icons[mode], "Theme: " + mode + ". Switch to " + next[mode]);
-        shots.forEach((b, i) => (b.querySelector("img").src = src(i)));
-        if (dialog.open) $(".viewer img").src = src(opened);
-        show();
+        shots.forEach((button) => {
+          const img = button.querySelector("img");
+          img.src = "images/aetop/" + button.dataset.shot + "-" + document.documentElement.dataset.mode + ".svg";
+          if (dialog.open && button === trigger) $(".viewer img").src = img.src;
+        });
       }
       $(".mode").onclick = () => {
         mode = next[mode];
