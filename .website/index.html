@@ -339,7 +339,8 @@
         white-space: pre-wrap;
         user-select: all;
       }
-      .command:before {
+      .actions .command:before,
+      .guide .command code:before {
         content: "$" / "";
         color: var(--blue);
         font-weight: bold;
@@ -506,6 +507,24 @@
         object-fit: contain;
         background: var(--panel);
       }
+      .guide {
+        max-width: 64ch;
+      }
+      .guide .command,
+      #method {
+        width: 100%;
+      }
+      .guide .copy {
+        margin-inline-start: auto;
+      }
+      .guide .command code {
+        position: relative;
+        padding-inline-start: 1.3em;
+      }
+      .guide .command code:before {
+        position: absolute;
+        inset-inline-start: 0;
+      }
       details,
       #install,
       footer {
@@ -515,16 +534,36 @@
         padding: 0.55rem 0;
       }
       summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        list-style: none;
         min-height: 44px;
         font-weight: 620;
         cursor: pointer;
         font-size: 1.18rem;
         padding: 0.65rem 0;
       }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::after {
+        content: "";
+        flex: none;
+        width: 0.46em;
+        height: 0.46em;
+        margin-inline-end: 0.3em;
+        border-right: 2px solid currentColor;
+        border-bottom: 2px solid currentColor;
+        transform: translateY(-20%) rotate(45deg);
+      }
+      details[open] > summary::after {
+        transform: translateY(20%) rotate(225deg);
+      }
       details p,
       #install p {
         margin: 0.5rem 0 1rem;
-        max-width: 64ch;
       }
       details p + p,
       #install details p + p {
@@ -541,7 +580,12 @@
       }
       #install details {
         margin-top: 1.25rem;
+      }
+      .guide details:last-of-type {
         border-bottom: 1px solid var(--line);
+      }
+      #install details + p {
+        margin-top: 1.25rem;
       }
       #install details p:last-child,
       #install > p:last-child {
@@ -565,15 +609,13 @@
       }
       .method-tabs {
         display: flex;
-        width: fit-content;
-        max-width: 100%;
         gap: 0.4rem;
         padding: 0.25rem;
         background: var(--fog);
         border-radius: 0.85rem;
       }
       .method-tabs button {
-        flex-shrink: 0;
+        flex: 1 0 auto;
         background: transparent;
         border-color: transparent;
         justify-content: center;
@@ -594,8 +636,6 @@
         z-index: 1;
       }
       .method-panel {
-        width: fit-content;
-        max-width: 100%;
         padding-block: 0.2rem;
       }
       dt {
@@ -606,7 +646,6 @@
       dd {
         margin: 0.15rem 0 0;
         color: var(--soft);
-        max-width: 64ch;
       }
       dialog {
         background: var(--panel);
@@ -817,7 +856,11 @@
           gap: 0.25rem;
           padding-left: 0.4rem;
         }
-        .command:before {
+        .guide .command code {
+          padding-inline-start: 0;
+        }
+        .actions .command:before,
+        .guide .command code:before {
           display: none;
         }
       }
@@ -1157,7 +1200,7 @@
           </section>
         </div>
       </article>
-      <article id="install" tabindex="-1">
+      <article class="guide" id="install" tabindex="-1">
         <h2>Install AE Top</h2>
         <label id="method-label" for="method">Installation method</label
         ><select id="method" aria-describedby="platform">
@@ -1223,7 +1266,7 @@
           >.
         </p>
       </article>
-      <article>
+      <article class="guide">
         <h2>Beyond the dashboard</h2>
         <details>
           <summary>Accounts and machines</summary>
