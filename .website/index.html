@@ -503,8 +503,10 @@
         min-width: 0;
       }
       .grid img {
-        aspect-ratio: 1288/820;
-        object-fit: contain;
+        /* Fill each thumbnail uniformly. The viewer still shows the full screenshot. */
+        aspect-ratio: 1288 / 820;
+        object-fit: cover;
+        object-position: top;
         background: var(--panel);
       }
       /* Installation and reference */
@@ -982,33 +984,81 @@
       }
       @media (max-width: 44rem) {
         nav {
-          gap: 0.5rem;
-          justify-content: space-between;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 0 0.75rem;
+          padding-block: 0.65rem;
+          border-bottom: 1px solid var(--line);
         }
         nav .brand {
-          flex-basis: 7rem;
-          min-width: min(7rem, 100%);
-          flex-grow: 1;
+          justify-self: start;
+          justify-content: flex-start;
+          flex-wrap: wrap;
+          min-width: 0;
           line-height: 1.2;
         }
-        nav .links {
-          order: 2;
-          width: 100%;
-          gap: 0.55rem;
-        }
-        nav .links a {
+        #nav-toggle {
           justify-content: center;
-          flex: 1 0 max-content;
-          max-width: 100%;
-          background: var(--fog);
-          border-radius: 0.5rem;
+          width: 44px;
+          height: 44px;
+          padding: 0;
+          background: transparent;
+          border: 0;
+        }
+        #nav-toggle[aria-expanded="true"] .bars,
+        #nav-toggle[aria-expanded="false"] .cross,
+        #nav-toggle:not([hidden])[aria-expanded="false"] ~ * {
+          display: none;
+        }
+        nav .links,
+        nav .github,
+        nav .prefs {
+          grid-column: 1 / -1;
+        }
+        nav .links,
+        nav .prefs {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+          border-top: 1px solid var(--line);
+          margin-top: 0.65rem;
+          padding-top: 0.5rem;
+        }
+        nav .links a,
+        nav .github,
+        nav .prefs button {
+          width: 100%;
+          justify-content: space-between;
+          padding: 0.55rem 0;
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+          font-size: 1rem;
+          text-align: left;
+        }
+        nav .links a[href^="https"]::after {
+          content: "↗" / "";
+          font-size: 1.2rem;
+        }
+        nav .github span {
+          display: inline;
+          order: -1;
+        }
+        nav .prefs button {
+          color: var(--soft);
+          font-size: 0.94rem;
+          font-weight: 500;
+        }
+        nav .prefs button::before {
+          content: attr(aria-label);
+        }
+        nav .prefs button:hover {
+          color: var(--blue);
+          text-decoration: underline;
         }
         .brand {
           font-size: 0.94rem;
           gap: 0.45rem;
-        }
-        .prefs {
-          gap: 0.5rem;
         }
         header {
           padding-top: 1.65rem;
@@ -1198,7 +1248,20 @@
       <a class="brand" href="#top" aria-label="AE Amplified Engineer, back to the top of AE Top"
         ><b>AE</b> Amplified Engineer</a
       >
-      <div class="links">
+      <button
+        id="nav-toggle"
+        hidden
+        aria-label="Menu"
+        aria-expanded="false"
+        aria-controls="nav-links nav-github nav-prefs"
+      >
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path class="bars" d="M3 5h18M3 12h18M3 19h18" />
+          <path class="cross" d="m5 5 14 14M5 19 19 5" />
+        </svg>
+      </button>
+      <div class="links" id="nav-links">
         <a href="#features" aria-label="Features of AE Top">Features</a
         ><a href="#install" aria-label="Install AE Top">Install</a
         ><a
@@ -1208,6 +1271,7 @@
         >
       </div>
       <a
+        id="nav-github"
         class="github"
         aria-label="GitHub repository for AE Top"
         href="https://github.com/amplifiedengineer/aetop"
@@ -1217,7 +1281,7 @@
           /></svg
         ><span>GitHub</span></a
       >
-      <div class="prefs">
+      <div class="prefs" id="nav-prefs">
         <button id="motion" aria-label="Pause animation"></button
         ><button class="mode" aria-label="Colour theme"></button>
       </div>
@@ -1738,6 +1802,34 @@
     </dialog>
     <script>
       const $ = (s) => document.querySelector(s);
+      const nav = $("nav");
+      const navToggle = $("#nav-toggle");
+      const mobileNav = matchMedia("(max-width: 44rem)");
+      const navOpen = () => navToggle.getAttribute("aria-expanded") === "true";
+      function setNav(open) {
+        navToggle.setAttribute("aria-expanded", String(open));
+      }
+      function fitNav() {
+        const active = document.activeElement;
+        if (!mobileNav.matches && active === navToggle) $("#nav-links a").focus();
+        navToggle.hidden = !mobileNav.matches;
+        setNav(mobileNav.matches && nav.contains(active) && !active.closest(".brand, #nav-toggle"));
+      }
+      navToggle.onclick = () => setNav(!navOpen());
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && navOpen()) {
+          setNav(false);
+          navToggle.focus();
+        }
+      });
+      document.addEventListener("click", (event) => {
+        if (navOpen() && (!nav.contains(event.target) || event.target.closest("a"))) setNav(false);
+      });
+      document.addEventListener("focusin", (event) => {
+        if (navOpen() && !nav.contains(event.target)) setNav(false);
+      });
+      mobileNav.onchange = fitNav;
+      fitNav();
       const menu = $("#view"),
         shots = Array.from(menu.options, (option) =>
           document.querySelector(`[data-shot="${option.value}"]`),
