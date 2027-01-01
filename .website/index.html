@@ -448,9 +448,12 @@
         background: var(--panel);
       }
       /* Installation and reference */
-      .guide,
+      main article + article,
       footer {
         border-top: 1px solid var(--line);
+      }
+      main article + article {
+        padding-top: var(--section-space);
       }
       .guide {
         --inset: clamp(1rem, 2vw, 1.75rem);
@@ -458,7 +461,6 @@
         grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.55fr);
         gap: clamp(2rem, 6vw, 5rem);
         align-items: start;
-        padding-top: var(--section-space);
       }
       .guide h2 {
         font-size: clamp(2rem, 3.8vw, 3.25rem);
@@ -740,6 +742,12 @@
         font-size: 1.1rem;
         letter-spacing: -0.01em;
       }
+      .cli-example p {
+        margin-bottom: 0.5rem;
+      }
+      .cli-note {
+        font-size: 0.9375rem;
+      }
       .topics details {
         border-bottom: 1px solid var(--line);
       }
@@ -847,12 +855,19 @@
       dialog {
         background: var(--panel);
         color: var(--ink);
-        border: 1px solid var(--edge);
-        border-radius: 1rem;
-        padding: 1rem;
-        width: 96vw;
-        max-width: 96rem;
-        max-height: 95dvh;
+        border: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        max-width: none;
+        max-height: none;
+      }
+      dialog[open] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(44px, 1fr);
       }
       body:has(dialog[open]) {
         overflow: hidden;
@@ -862,8 +877,7 @@
       }
       .section-title {
         justify-content: space-between;
-        padding: 0.3rem;
-        margin-bottom: 0.65rem;
+        padding: 0.5rem 0.875rem;
       }
       #title {
         font-size: 1.15rem;
@@ -872,18 +886,31 @@
       }
       .viewer {
         overflow: auto;
-        max-height: 65dvh;
         overscroll-behavior: contain;
-        border-radius: 0.5rem;
         background: var(--bg);
       }
-      .viewer.large img {
-        width: max(100%, 110rem);
-        max-width: none;
+      .viewer:focus-visible {
+        outline-offset: -3px;
       }
-      dialog p {
-        margin: 0.75rem auto 0;
-        max-width: 64ch;
+      .viewer img {
+        height: 100%;
+        object-fit: contain;
+      }
+      .viewer.large img {
+        width: max(150%, 110rem);
+        height: auto;
+      }
+      @media (max-height: 28rem) {
+        #title {
+          position: absolute;
+          clip-path: inset(50%);
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+        }
+        .tools {
+          margin-left: auto;
+        }
       }
       @media (max-width: 56rem) {
         nav,
@@ -1010,9 +1037,6 @@
           width: 100%;
           flex-wrap: wrap;
         }
-        dialog {
-          padding: 0.65rem;
-        }
         .section-title {
           gap: 0.45rem;
         }
@@ -1063,7 +1087,7 @@
             box-shadow: 0 10px 24px #245bc52b;
           }
         }
-        :is(dialog[open], .grid section.revealed):not(:focus-within) {
+        .grid section.revealed:not(:focus-within) {
           animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
         }
         @keyframes rise {
@@ -1134,8 +1158,8 @@
         </svg>
       </button>
       <div class="links" id="nav-links">
-        <a href="#features" aria-label="Features of AE Top">Features</a
-        ><a href="#install" aria-label="Install AE Top">Install</a
+        <a href="#install" aria-label="Install AE Top">Install</a
+        ><a href="#features" aria-label="Features of AE Top">Features</a
         ><a
           href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md"
           aria-label="Docs for the AE Top dashboard"
@@ -1191,6 +1215,141 @@
           />
         </div>
       </header>
+      <article class="guide" id="install" tabindex="-1">
+        <div class="guide-intro">
+          <h2>Install AE Top</h2>
+          <p>
+            Review past sessions on your machine. Enable live tracking to see your plan limits as you work.
+          </p>
+          <a
+            href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md"
+            aria-label="Setup guide for AE Top"
+            >Setup guide
+            <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <svg
+            class="contours"
+            aria-hidden="true"
+            viewBox="0 0 360 120"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.1"
+          >
+            <defs><path id="ridge" d="M-8 58 C50 62 60 0 116 24 S178 97 227 51 S293 -5 375 36" /></defs>
+            <g opacity=".58">
+              <use href="#ridge" transform="translate(0 0) scale(1.000 1.000)" />
+              <use href="#ridge" transform="translate(-2 4) scale(1.008 0.973)" />
+              <use href="#ridge" transform="translate(-4 8) scale(1.016 0.946)" />
+              <use href="#ridge" transform="translate(-6 12) scale(1.024 0.919)" />
+              <use href="#ridge" transform="translate(-8 16) scale(1.032 0.892)" />
+              <use href="#ridge" transform="translate(-10 20) scale(1.040 0.865)" />
+              <use href="#ridge" transform="translate(-12 24) scale(1.048 0.838)" />
+              <use href="#ridge" transform="translate(-14 28) scale(1.056 0.811)" />
+              <use href="#ridge" transform="translate(-16 32) scale(1.064 0.784)" />
+              <use href="#ridge" transform="translate(-18 36) scale(1.072 0.757)" />
+              <use href="#ridge" transform="translate(-20 40) scale(1.080 0.730)" />
+              <use href="#ridge" transform="translate(-22 44) scale(1.088 0.703)" />
+              <use href="#ridge" transform="translate(-24 48) scale(1.096 0.676)" />
+              <use href="#ridge" transform="translate(-26 52) scale(1.104 0.649)" />
+              <use href="#ridge" transform="translate(-28 56) scale(1.112 0.622)" />
+              <use href="#ridge" transform="translate(-30 60) scale(1.120 0.595)" />
+              <use href="#ridge" transform="translate(-32 64) scale(1.128 0.568)" />
+            </g>
+          </svg>
+        </div>
+        <div class="installer">
+          <div class="picker">
+            <label id="method-label" for="method">Installation method</label
+            ><select id="method" aria-describedby="platform">
+              <option>Homebrew</option>
+              <option>Nix</option>
+              <option>Install script</option>
+              <option>Windows</option>
+            </select>
+          </div>
+          <div class="steps">
+            <div class="step">
+              <span class="step-index" aria-hidden="true">1</span>
+              <div id="platform" aria-live="polite"><h3>Install on macOS or Linux</h3></div>
+              <div class="command-group">
+                <div class="command">
+                  <code>brew install amplifiedengineer/tap/aetop</code
+                  ><button class="copy" aria-label="Copy brew install amplifiedengineer/tap/aetop">
+                    <svg aria-hidden="true" viewBox="0 0 20 20">
+                      <rect x="7" y="7" width="11" height="11" rx="2" />
+                      <path d="M4 13H2V2H13V4" /></svg
+                    ><span>Copy</span>
+                  </button>
+                </div>
+                <div class="feedback" role="status"></div>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-index" aria-hidden="true">2</span>
+              <h3>Open the dashboard</h3>
+              <div class="command-group">
+                <div class="command">
+                  <code>aetop</code
+                  ><button class="copy" aria-label="Copy aetop">
+                    <svg aria-hidden="true" viewBox="0 0 20 20">
+                      <rect x="7" y="7" width="11" height="11" rx="2" />
+                      <path d="M4 13H2V2H13V4" /></svg
+                    ><span>Copy</span>
+                  </button>
+                </div>
+                <div class="feedback" role="status"></div>
+              </div>
+            </div>
+          </div>
+          <details class="tracking">
+            <summary>
+              <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M2 12h5l3-9 4 18 3-9h5" /></svg
+              ><span>Live tracking <span class="optional">Optional</span></span>
+            </summary>
+            <div class="detail-body">
+              <p>
+                Run <code>aetop setup --dry-run</code> to preview changes. The background service keeps
+                collecting usage when AE Top is closed.
+              </p>
+              <h3>Before you enable tracking</h3>
+              <p>
+                AE Top reads local history and fetches public model prices. Its optional telemetry receiver
+                listens on localhost. You can disable price downloads and adjust retention in
+                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md"
+                  >AE Top settings</a
+                >.
+              </p>
+              <p>
+                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md#insights"
+                  >AE Top Insights</a
+                >
+                is enabled by default. The background service can send the project name, session figures and
+                up to 24 prompt excerpts to a model through your agent. Redaction can miss secrets. To
+                disable tips before setup, run
+              </p>
+              <div class="command-group">
+                <div class="command">
+                  <code>aetop config set insights.enabled false</code
+                  ><button class="copy" aria-label="Copy aetop config set insights.enabled false">
+                    <svg aria-hidden="true" viewBox="0 0 20 20">
+                      <rect x="7" y="7" width="11" height="11" rx="2" />
+                      <path d="M4 13H2V2H13V4" /></svg
+                    ><span>Copy</span>
+                  </button>
+                </div>
+                <div class="feedback" role="status"></div>
+              </div>
+
+              <p>
+                Run <code>aetop setup</code> to enable live telemetry and plan limits. Use
+                <code>aetop uninstall</code> to reverse setup.
+              </p>
+            </div>
+          </details>
+        </div>
+      </article>
       <article id="features" tabindex="-1">
         <h2>Explore AE Top</h2>
         <p>Select a screenshot below to zoom in. All examples use sample data.</p>
@@ -1336,7 +1495,7 @@
                 width="1288"
                 height="820"
                 src="images/aetop/layout-editor-light.svg"
-                alt="A selected panel in the layout editor shows the keyboard controls for moving and resizing it."
+                alt="The layout editor shows a custom Costs tab. The selected daily spending chart is twice as wide as the hourly chart beside it."
               />
             </button>
             <h3>Make room for the charts you use</h3>
@@ -1364,144 +1523,10 @@
           </section>
         </div>
       </article>
-      <article class="guide" id="install" tabindex="-1">
-        <div class="guide-intro">
-          <h2>Install AE Top</h2>
-          <p>
-            Review past sessions on your machine. Enable live tracking to see your plan limits as you work.
-          </p>
-          <a
-            href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md"
-            aria-label="Setup guide for AE Top"
-            >Setup guide
-            <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 19 19 5M6 5h13v13" /></svg
-          ></a>
-          <svg
-            class="contours"
-            aria-hidden="true"
-            viewBox="0 0 360 120"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.1"
-          >
-            <defs><path id="ridge" d="M-8 58 C50 62 60 0 116 24 S178 97 227 51 S293 -5 375 36" /></defs>
-            <g opacity=".58">
-              <use href="#ridge" transform="translate(0 0) scale(1.000 1.000)" />
-              <use href="#ridge" transform="translate(-2 4) scale(1.008 0.973)" />
-              <use href="#ridge" transform="translate(-4 8) scale(1.016 0.946)" />
-              <use href="#ridge" transform="translate(-6 12) scale(1.024 0.919)" />
-              <use href="#ridge" transform="translate(-8 16) scale(1.032 0.892)" />
-              <use href="#ridge" transform="translate(-10 20) scale(1.040 0.865)" />
-              <use href="#ridge" transform="translate(-12 24) scale(1.048 0.838)" />
-              <use href="#ridge" transform="translate(-14 28) scale(1.056 0.811)" />
-              <use href="#ridge" transform="translate(-16 32) scale(1.064 0.784)" />
-              <use href="#ridge" transform="translate(-18 36) scale(1.072 0.757)" />
-              <use href="#ridge" transform="translate(-20 40) scale(1.080 0.730)" />
-              <use href="#ridge" transform="translate(-22 44) scale(1.088 0.703)" />
-              <use href="#ridge" transform="translate(-24 48) scale(1.096 0.676)" />
-              <use href="#ridge" transform="translate(-26 52) scale(1.104 0.649)" />
-              <use href="#ridge" transform="translate(-28 56) scale(1.112 0.622)" />
-              <use href="#ridge" transform="translate(-30 60) scale(1.120 0.595)" />
-              <use href="#ridge" transform="translate(-32 64) scale(1.128 0.568)" />
-            </g>
-          </svg>
-        </div>
-        <div class="installer">
-          <div class="picker">
-            <label id="method-label" for="method">Installation method</label
-            ><select id="method" aria-describedby="platform">
-              <option>Homebrew</option>
-              <option>Nix</option>
-              <option>Install script</option>
-              <option>Windows</option>
-            </select>
-          </div>
-          <div class="steps">
-            <div class="step">
-              <span class="step-index" aria-hidden="true">1</span>
-              <div id="platform" aria-live="polite"><h3>Install on macOS or Linux</h3></div>
-              <div class="command-group">
-                <div class="command">
-                  <code>brew install amplifiedengineer/tap/aetop</code
-                  ><button class="copy" aria-label="Copy brew install amplifiedengineer/tap/aetop">
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <rect x="7" y="7" width="11" height="11" rx="2" />
-                      <path d="M4 13H2V2H13V4" /></svg
-                    ><span>Copy</span>
-                  </button>
-                </div>
-                <div class="feedback" role="status"></div>
-              </div>
-            </div>
-            <div class="step">
-              <span class="step-index" aria-hidden="true">2</span>
-              <h3>Open the dashboard</h3>
-              <div class="command-group">
-                <div class="command">
-                  <code>aetop</code
-                  ><button class="copy" aria-label="Copy aetop">
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <rect x="7" y="7" width="11" height="11" rx="2" />
-                      <path d="M4 13H2V2H13V4" /></svg
-                    ><span>Copy</span>
-                  </button>
-                </div>
-                <div class="feedback" role="status"></div>
-              </div>
-            </div>
-          </div>
-          <details class="tracking">
-            <summary>
-              <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M2 12h5l3-9 4 18 3-9h5" /></svg
-              ><span>Live tracking <span class="optional">Optional</span></span>
-            </summary>
-            <div class="detail-body">
-              <p>
-                Run <code>aetop setup --dry-run</code> to preview changes. The background service keeps
-                collecting usage when AE Top is closed.
-              </p>
-              <h3>Before you enable tracking</h3>
-              <p>
-                AE Top reads local history and fetches public model prices. Its optional telemetry receiver
-                listens on localhost. You can disable price downloads and adjust retention in
-                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md"
-                  >AE Top settings</a
-                >.
-              </p>
-              <p>
-                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/dashboard.md#insights"
-                  >AE Top Insights</a
-                >
-                is enabled by default. The background service can send the project name, session figures and
-                up to 24 prompt excerpts to a model through your agent. Redaction can miss secrets. To
-                disable tips before setup, run
-              </p>
-              <div class="command-group">
-                <div class="command">
-                  <code>aetop config set insights.enabled false</code
-                  ><button class="copy" aria-label="Copy aetop config set insights.enabled false">
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <rect x="7" y="7" width="11" height="11" rx="2" />
-                      <path d="M4 13H2V2H13V4" /></svg
-                    ><span>Copy</span>
-                  </button>
-                </div>
-                <div class="feedback" role="status"></div>
-              </div>
-
-              <p>
-                Run <code>aetop setup</code> to enable live telemetry and plan limits. Use
-                <code>aetop uninstall</code> to reverse setup.
-              </p>
-            </div>
-          </details>
-        </div>
-      </article>
       <article class="guide" id="reference">
         <div class="guide-intro">
           <h2>Beyond the dashboard</h2>
+          <p>Use the command line to check costs, automate reports and manage what AE Top collects.</p>
           <a
             href="https://github.com/amplifiedengineer/aetop/blob/main/docs/features.md"
             aria-label="Read the docs for AE Top"
@@ -1511,51 +1536,133 @@
           ></a>
         </div>
         <div class="topics">
-          <details>
+          <details open>
             <summary>
               <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
-                <path
-                  d="M11 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2M6 21h5m-2 0v-3M15 10h6a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM18 18h.01"
-                /></svg
-              ><span
-                >Accounts and machines<small>Compare accounts and sync usage across devices.</small></span
-              >
+                <path d="M3 5l7 7-7 7m10 0h8" />
+              </svg>
+              <span>Reports and automation<small>Print a summary or pipe usage data into a script.</small></span>
             </summary>
             <div class="detail-body">
-              <p>
-                Press <code>u</code> to switch between one account and all accounts. Use
-                <code>aetop account</code> to label usage. Optional
-                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/sync.md">account sync</a>
-                combines machines through your own database using counts, costs and salted hashes. Sync
-                excludes prompts.
+              <div class="cli-example">
+                <p>Compare this week’s spending with last week’s.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop --summary --range week</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <div class="cli-example">
+                <p>Export today’s totals and breakdowns as JSON.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop --json --range today</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <div class="cli-example">
+                <p>List the last 30 days of costs by repository with <code>jq</code>.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop --json --range 30d | jq -r '.groups.repo[] | [.key, .cost_usd] | @tsv'</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <p class="cli-note">
+                JSON includes full account keys, which can contain email addresses. Check the output before sharing it.
               </p>
             </div>
           </details>
           <details>
             <summary>
               <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M3 3v16a2 2 0 0 0 2 2h16M8 15V9m5 6V4m5 11v-4" /></svg
-              ><span
-                >Reports and automation<small>Export a text summary or send JSON to a script.</small></span
-              >
+                <path d="M11 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2M6 21h5m-2 0v-3M15 10h6a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM18 18h.01" />
+              </svg>
+              <span>Accounts and machines<small>Check one account or combine usage across devices.</small></span>
             </summary>
             <div class="detail-body">
-              <p>
-                Print a text summary with <code>aetop --summary</code> or feed today’s figures into a
-                script.
-              </p>
-              <div class="command-group">
-                <div class="command">
-                  <code>aetop --json --range today</code
-                  ><button class="copy" aria-label="Copy aetop --json --range today">
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <rect x="7" y="7" width="11" height="11" rx="2" />
-                      <path d="M4 13H2V2H13V4" /></svg
-                    ><span>Copy</span>
-                  </button>
+              <div class="cli-example">
+                <p>Find the account names and keys on this machine.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop account list</code></div>
+                  <div class="feedback" role="status"></div>
                 </div>
-                <div class="feedback" role="status"></div>
               </div>
+              <p>
+                Use <code>aetop --summary --account NAME</code> with a name from the list.
+                In the dashboard, press <kbd>u</kbd> to switch between one account and all accounts.
+              </p>
+              <div class="cli-example">
+                <p>Check when this machine last synced.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop sync status</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <p>
+                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/sync.md">Optional sync</a>
+                combines counts, costs and salted hashes through your own database. It never syncs prompts.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>
+              <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M2 12h5l3-9 4 18 3-9h5" />
+              </svg>
+              <span>Live tracking and plan limits<small>Find out why a limit or session is missing.</small></span>
+            </summary>
+            <div class="detail-body">
+              <div class="cli-example">
+                <p>Check which sources can provide plan limits on this machine.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop doctor</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <div class="cli-example">
+                <p>Check the local telemetry receiver and recent session activity.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop status</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <p>
+                If a session was already open when you ran setup, restart it to load the new
+                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/setup.md#telemetry-receiver">telemetry settings</a>.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>
+              <svg class="guide-icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM9 12l2 2 4-5" />
+              </svg>
+              <span>Settings and privacy<small>Review conversation history, model access and retention.</small></span>
+            </summary>
+            <div class="detail-body">
+              <div class="cli-example">
+                <p>Check how many days AE Top keeps its local copy of conversations. The default is 30.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop config get history.days</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <div class="cli-example">
+                <p>Preview which old telemetry records would be removed without deleting anything.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop prune --dry-run</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <div class="cli-example">
+                <p>Turn off Insights to stop sending session figures and prompt excerpts to a model for tips.</p>
+                <div class="command-group">
+                  <div class="command"><code>aetop config set insights.enabled false</code></div>
+                  <div class="feedback" role="status"></div>
+                </div>
+              </div>
+              <p>
+                Use <code>aetop config list</code> to review all
+                <a href="https://github.com/amplifiedengineer/aetop/blob/main/docs/settings.md">settings and defaults</a>.
+              </p>
             </div>
           </details>
           <details>
@@ -1644,7 +1751,7 @@
       <div class="viewer" role="region" tabindex="0" aria-label="Screenshot, use the arrow keys to scroll">
         <img alt="" />
       </div>
-      <p id="description"></p>
+      <p id="description" hidden></p>
     </dialog>
     <script>
       const $ = (s) => document.querySelector(s);
@@ -1709,13 +1816,12 @@
         zoom(!viewer.classList.contains("large"));
         viewer.focus();
       };
-      dialog.onclick = (e) => {
-        if (e.target === dialog) {
-          const r = dialog.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-            dialog.close();
-        }
-      };
+      const copyButton = $(".actions .copy");
+      document.querySelectorAll(".cli-example .command").forEach((command) => {
+        const button = copyButton.cloneNode(true);
+        button.setAttribute("aria-label", "Copy " + command.querySelector("code").textContent);
+        command.append(button);
+      });
       document.querySelectorAll(".copy").forEach((button) => {
         const group = button.closest(".command-group");
         const code = group.querySelector("code"),
