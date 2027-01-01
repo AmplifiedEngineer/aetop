@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "aetop"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "aekit",
  "aetop-sync",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "aetop-sync"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "outref"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
