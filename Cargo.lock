@@ -16,8 +16,8 @@ checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 
 [[package]]
 name = "aekit"
-version = "0.5.0"
-source = "git+https://github.com/AmplifiedEngineer/aekit?tag=v0.5.0#6255fb5c1519a6ba3c05951fba86148b09d64d13"
+version = "0.6.0"
+source = "git+https://github.com/AmplifiedEngineer/aekit?tag=v0.6.0#e1646e393bc84ccf558e3e151182f5d45f1cdbfd"
 dependencies = [
  "base64",
  "image",
