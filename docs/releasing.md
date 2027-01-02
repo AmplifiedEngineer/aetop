@@ -9,7 +9,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. GitHub refuses the 
 
 ## How a release is made
 
-`ci.yml` builds the release files, and a tag only publishes them. On a push to `main`, the `candidate` job checks whether `v<version>` of `Cargo.toml` has a published release. If not, the commit is a release candidate: the tests run on every OS and `build` makes four archives, `aetop-X.Y.Z-<target>.tar.gz`, one for each of `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`. The shared `rust-build.yml` workflow attests each archive. A pull request runs Linux only.
+`ci.yml` builds the release files, and a tag only publishes them. On a push to `main`, the `candidate` job checks whether `v<version>` of `Cargo.toml` has a published release. If not, the commit is a release candidate: the tests run on every OS and `build` makes five archives: `aetop-X.Y.Z-<target>.tar.gz` for each of `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`, and `aetop-X.Y.Z-x86_64-pc-windows-msvc.zip` with `aetop.exe`. `scripts/package-release.sh` writes them. The shared `rust-build.yml` workflow attests each archive. A pull request runs Linux only.
 
 ## What a tag does
 
