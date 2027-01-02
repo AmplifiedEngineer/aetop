@@ -18,7 +18,7 @@ Where telemetry covers a request, it replaces the transcript values for that req
 
 ### Transcripts
 
-aetop reads `~/.claude/projects/**/*.jsonl`, or `$CLAUDE_CONFIG_DIR/projects` when that variable is set. It reads the model, time, token counts, repo and branch, and never stores message text.
+aetop reads `~/.claude/projects/**/*.jsonl`, or `$CLAUDE_CONFIG_DIR/projects` when that variable is set. It reads the model, time, token counts, repo and branch. The usage store holds no message text. A copy of your prompts, the replies and one line for each tool call stays in `history.db` for `history.days` days (30 by default), and sync never sends it.
 
 ### Hooks
 

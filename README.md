@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # AE Agent Budget Dashboard
 
-**See what your coding agents cost, and how close you are to your plan limits.** AE Agent Budget Dashboard is a terminal dashboard for Claude Code and Codex. Its command is `aetop`. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
+**See what your coding agents cost, and how close you are to your Claude Code plan limits.** AE Agent Budget Dashboard is a terminal dashboard for Claude Code and Codex. Its command is `aetop`. It reads the session history already on your machine, prices it and draws it. Your data stays local unless you turn on sync.
 
 ![The AE Agent Budget Dashboard terminal view: the spend and the plan limits above charts of burn-up, models, spend per hour, spend per day and tokens per day](docs/images/aetop-month.svg)
 
@@ -13,7 +13,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Features
 
-- **Plan limits** at the top of every tab, with where your current pace ends. Press `i` for every figure.
+- **Claude Code plan limits** at the top of every tab, with where your current pace ends. Press `i` for every figure.
 - **Cost and tokens** per day, hour, model, repo and session, compared with the period before.
 - **Every session**, live or past, with its cost, tokens, models, agents and skills. Press `Enter` to read what was said, also after the transcript is gone.
 - **Agents, skills and tools:** what each one costs, how often it fails and how long it takes.
@@ -53,7 +53,7 @@ More in the [feature tour](docs/features.md).
 
 ## Install a release
 
-Install with Homebrew on macOS or Linux:
+Install with Homebrew on Apple Silicon macOS or Linux:
 
 ```sh
 brew install amplifiedengineer/tap/aetop

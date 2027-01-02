@@ -112,6 +112,11 @@ aetop reads the conversation from the transcript that Claude Code or Codex keeps
 | `z` | switch between local time and UTC |
 | `b` | set a monthly budget |
 | `e` | edit the layout |
+| `u`, `U` | show the next account, or all of them |
+| `x` | show the next machine, or all of them |
+| `o` | hide or show the account email |
+| `R`, `B` | read usage and budget limits now |
+| `X` | delete the usage history and read the transcripts again. It asks first and saves a copy in `~/.ae/aetop/backups`. Usage whose transcript is gone does not come back |
 
 ## Edit the layout
 
