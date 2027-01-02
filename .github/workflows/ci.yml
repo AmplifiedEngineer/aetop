@@ -70,6 +70,13 @@ jobs:
       contents: read
     uses: AmplifiedEngineer/workflows/.github/workflows/fast-checks.yml@v1
 
+  # A new advisory blocks a release, not a merge.
+  osv-scan:
+    name: osv-scan
+    permissions:
+      contents: read
+    uses: AmplifiedEngineer/workflows/.github/workflows/osv-scan.yml@v1
+
   test:
     name: test
     needs: [changes, candidate]
@@ -143,7 +150,7 @@ jobs:
   release-gate:
     name: ${{ github.ref == 'refs/heads/main' && 'release-gate' || 'release-gate (preview)' }}
     if: always()
-    needs: [changes, candidate, fast-checks, test, docs, build]
+    needs: [changes, candidate, fast-checks, test, osv-scan, docs, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
