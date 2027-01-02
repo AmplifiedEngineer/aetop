@@ -50,6 +50,7 @@ pub mod theme {
     pub use aekit::theme::*;
     pub use aekit::tui::{PaletteExt, RgbExt};
 }
+mod stop;
 pub mod ui_state;
 pub mod view;
 pub mod worker;
@@ -60,6 +61,7 @@ use aekit::tui::ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
 };
 use aekit::tui::ratatui::crossterm::execute;
+use aekit::tui::terminal::{run_until, Ended};
 use app::{App, Effect};
 use serde_json::Value;
 use sessions_view::SessionsView;
@@ -76,6 +78,9 @@ const MASK_ACCOUNT_KEY: &str = "usage.maskAccount";
 const TICK: Duration = Duration::from_millis(200);
 /// The wait while the selected session is being read, so it shows at once.
 const READING_TICK: Duration = Duration::from_millis(15);
+/// How long the view may take to end after a signal. Reading a terminal that
+/// has closed never returns, and the process must not stay behind.
+const STOP_GRACE: Duration = Duration::from_secs(1);
 
 /// The theme to start with: `NO_COLOR` forces `mono`, else the `usage.theme`
 /// config key, which is `default` unless set.
@@ -158,20 +163,33 @@ impl Reset<'_> {
 }
 
 /// Runs the view until the user quits. Restores the terminal on every exit,
-/// including a panic (ratatui installs the hook).
+/// including a panic (ratatui installs the hook). After SIGTERM or SIGHUP it
+/// ends the process with that signal instead of returning.
 /// Opens the view on `range` and, when given, on the account `account_key`.
 pub fn run(paths: &Paths, range: Option<Range>, account_key: Option<String>) -> Result<(), String> {
     crate::price_refresh::spawn(&crate::util::paths::home_dir(), &paths.price_cache);
     // Nothing may write to stderr while the screen is drawn.
     crate::say::hold();
-    let _pulse = crate::heartbeat::start_dashboard_pulse(paths);
+    let pulse = crate::heartbeat::start_dashboard_pulse(paths);
+    let (stop, requests) = stop::Stop::watch().map_err(|e| format!("signal error: {e}"))?;
     let mut terminal = aekit::tui::ratatui::init();
     release_mouse_on_panic();
     let picker = aekit::tui::images::Picker::query();
-    let result = event_loop(&mut terminal, paths, range, account_key, &picker);
+    let (paths, seen) = (paths.clone(), stop.clone());
+    let ui = move || event_loop(&mut terminal, &paths, range, account_key, &picker, &seen);
+    let ended = run_until(ui, &requests, STOP_GRACE);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
-    aekit::tui::ratatui::restore();
-    crate::say::release();
+    let restored = aekit::tui::ratatui::try_restore();
+    drop(pulse);
+    // A terminal that is gone takes no notices, and printing to it would panic.
+    if restored.is_ok() {
+        crate::say::release();
+    }
+    stop.end_process();
+    let result = match ended {
+        Ended::Finished(result) => result,
+        Ended::Unresponsive => Err(std::io::Error::other("the terminal stopped responding")),
+    };
     result.map_err(|e| format!("terminal error: {e}"))
 }
 
@@ -201,6 +219,7 @@ fn event_loop(
     range: Option<Range>,
     account_key: Option<String>,
     picker: &aekit::tui::images::Picker,
+    stop: &stop::Stop,
 ) -> std::io::Result<()> {
     let home = crate::util::paths::home_dir();
     let mut saved = ui_state::load(&home);
@@ -256,7 +275,7 @@ fn event_loop(
     let mut dirty = true;
     let mut drawn_at = 0;
     let mut mouse = false;
-    while !app.quit {
+    while !app.quit && !stop.requested() {
         if mouse != app.editor.is_some() {
             mouse = !mouse;
             capture_mouse(mouse)?;
