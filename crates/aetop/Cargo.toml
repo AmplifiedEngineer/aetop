@@ -19,7 +19,7 @@ name = "aetop"
 path = "src/bin/aetop.rs"
 
 [dependencies]
-aekit = { git = "https://github.com/AmplifiedEngineer/aekit", tag = "v0.3.0", features = ["markdown", "mermaid", "images"] }
+aekit = { git = "https://github.com/AmplifiedEngineer/aekit", tag = "v0.5.0", features = ["markdown", "mermaid", "images"] }
 aetop-sync = { path = "../sync" }
 clap = { version = "=4.6.10", features = ["derive"] }
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
@@ -34,10 +34,14 @@ getrandom = "=0.4.4"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.7", default-features = false, features = ["process", "system"] }
+signal-hook = "=0.3.18"
 
 [dev-dependencies]
 base64 = "=0.23.1"
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "=1.1.7", default-features = false, features = ["process", "pty", "std", "termios"] }
 
 [lints]
 workspace = true
